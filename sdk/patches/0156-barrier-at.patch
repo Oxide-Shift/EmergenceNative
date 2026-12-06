@@ -1,0 +1,105 @@
+Subject: EN_BARRIER_AT: a full memory barrier at chosen points only
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-06. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 1's dark frames on Lt. Kim are cured by EN_FULL_BARRIERS (0086), which breaks the
+ render pass and adds a full barrier at every barrier point, so some dependency is missing. With
+ EN_BARRIER_AT=<mask> a full memory barrier (all commands to all commands, memory read and write
+ both ways) goes only where the mask says: 1 after each resolve, 2 before each resolve, 4 before
+ each draw render pass begins, 8 before each render target transfer pass begins. Points 1 and 2 end
+ the open render pass first. Diagnostic only; one bit at a time narrows the missing hop.
+ PC, Gears 3 ch3: each single bit reaches the chapter at 30 fps with no errors; mask 15 stayed in
+ the main menu in two runs (not needed for the narrowing, not looked into).
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index f1814a5..acea3cf 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -1074,6 +1074,23 @@ void VulkanCommandProcessor::InitializeShaderStorage(const std::filesystem::path
+   pipeline_cache_->InitializeShaderStorage(cache_root, title_id, blocking);
+ }
+ 
++// SDK 0156, EN_BARRIER_AT=<mask>: a full memory barrier (all commands to all commands, memory read
++// and write both ways) at chosen points only, to find which hop EN_FULL_BARRIERS (0086) cures:
++//   1  after each resolve (its write to shared memory -> anything later: texture loads, reads)
++//   2  before each resolve (rendering into the render target -> the resolve reading it)
++//   4  before each draw render pass begins (texture loads and uploads -> the draws sampling them)
++//   8  before each render target transfer pass begins
++// Each ends the open render pass first. Diagnostic only; costs a pass break per point.
++namespace {
++u32 EnBarrierAt() {
++  static const u32 mask = [] {
++    const char* v = std::getenv("EN_BARRIER_AT");
++    return v ? static_cast<u32>(std::strtoul(v, nullptr, 0)) : 0u;
++  }();
++  return mask;
++}
++}  // namespace
++
+ // SDK 0155, EN_RESOLVE_SUM=<hex address>,<bytes>[,<hex address>,<bytes>...] (up to 4 ranges):
+ // for every resolve whose destination overlaps a watched range, the overlapping bytes of its result
+ // are copied on the GPU into a host-visible ring (no wait, the game's timing is unchanged) and,
+@@ -3902,6 +3919,16 @@ void VulkanCommandProcessor::SubmitBarriersAndEnterRenderTargetCacheRenderPass(
+   current_render_pass_ = use_dynamic_rendering ? VK_NULL_HANDLE : render_pass;
+   current_framebuffer_ = framebuffer;
+ 
++  if (EnBarrierAt() & 4) {
++    VkMemoryBarrier en_barrier = {};
++    en_barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
++    en_barrier.srcAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
++    en_barrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
++    deferred_command_buffer_.CmdVkPipelineBarrier(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
++                                                  VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1,
++                                                  &en_barrier, 0, nullptr, 0, nullptr);
++  }
++
+   if (use_dynamic_rendering) {
+     VkRenderingAttachmentInfo color_attachments[xenos::kMaxColorRenderTargets];
+     VkRenderingAttachmentInfo depth_attachment;
+@@ -3980,6 +4007,16 @@ void VulkanCommandProcessor::SubmitBarriersAndEnterRenderTargetCacheRenderPass(
+   current_render_pass_ = use_dynamic_rendering ? VK_NULL_HANDLE : render_pass;
+   current_framebuffer_ = framebuffer;
+ 
++  if (EnBarrierAt() & 8) {
++    VkMemoryBarrier en_barrier = {};
++    en_barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
++    en_barrier.srcAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
++    en_barrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
++    deferred_command_buffer_.CmdVkPipelineBarrier(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
++                                                  VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1,
++                                                  &en_barrier, 0, nullptr, 0, nullptr);
++  }
++
+   if (use_dynamic_rendering) {
+     VkRenderingAttachmentInfo color_attachment = {};
+     VkRenderingAttachmentInfo depth_attachment = {};
+@@ -6537,10 +6574,30 @@ bool VulkanCommandProcessor::IssueCopy() {
+   bool copy_result;
+   if (readback_mode == ReadbackResolveMode::kDisabled) {
+     u32 written_address, written_length;
++    if ((EnBarrierAt() & 2) && BeginSubmission(true)) {
++      EndRenderPass();
++    VkMemoryBarrier en_barrier = {};
++    en_barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
++    en_barrier.srcAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
++    en_barrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
++    deferred_command_buffer_.CmdVkPipelineBarrier(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
++                                                  VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1,
++                                                  &en_barrier, 0, nullptr, 0, nullptr);
++    }
+     copy_result = render_target_cache_->Resolve(physical_memory_, *shared_memory_, *texture_cache_,
+                                                 written_address, written_length);
+     if (copy_result) {
+       EnResolveSumCopy(written_address, written_length);
++      if (EnBarrierAt() & 1) {
++        EndRenderPass();
++      VkMemoryBarrier en_barrier = {};
++      en_barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
++      en_barrier.srcAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
++      en_barrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
++      deferred_command_buffer_.CmdVkPipelineBarrier(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
++                                                    VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1,
++                                                    &en_barrier, 0, nullptr, 0, nullptr);
++      }
+     }
+   } else {
+     copy_result = IssueCopyReadbackResolvePath();

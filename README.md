@@ -39,16 +39,26 @@ These are **before-and-after measurements from the same scenes in earlier and la
 
 ## Getting started
 
-You’ll need a **64-bit Android handheld or phone with a supported Snapdragon/Adreno chip**, Android 11 or later, about 8 GB of RAM, and a built-in or paired controller. The app checks your GPU before copying anything. Other compatible Adreno devices can try the graphics presets. Single-screen phones use landscape and a controller.
+You’ll need a **64-bit Android handheld or phone with a supported Snapdragon/Adreno chip**, Android 11 or later, about 8 GB of RAM, and a built-in or paired controller. The app checks your GPU before copying anything. Each game takes about 8 GB. Other compatible Adreno devices can try the graphics presets. Single-screen phones use landscape and a controller.
 
-1. Open **Emergence Native** and choose a game in **Library**, then select **Set up**. Start with just the campaign you want.
-2. **Locate and provide your own extracted disc folder and title update file.** *Gears of War* uses **TU5**, *Gears of War 2* and *3* use **TU6**, and *Gears of War: Judgment* uses **TU4**. The launcher checks the title update as soon as you select it and tells you if the file or disc edition doesn’t match. Your originals stay intact.
-3. Follow the copy and verification progress, then choose **Play now**. Allow a few minutes for **Preparing shaders** on the first launch. Later starts reuse that work. **Recommended** chooses a graphics preset for your GPU.
-4. For the optional *Gears 3* story campaign **RAAM’s Shadow**, open the game’s **Details** and locate and provide your own add-on file. You can remove it later and keep your saves.
+The first start walks you through setup. On a Thor, the steps play on the lower screen and the upper screen shows what each one is about.
+
+1. **Say what to call you.** Your name goes into every game’s menus, profile and achievements.
+2. **Let it find your files.** Allow file access once and the launcher looks through the device and your microSD card. It only reads. It recognises disc images (`.iso`) and extracted disc folders. It picks out the title update each game needs by its exact fingerprint, so a folder full of differently numbered copies is fine: *Gears of War* uses **TU5**, *Gears of War 2* and *3* use **TU6**, and *Gears of War: Judgment* uses **TU4**. It also asks whether to look for **RAAM’s Shadow**, the optional *Gears 3* add-on, which it finds even inside a `.zip`. A checklist shows what it found, for example *Found 9 of 9*. **Locate and provide your own** game files, title updates and add-on.
+3. **Choose where the games live.** This device is recommended: installs run several times faster than on a microSD card, and games load faster. A microSD card works if you’re short on space.
+4. **Watch them install.** Every game it found installs by itself, one after another, while you finish the walkthrough. A progress board shows each game’s stage, gigabytes copied, speed, time elapsed and the time left for everything. RAAM’s Shadow follows *Gears 3*.
+5. **Play.** Choose a game and **Play now**. Allow a few minutes for **Preparing shaders** on the first launch. Later starts reuse that work. **Recommended** chooses a graphics preset for your GPU.
+
+<p align="center"><img src="docs/screenshots/walkthrough-files-found.jpg" width="48%" alt="The walkthrough's file step on the upper screen: a checklist with each Gears game and its title update ticked, RAAM's Shadow ticked as an optional add-on, headed Found 9 of 9."> <img src="docs/screenshots/install-board.jpg" width="48%" alt="The install board: Gears of War ready, Gears of War 2 copying at 7 percent with gigabytes copied, speed, time elapsed and time left, and the other games next in line."></p>
+<p align="center"><sub>Setup on a Thor: everything found, then every game installing by itself.</sub></p>
+
+Anything the launcher didn’t find, you can add later: choose the game in **Library**, then **Set up**, and pick your files. Add-ons are added or removed from the game’s **Details**, and your saves stay. Replay the walkthrough from **Settings → Help → Quick start**.
 
 The app includes no disc content, title updates or DLC. Game files, extracted assets, keys and generated game code are excluded from the public source and GitHub release downloads. Game code, the runtime and the graphics driver update inside the app.
 
 ## Playing on two screens
+
+The first-start walkthrough already uses both screens: the steps and the controller buttons on the lower one, the checklist, install board and key art on the upper one. On steps that ask for something, **A** does it and **X** leaves it for later.
 
 Choose a game card on the lower display and its artwork fills the upper one. Open Settings, Storage or Achievements and the upper screen changes with you. Once you launch a campaign, the lower display dims to the Emergence Native emblem. Tap it to wake it: you get **Achievements** and the session controls (back to the game, controller settings, **End session**). It sleeps again after a few seconds. On a single screen, **Guide** or **Back** brings the controls over the game.
 
@@ -90,15 +100,16 @@ Open **Settings → Privacy** to control **Anonymous player count** and **Perfor
 | Anonymous player count | About every five minutes while the app or a game is open, the project receives a random install ID, app and Android versions, language, device type, maker and model, screen count, CPU/GPU details, games set up and the game currently running. No player account is required. |
 | Performance reports | After a session of at least a minute, the project can receive the game and map, frame timings and causes of slow frames, device and graphics settings, software versions, missing shader IDs and new graphics pipeline records. These reports exclude names, saves, game files and shader code. |
 | Crash reports | You can review the technical details after a crash. They are sent to the project only when you choose **Send** for that report. |
+| Report a problem | From **Settings → Help**, a game’s **Details** or the panel over a running game, describe what went wrong and pick what kind of problem it is. Your note goes with device and sound details, the launcher’s settings, installed versions, the last session’s performance summary and recent logs. Your player name is removed from the logs. No saves, no game files, no account. |
 | Updates and artwork | The app checks the project’s signed update list. With online artwork enabled, it fetches game art from IGDB and the Crimson Omen from the Gears wiki and caches them locally. SteamGridDB is an optional fallback using your own key. Switch off online artwork to use art from your own game files. |
 
 </details>
 
 ## On the roadmap
 
-**Next priorities.** Shorter first launches by preparing shaders when a game updates, wider coverage of effects that cause first-use hitches, and a **Report a problem** action for faults that don’t cause a crash.
+**Next priorities.** Shorter first launches by preparing shaders when a game updates, wider coverage of effects that cause first-use hitches, and faster installs, above all on microSD cards.
 
-**Longer-term plans.** A quality upscale from 720p to 1080p on stronger chips, per-game button remapping, touch controls for phones, and game installs on microSD. Same-Wi-Fi **Horde** is an experiment the team wants to try. Multiplayer and save states are still research ideas.
+**Longer-term plans.** A quality upscale from 720p to 1080p on stronger chips, per-game button remapping and touch controls for phones. Same-Wi-Fi **Horde** is an experiment the team wants to try. Multiplayer and save states are still research ideas.
 
 ## Credits and license
 

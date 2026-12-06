@@ -84,13 +84,22 @@ final class AddonsScreen extends Screens.Screen {
             return;
         }
         LinearLayout panel = Screens.panel(a, g.title.replace(":", ""), x.title,
-                (x.about.isEmpty() ? "" : x.about + ". ") + T.t("Choose your own copy of this add-on: one package file. Emergence Native checks that it is the right one and makes its own copy.")
+                (x.about.isEmpty() ? "" : x.about + ". ") + T.t("Choose your own copy of this add-on: one package file, or a zip with it inside.Emergence Native checks that it is the right one and makes its own copy.")
                         + (x.size.isEmpty() ? "" : T.t(" It needs about ") + x.size + "."));
-        View pick = Kit.button(a.ui, T.t("Choose file"), Plate.PRIMARY, v -> {
+        // Found on the device or the microSD card (Finder): offered first, by where it is.
+        Finder.Found found = null;
+        if (x.id.equals("raam")) for (Finder.Found f : Finder.found(g, Finder.RAAM)) { found = f; break; }
+        final Finder.Found use = found;
+        if (use != null) {
+            Kit.add(panel, Ui.text(a.ui, T.t("Found on this device: ") + Finder.place(use), 14f, Ui.TEXT), -1, -2, 14);
+            View take = Kit.button(a.ui, T.t("Use this one"), Plate.PRIMARY, v -> { a.closeDialog(); Addons.start(a, g, x, use.uri()); a.refresh(); });
+            Kit.add(panel, take, -1, Ui.dp(58), 14);
+        }
+        View pick = Kit.button(a.ui, use != null ? T.t("Choose another file") : T.t("Choose file"), use != null ? Plate.SECONDARY : Plate.PRIMARY, v -> {
             a.closeDialog();
             a.pickFile(uri -> { Addons.start(a, g, x, uri); a.refresh(); });
         });
-        Kit.add(panel, pick, -1, Ui.dp(58), 18);
+        Kit.add(panel, pick, -1, Ui.dp(58), use != null ? 10 : 18);
         Kit.add(panel, Kit.button(a.ui, T.t("Not now"), Plate.SECONDARY, v -> a.closeDialog()), -1, Ui.dp(54), 10);
         a.dialog(panel, pick);
     }

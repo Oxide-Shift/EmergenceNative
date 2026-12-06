@@ -40,6 +40,36 @@ final class Journal {
     }
 
     /** One line: time, what happened, detail. */
+    private static boolean watching;
+
+    /**
+     * Watches the launcher's main thread: when it has not answered for 4 seconds, what it was doing goes in the journal
+     * (once per stall), so a frozen screen in a player's report says where it froze.
+     */
+    static synchronized void watchMain() {
+        if (watching) return;
+        watching = true;
+        final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        Thread w = new Thread(() -> {
+            final long[] answered = {android.os.SystemClock.uptimeMillis()};
+            boolean told = false;
+            while (true) {
+                main.post(() -> answered[0] = android.os.SystemClock.uptimeMillis());
+                try { Thread.sleep(2000); } catch (InterruptedException e) { return; }
+                long late = android.os.SystemClock.uptimeMillis() - answered[0];
+                if (late > 4000 && !told) {
+                    told = true;
+                    StringBuilder s = new StringBuilder("main thread stuck ").append(late / 1000).append(" s at");
+                    StackTraceElement[] st = android.os.Looper.getMainLooper().getThread().getStackTrace();
+                    for (int i = 0; i < Math.min(14, st.length); i++) s.append(" | ").append(st[i]);
+                    note("stall", s.toString());
+                } else if (late < 2500) told = false;
+            }
+        }, "main-watch");
+        w.setDaemon(true);
+        w.start();
+    }
+
     static synchronized void note(String what, String detail) {
         String line = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(new Date()) + "  " + what
                 + (detail == null || detail.isEmpty() ? "" : "  " + detail);

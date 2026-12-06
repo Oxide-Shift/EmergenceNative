@@ -110,6 +110,41 @@ final class OnlineArt {
         }
     }
 
+    /**
+     * Extra key art for the two-screen walkthrough's lower screen, pinned like the per-game pictures and fetched once
+     * the same way (never bundled). ar849: Delta in black and white before a blood-red sky (Gears of War: Ultimate
+     * Edition's key art, 1920x1080), which is the walkthrough's own colours.
+     */
+    static final String[] TOUR = {"ar849"};
+    static File tourDir(Context c) { return new File(c.getFilesDir(), "art/tour"); }
+
+    static void fetchTour(Context c, Runnable done) {
+        if (!enabled(c)) return;
+        final Context app = c.getApplicationContext();
+        for (final String id : TOUR) {
+            final File f = new File(tourDir(app), id + ".jpg");
+            if (f.isFile()) continue;
+            synchronized (busy) { if (!busy.add("tour/" + id)) continue; }
+            new Thread(() -> {
+                boolean got = false;
+                try {
+                    byte[] b = get(HOST + id + ".jpg", null);
+                    BitmapFactory.Options o = new BitmapFactory.Options();
+                    o.inJustDecodeBounds = true;
+                    BitmapFactory.decodeByteArray(b, 0, b.length, o);
+                    File d = f.getParentFile();
+                    if (o.outWidth >= 640 && o.outHeight >= 300 && (d.isDirectory() || d.mkdirs())) {
+                        File tmp = new File(d, id + ".part");
+                        try (FileOutputStream out = new FileOutputStream(tmp)) { out.write(b); }
+                        got = tmp.renameTo(f);
+                    }
+                } catch (IOException | RuntimeException | OutOfMemoryError ignored) { /* next start tries again */ }
+                synchronized (busy) { busy.remove("tour/" + id); }
+                if (got && done != null) new android.os.Handler(android.os.Looper.getMainLooper()).post(done);
+            }, "online-art-tour").start();
+        }
+    }
+
     /** The server answered, but not with the picture (gone, refused): not worth retrying blindly. */
     private static final class Refused extends IOException { Refused(String m) { super(m); } }
 

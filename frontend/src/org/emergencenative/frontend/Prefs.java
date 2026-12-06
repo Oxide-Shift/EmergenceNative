@@ -67,6 +67,13 @@ final class Prefs {
     static final String OVERLAY_RIGHT = "overlayRight";
 
     /** The folder the player chose for backups (a document-tree address), automatic backups on or off, and when the last one ran. */
+    /** Where the games' working copies live: 0 this device, 1 the microSD card (Games.base). Chosen in the walkthrough. */
+    static final String GAME_STORAGE = "gameStorage";
+    /** Whether to look for (and install) RAAM's Shadow too: absent until asked in the walkthrough, then true or false. */
+    static final String RAAM_LOOK = "raamLook";
+
+    /** RAAM's Shadow is wanted unless the player said no. */
+    static boolean raamWanted(Context c) { return get(c).getBoolean(RAAM_LOOK, true); }
     static final String BACKUP_TREE = "backupTree", BACKUP_AUTO = "backupAuto", BACKUP_LAST = "backupLast";
     /** The first-run walkthrough has been seen (or skipped). */
     static final String TOUR_DONE = "tourDone";

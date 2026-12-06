@@ -35,6 +35,8 @@ final class Addons {
         volatile long done, total;
         volatile String error;
         volatile boolean finished, cancel;
+        /** Unpacking the package out of the player's zip, before the install itself. */
+        volatile boolean unpacking;
         Job(Games.Game g, Addon a) { game = g; addon = a; }
         boolean running() { return !finished; }
         float fraction() { long t = total; return t <= 0 ? 0f : Math.max(0f, Math.min(1f, done / (float) t)); }
@@ -83,7 +85,29 @@ final class Addons {
         final Context app = c.getApplicationContext();
         job = j;
         Thread t = new Thread(() -> {
+            File unpacked = null;
+            Uri from = source;
             try {
+                // A package kept in a zip: unpacked next to the games first, then installed from there.
+                // (A .zip or .7z on a path, as the file finder gives them, is read with Archive: Deflate64, 7z.)
+                File onPath = "file".equals(source.getScheme()) ? new File(source.getPath()) : null;
+                boolean archive = onPath != null && Archive.named(onPath.getName().toLowerCase(java.util.Locale.ROOT));
+                if (archive || ZipPackage.isZip(app, source)) {
+                    unpacked = new File(Games.base(app), "addon-" + a.id + ".unpacking");
+                    long zipSize = onPath != null ? onPath.length() : -1;
+                    j.unpacking = true;
+                    ZipPackage.Progress p = new ZipPackage.Progress() {
+                        @Override public void at(long done, long total) { j.done = done; j.total = total; }
+                        @Override public boolean cancelled() { return j.cancel; }
+                    };
+                    if (archive) ZipPackage.unpack(onPath, unpacked, p);
+                    else ZipPackage.unpack(app, source, unpacked, zipSize, p);
+                    j.unpacking = false;
+                    j.done = 0; j.total = 0;
+                    from = Uri.fromFile(unpacked);
+                    Journal.note("add-on unzipped", g.id + " " + a.id);
+                }
+                final Uri pkg = from;
                 Class<?> h = host(g);
                 File home = Games.home(app, g);
                 if (h == null || home == null) throw new Install.Problem(T.t("The device's storage is not available right now. Try again in a moment."));
@@ -94,7 +118,7 @@ final class Addons {
                     return m.getName().equals("hashCode") ? (Object) System.identityHashCode(proxy) : m.getName().equals("equals") ? (Object) (proxy == args[0]) : "add-on sink";
                 });
                 try {
-                    h.getMethod("install", Context.class, Uri.class, File.class, File.class, String.class, sinkType).invoke(null, app, source, home, home, a.id, sink);
+                    h.getMethod("install", Context.class, Uri.class, File.class, File.class, String.class, sinkType).invoke(null, app, pkg, home, home, a.id, sink);
                 } catch (java.lang.reflect.InvocationTargetException e) {
                     Throwable cause = e.getCause();
                     if (cause != null && cause.getClass().getName().equals("org.emergencenative.host.InstallProblem")) throw new Install.Problem(Problems.of(cause, g));
@@ -103,6 +127,7 @@ final class Addons {
                 }
                 Games.forgetSizes(app, g);
                 Journal.note("add-on installed", g.id + " " + a.id);
+                AddonIcon.keep(app, a.id, pkg);   // its own picture, from the player's package, for the walkthrough
             } catch (Install.Problem e) {
                 j.error = e.getMessage();
             } catch (Exception e) {
@@ -110,6 +135,8 @@ final class Addons {
                 Journal.note("add-on stopped", g.id + " " + a.id + ": " + e);
                 j.error = T.t("It stopped unexpectedly. Your file is unchanged and the game is as it was.");
             }
+            if (unpacked != null && unpacked.exists() && !unpacked.delete()) unpacked.deleteOnExit();
+            j.unpacking = false;
             j.finished = true;
         }, "addon-" + g.id + "-" + a.id);
         t.setPriority(Thread.NORM_PRIORITY - 1);

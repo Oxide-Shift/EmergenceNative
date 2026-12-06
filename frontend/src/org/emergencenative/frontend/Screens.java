@@ -13,6 +13,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextClock;
 import android.widget.TextView;
+import android.widget.Toast;
 
 /** Every screen of the shell. Each one says where the emergence hole sits while it is showing. */
 final class Screens {
@@ -562,6 +563,9 @@ final class Screens {
     }
 
     static void primaryAction(MainActivity a, Games.Game g, Games.Status st) {
+        // Its code is arriving by itself: a press shows how far along it is.
+        if (st.fetching) { a.go(new UpdatesScreen(a)); return; }
+        if (st.noCode) { noCode(a, g, st.offline); return; }
         switch (st.state) {
             case READY: case UNKNOWN: case RUNNING: play(a, g, st.state == Games.State.RUNNING); break;
             case DISABLED:
@@ -577,6 +581,41 @@ final class Screens {
             default:
                 if (st.needsUpdate) TitleUpdateFlow.addLater(a, g); else a.go(new Setup(a, g));
         }
+    }
+
+    /**
+     * The game's code is not on the device and cannot be fetched now. Offline: say what is needed and open Android's
+     * internet panel; the download starts by itself when the connection returns (Net.watch). Online but no answer:
+     * try again now.
+     */
+    static void noCode(final MainActivity a, final Games.Game g, boolean offline) {
+        String name = g.title.replace(":", "");
+        LinearLayout panel = panel(a, name, offline ? T.t("No internet connection") : T.t("Download server not reachable"),
+                offline ? T.t("Each game's code is downloaded once, the first time (about 30 MB each). Connect to Wi-Fi or mobile data and keep the connection for a few minutes; the download starts by itself. Everything else works offline, and once a game is downloaded it plays without a connection.")
+                        : T.t("Your device is online, but the download server did not answer. It may be busy or briefly away. Try again in a moment; nothing is lost."));
+        View first;
+        if (offline) {
+            first = Kit.button(a.ui, T.t("Internet settings"), Plate.PRIMARY, v -> { a.closeDialog(); Net.openSettings(a); });
+            Kit.add(panel, first, -1, Ui.dp(58), 18);
+            Kit.add(panel, Kit.button(a.ui, T.t("Try again"), Plate.SECONDARY, v -> { a.closeDialog(); retryCode(a); }), -1, Ui.dp(54), 10);
+        } else {
+            first = Kit.button(a.ui, T.t("Try again"), Plate.PRIMARY, v -> { a.closeDialog(); retryCode(a); });
+            Kit.add(panel, first, -1, Ui.dp(58), 18);
+        }
+        Kit.add(panel, Kit.button(a.ui, T.t("Not now"), Plate.SECONDARY, v -> a.closeDialog()), -1, Ui.dp(54), 10);
+        a.dialog(panel, first);
+    }
+
+    private static void retryCode(final MainActivity a) {
+        if (!Net.online(a)) { UiFeedback.error(a); Toast.makeText(a, T.t("Still offline. It downloads by itself once you're connected."), Toast.LENGTH_LONG).show(); return; }
+        Toast.makeText(a, T.t("Looking for the game code..."), Toast.LENGTH_SHORT).show();
+        Packs.check(a, true, () -> {
+            if (a.isFinishing()) return;
+            a.updateBadgeNow();
+            AutoPacks.kick(a);
+            a.refreshSoon();
+            if (Packs.index == null) Toast.makeText(a, T.t("The download server did not answer. Try again in a moment."), Toast.LENGTH_LONG).show();
+        });
     }
 
     /** A title that is not in this version yet: say so plainly, and that nothing else has to be installed. */
@@ -685,6 +724,7 @@ final class Screens {
             Kit.add(two, Kit.row(a.ui, Art.REFRESH, T.t("Version and updates"),
                     (st.version != null ? st.version : T.t("This build")) + (tu != null ? " · " + tu.name : ""), null, v -> a.go(new UpdatesScreen(a))), -1, -2, 8);
             Kit.add(two, Kit.row(a.ui, Art.HELP, T.t("Help for this game"), T.t("Setup, save safety and common problems"), null, v -> help(st, tu)), -1, -2, 6);
+            Kit.add(two, Kit.row(a.ui, Art.ALERT, T.t("Report a problem"), T.t("Something wrong in this game? Tell us, and the details we need go with it"), null, v -> PlayerReport.open(a, g.id)), -1, -2, 6);
             if (has && (st.state != Games.State.NEEDS_SETUP || st.needsUpdate))
                 Kit.add(two, Kit.row(a.ui, Art.ALERT, T.t("Remove game"), T.t("Frees its space on this device. Your own game files are not touched"), null, v -> removeDialog(a, g)), -1, -2, 6);
 
@@ -776,13 +816,13 @@ final class Screens {
             // build whose files were put in place by hand) the only thing to do is open the game.
             final boolean can = Install.worker(g) != null, busy = Install.running(g) != null;
             String label = soon ? T.t("Learn more") : busy ? T.t("View progress") : st.needsUpdate && can ? T.t("Add title update") : at >= 3 || !can ? T.t("Play now")
-                    : unfit ? T.t("Try anyway") : T.t("Choose folder");
+                    : unfit ? T.t("Try anyway") : T.t("Set up");
             // On a device that cannot run the games the way in is still there, but it is not the red button.
             View go = Kit.button(a.ui, label, unfit && can && at < 3 && !soon && !busy ? Plate.SECONDARY : Plate.PRIMARY, v -> {
                 if (soon) coming(a, g);
                 else if (busy) a.go(new InstallScreen(a, g));
                 else if (can && st.needsUpdate) TitleUpdateFlow.addLater(a, g);
-                else if (can && at < 3) a.pickFolder(g);
+                else if (can && at < 3) TitleUpdateFlow.chooseDisc(a, g);
                 else a.launch(g);
             });
             Kit.add(right, go, -1, -2, 14);
@@ -1024,7 +1064,8 @@ final class Screens {
                 }, "brand-kit").start();
             }), -1, -2, 8);
             section(two, T.t("Help"), 20);
-            Kit.add(two, Kit.row(a.ui, null, T.t("Quick start"), T.t("Fresh Meat: a short tour of your library and game setup"), null, v -> a.startTour()), -1, -2, 8);
+            Kit.add(two, Kit.row(a.ui, null, T.t("Quick start"), T.t("Welcome to Delta: a short tour of your library and game setup"), null, v -> a.startTour()), -1, -2, 8);
+            Kit.add(two, Kit.row(a.ui, null, T.t("Report a problem"), T.t("Tell us what went wrong. Your note goes with the logs and device details we need to fix it"), null, v -> PlayerReport.open(a, a.selected.id)), -1, -2, 6);
             Kit.add(two, Kit.row(a.ui, null, T.t("Saves and backups"), T.t("Bring saves in, take them out, choose a backup folder"), null, v -> a.go(new SavesScreen(a))), -1, -2, 6);
             section(two, T.t("About"), 20);
             Kit.add(two, Kit.row(a.ui, null, "Emergence Native", T.t("A home for native Android ports of four games you already own"), a.version(), null), -1, -2, 8);
@@ -1077,7 +1118,7 @@ final class Screens {
         new Thread(() -> {
             String text;
             try {
-                java.io.File logs = new java.io.File(new java.io.File(app.getExternalFilesDir(null), g.id), "logs");
+                java.io.File logs = new java.io.File(new java.io.File(Games.base(app), g.id), "logs");
                 java.io.File[] all = logs.listFiles((d, n) -> n.startsWith(g.id + "_") && n.endsWith(".log"));
                 java.io.File pick = null;
                 String running = SessionReports.running(app);
@@ -1107,7 +1148,7 @@ final class Screens {
 
     private static void crash(MainActivity a, String eyebrow, String name, String text, Runnable onSend, Runnable onSkip) {
         LinearLayout p = panel(a, eyebrow, T.t("Send crash report"),
-                name + T.t(" closed unexpectedly. You can send these technical details to the Emergence Native project. Nothing else is included, and nothing is sent unless you choose Send."));
+                name + T.t(" closed unexpectedly. You can send these technical details to the Emergence Native project, with the game's recent logs, Android's record of the crash, and this device's sound, graphics and app settings. No saves, no game files, no account; your player name is taken out of the logs. Nothing is sent unless you choose Send."));
         TextView details = Ui.text(a.ui, text, 12.5f, Ui.SECOND);
         details.setTypeface(Ui.MONO);
         details.setLineSpacing(0, 1.3f);

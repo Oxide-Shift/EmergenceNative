@@ -6,7 +6,7 @@
   <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" android:required="true"/>
   <uses-permission android:name="android.permission.VIBRATE"/>
   <!-- Internet only for the project's own report inbox (player count, crash reports the player chooses to send):
-       see Reports.java. No storage or broad package permission. Only the four known game apps are visible. -->
+       see Reports.java. Storage only as below, for finding the player's files. Only the four known game apps are visible. -->
   <!-- The status line: is there a network, and how strong. Neither can read anything about the network itself. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -19,6 +19,10 @@
     <!-- The brightness slider in the in-game overlay sets the system brightness. Android grants this only when the
          player switches on "Modify system settings" for the app; the slider opens that page when it is off. -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS"/>
+    <!-- Finding the player's own files (Finder.java): with "All files access" switched on by the player, the launcher
+         looks through this device and its microSD card for their disc images, title updates and add-ons, and asks
+         before using any of them. Read only; without it, the system file picker is used instead. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
   <permission android:name="org.emergencenative.frontend.permission.SHARE" android:protectionLevel="signature"/>
   <queries><package android:name="org.emergencenative.gow1"/><package android:name="org.emergencenative.gow2"/><package android:name="org.emergencenative.gow3"/><package android:name="org.emergencenative.gowj"/></queries>
   <application android:name=".App" android:label="Emergence Native" android:icon="@mipmap/ic_launcher" android:theme="@style/Launcher"

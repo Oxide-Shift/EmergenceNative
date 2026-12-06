@@ -74,7 +74,7 @@ final class SessionReports {
 
     /** Summarises every finished log not yet done, for every game, and trims old logs. Runs off the main thread. */
     static void scan(Context c, SharedPreferences store, boolean send, String running) {
-        File base = c.getExternalFilesDir(null);
+        File base = Games.base(c);
         if (base == null) return;
         for (Games.Game g : Games.ALL) {
             File logs = new File(new File(base, g.id), "logs");
@@ -288,7 +288,7 @@ final class SessionReports {
         android.app.ActivityManager am = c.getSystemService(android.app.ActivityManager.class);
         android.app.ActivityManager.MemoryInfo mem = new android.app.ActivityManager.MemoryInfo();
         if (am != null) am.getMemoryInfo(mem);
-        File args = new File(new File(c.getExternalFilesDir(null), game), "en_args.txt");
+        File args = new File(new File(Games.base(c), game), "en_args.txt");
         JSONObject session = new JSONObject()
                 .put("minutes_played", (int) ((last - first) / 60000))
                 .put("startup_ms", startupMs).put("slow_frames", hitches).put("device_lost", deviceLost)

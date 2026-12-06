@@ -36,6 +36,25 @@ final class GameArt {
 
     /** The game's own backdrop, or null. */
     static Bitmap bg(Games.Game g) { return BG.get(g.id); }
+    private static final java.util.ArrayList<Bitmap> TOUR = new java.util.ArrayList<>();
+    private static boolean tourRead;
+    /**
+     * Key art for the walkthrough's lower screen: the pinned walkthrough pieces first ({@link OnlineArt#TOUR}),
+     * then each game's own backdrop. Empty when there is none (offline on first run, online art turned off).
+     */
+    static java.util.List<Bitmap> tour(Context c) {
+        if (!tourRead) {
+            tourRead = true;
+            TOUR.clear();
+            if (OnlineArt.enabled(c)) for (String id : OnlineArt.TOUR) {
+                Bitmap b = decode(new File(OnlineArt.tourDir(c), id + ".jpg"), 1920);
+                if (b != null) TOUR.add(gpu(b));
+            }
+        }
+        java.util.ArrayList<Bitmap> all = new java.util.ArrayList<>(TOUR);
+        for (Games.Game g : Games.ALL) { Bitmap b = BG.get(g.id); if (b != null) all.add(b); }
+        return all;
+    }
     /** The game's own cover, or null. */
     static Bitmap slot(Games.Game g) { return SLOT.get(g.id); }
     // Pictures from inside the game's packages (the main menu's own art). One game's set serves the whole app.
@@ -82,7 +101,7 @@ final class GameArt {
      * lower screen shows. {@link #load} reads them back from storage when the launcher returns.
      */
     static void trim() {
-        BG.clear(); SLOT.clear();
+        BG.clear(); SLOT.clear(); TOUR.clear(); tourRead = false;
         java.util.Iterator<String> it = MORE.keySet().iterator();
         while (it.hasNext()) if (!it.next().endsWith("/omen.png")) it.remove();
         wikiOmenBig = null; sgOmenBig = null;   // the small ones stay for the dimmed lower screen
@@ -136,11 +155,12 @@ final class GameArt {
         if (loaded) return;
         loaded = true;
         appContext = c.getApplicationContext();
-        File ext = c.getExternalFilesDir(null);
+        File ext = Games.base(c);
         File[] dirs = new File[Games.ALL.length];
         for (int i = 0; i < dirs.length; i++) dirs[i] = dir(c, Games.ALL[i]);
         final Context app0 = appContext;
         OnlineArt.fetchMissing(c, dirs, () -> { trim(); load(app0); if (changed != null) changed.run(); });
+        OnlineArt.fetchTour(c, () -> { TOUR.clear(); tourRead = false; });
         for (Games.Game g : Games.ALL) {
             File d = dir(c, g);
             if (!new File(d, ownsBackdrop(g) ? "bg.jpg" : "slot.jpg").isFile() && ext != null) {

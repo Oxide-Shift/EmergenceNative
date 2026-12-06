@@ -94,6 +94,8 @@ final class Packs {
     interface Progress { void at(String key, long done, long total, String stage); }
 
     static volatile Index index;
+    /** The last look found the pack host empty (before the first release): not the player's connection. */
+    static volatile boolean unpublished;
     static volatile String problem;
     /** True when this build has no update source at all: there is nothing to check, now or later. */
     static volatile boolean off;
@@ -200,7 +202,15 @@ final class Packs {
         off = false;
         long last = Prefs.get(app).getLong(Prefs.UPDATE_CHECKED, 0);
         if (!now && index != null && System.currentTimeMillis() - last < CHECK_EVERY) { if (then != null) MAIN.post(then); return; }
-        run(() -> {
+        // A look already under way: wait for its answer rather than asking twice.
+        synchronized (CHECK_WAITERS) {
+            if (then != null) CHECK_WAITERS.add(then);
+            if (checking) return;
+            checking = true;
+        }
+        // Its own thread, not the install queue: a check pressed during a long download used to wait for the whole
+        // download before it even started (owner, 2026-12-05: "I click it and don't see any visual feedback").
+        new Thread(() -> {
             try {
                 String url = indexUrl(app);
                 byte[] body = fetch(url, 2 << 20), sig = fetch(url + ".sig", 4096);
@@ -215,16 +225,24 @@ final class Packs {
                 }
                 if (ix.launcherUrl != null && !ix.launcherUrl.isEmpty()) ix.launcherUrl = new URL(base, ix.launcherUrl).toString();
                 ix.fetched = System.currentTimeMillis();
-                index = ix; problem = null;
+                index = ix; problem = null; unpublished = false;
                 Prefs.get(app).edit().putLong(Prefs.UPDATE_CHECKED, ix.fetched).apply();
             } catch (IOException | JSONException | RuntimeException e) {
                 // The player gets one plain sentence whatever went wrong; the cause goes to the journal.
-                problem = T.t("No connection. Updates are checked again later.");
+                // Nothing on the pack host yet (before the first release) is not a connection problem.
+                unpublished = String.valueOf(e.getMessage()).contains("nothing has been published");
+                problem = unpublished ? T.t("No game code has been published yet.") : T.t("No connection. Updates are checked again later.");
                 Journal.note("update check failed", String.valueOf(e));
             }
-            if (then != null) MAIN.post(then);
-        });
+            ArrayList<Runnable> done;
+            synchronized (CHECK_WAITERS) { done = new ArrayList<>(CHECK_WAITERS); CHECK_WAITERS.clear(); checking = false; }
+            for (Runnable r : done) MAIN.post(r);
+        }, "packs-check").start();
     }
+
+    /** True while the update list is being fetched. */
+    static volatile boolean checking;
+    private static final ArrayList<Runnable> CHECK_WAITERS = new ArrayList<>();
 
     private static Index parse(String text) throws JSONException {
         JSONObject o = new JSONObject(text);

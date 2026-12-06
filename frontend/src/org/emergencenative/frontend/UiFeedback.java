@@ -25,11 +25,13 @@ import android.view.InputDevice;
 final class UiFeedback {
     /** The events, in the order of their file names. The number is how loud each plays (0..1). */
     private static final String[] NAMES = {"move", "select", "back", "tab", "dialog", "dismiss", "open", "close",
-            "on", "off", "play", "danger", "error", "unlock", "done", "dial"};
+            "on", "off", "play", "danger", "error", "unlock", "done", "dial", "tear"};
+    // tear: the upper screen ripping in two on a section change (owner's pick, 2026-12-06: the bandage rip, turned
+    // down). Kept below the other menu sounds; the file itself is also 3 dB under the original.
     private static final float[] LEVEL = {0.13f, 0.50f, 0.50f, 0.45f, 0.45f, 0.40f, 0.50f, 0.45f,
-            0.45f, 0.40f, 0.70f, 0.60f, 0.45f, 0.80f, 0.60f, 0.25f};
+            0.45f, 0.40f, 0.70f, 0.60f, 0.45f, 0.80f, 0.60f, 0.25f, 0.30f};
     private static final int MOVE = 0, SELECT = 1, BACK = 2, TAB = 3, DIALOG = 4, DISMISS = 5, OPEN = 6, CLOSE = 7,
-            ON = 8, OFF = 9, PLAY = 10, DANGER = 11, ERROR = 12, UNLOCK = 13, DONE = 14, DIAL = 15;
+            ON = 8, OFF = 9, PLAY = 10, DANGER = 11, ERROR = 12, UNLOCK = 13, DONE = 14, DIAL = 15, TEAR = 16;
 
     private static SoundPool pool;
     private static final int[] ids = new int[NAMES.length];
@@ -113,6 +115,8 @@ final class UiFeedback {
     static void closed(Context c) { event(c, CLOSE); }
     /** Another section (LB, RB, or the bar under the cards). */
     static void tabbed(Context c) { event(c, TAB); }
+    /** Another section on two screens: the upper screen tears in half. A build without the sound uses the tab's. */
+    static void tore(Context c) { init(c); event(c, ids[TEAR] != 0 ? TEAR : TAB); }
     /** A dialog comes up / goes away. */
     static void dialog(Context c) { event(c, DIALOG); }
     static void dismissed(Context c) { event(c, DISMISS); }

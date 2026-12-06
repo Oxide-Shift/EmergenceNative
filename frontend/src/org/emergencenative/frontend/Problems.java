@@ -38,7 +38,8 @@ final class Problems {
     private static String template(String code) {
         switch (code) {
             case "need_folder": return T.t("Choose a folder, not a single file: the folder that contains default.xex.");
-            case "disc_image": return T.t("This folder holds a disc image. Extract the disc image to a folder first, then choose the folder that contains default.xex.");
+            case "disc_image": return T.t("This folder holds a disc image. Choose Disc image in Set up and pick the .iso file itself.");
+            case "not_disc_image": return T.t("This file is not an Xbox 360 disc image. Choose your game's .iso file, or the folder with the extracted disc.");
             case "no_game_files": return T.t("No Gears of War 3 files were found here. Choose the folder that contains default.xex and the GearGame folder.");
             case "no_geargame": return T.t("default.xex is here but the GearGame folder beside it is missing. Choose the folder of the complete extracted disc.");
             case "other_pressing": return T.t("This copy of Gears of War 3 is a different pressing or version than this build was made for, and cannot be installed yet. If you report it, include: media ID {0}, {1} bytes, fingerprint {2}.");

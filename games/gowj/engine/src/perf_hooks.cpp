@@ -458,8 +458,19 @@ REX_HOOK_RAW(sub_82993380) {
   }
 #endif
   const bool primitive_caller = static_cast<uint32_t>(ctx.lr) != 0x827DDE84;
+  // The table reader (0x827DDE84, shadows) on its own (2026-12-05, Thor roams: every wrong "hidden"
+  // answer in Mansion 5 and Rooftops 7 came from it; ~75% from a result under 40 ms old, ~20% older
+  // than 1 s). EN_GOWJ_OCCLUSION_TABLE = object (default, plain by-object answers) | age (a result
+  // older than EN_GOWJ_OCCLUSION_TABLE_AGE_US, default 150 ms, does not hide; the SDK's visible hold
+  // applies too) | visible (never hidden: every shadow the game asks about is drawn).
+  enum { kTableByObject = 0, kTableAge = 1, kTableVisible = 2 };
+  static const int table_mode = [] {
+    const char* v = std::getenv("EN_GOWJ_OCCLUSION_TABLE");
+    return !v || !v[0] ? kTableByObject : v[0] == 'a' ? kTableAge : v[0] == 'v' ? kTableVisible : kTableByObject;
+  }();
   const bool never_hide =
-      primitive_caller && (prims_mode == kPrimsVisible || (prims_mode == kPrimsAuto && !auto_hiding));
+      primitive_caller ? (prims_mode == kPrimsVisible || (prims_mode == kPrimsAuto && !auto_hiding))
+                       : table_mode == kTableVisible;
   uint32_t samples = 0;
   int how = own ? 0 : 1;
   bool known;
@@ -481,6 +492,17 @@ REX_HOOK_RAW(sub_82993380) {
     known = rex::perf::OcclusionQueryLookupTimely(tag, &samples, 0, max_age_us, &waited_us);
     if (!known) {
       // A rule said "do not hide": drawn, with one sample when its last result was zero.
+      uint32_t earlier = 0;
+      if (rex::perf::OcclusionQueryLookup(tag, &earlier)) {
+        samples = earlier ? earlier : 1;
+        known = true;
+      }
+    }
+  } else if (!primitive_caller && table_mode == kTableAge) {
+    static const long table_age_us = EnvMicros("EN_GOWJ_OCCLUSION_TABLE_AGE_US", 150000);
+    int64_t waited_us = 0;
+    known = rex::perf::OcclusionQueryLookupTimely(tag, &samples, 0, table_age_us, &waited_us);
+    if (!known) {
       uint32_t earlier = 0;
       if (rex::perf::OcclusionQueryLookup(tag, &earlier)) {
         samples = earlier ? earlier : 1;

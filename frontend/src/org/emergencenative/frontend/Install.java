@@ -101,6 +101,8 @@ final class Install {
         void cancel() { cancel = true; }
         boolean running() { return !done && !stopped && error == null; }
         long elapsedMs() { return (running() ? SystemClock.elapsedRealtime() : endedAt) - startedAt; }
+        /** When it ended (elapsed-realtime clock), or 0 while it runs. */
+        long endedAt() { return endedAt; }
 
         /** Call a few times a second while the screen is up: keeps the estimate and the speed current. */
         void tick() {
@@ -161,10 +163,16 @@ final class Install {
             java.io.File root = Games.home(app, game);
             if (root == null) throw new Problem(T.t("The device's storage is not available right now. Try again in a moment."));
             final Stage[] stages = Stage.values();
+            // Time spent in each stage, for the journal: where an install's minutes go (owner, 2026-12-06: faster
+            // installs, above all to microSD cards).
+            final long[] spent = new long[stages.length];
+            final long[] mark = {SystemClock.elapsedRealtime(), -1};
             Object theirs = java.lang.reflect.Proxy.newProxyInstance(sinkType.getClassLoader(), new Class<?>[]{sinkType}, (proxy, m, args) -> {
                 if (m.getName().equals("cancelled")) return sink.cancelled();
                 if (m.getName().equals("report")) {
                     int s = Math.max(0, Math.min(stages.length - 1, (Integer) args[0]));
+                    long now = SystemClock.elapsedRealtime();
+                    if (s != mark[1]) { if (mark[1] >= 0) spent[(int) mark[1]] += now - mark[0]; mark[0] = now; mark[1] = s; }
                     sink.report(stages[s], (Long) args[1], (Long) args[2], (Integer) args[3], (Integer) args[4], (String) args[5]);
                     return null;
                 }
@@ -172,6 +180,13 @@ final class Install {
             });
             try {
                 run.invoke(null, app, source, root, theirs);
+                if (mark[1] >= 0) spent[(int) mark[1]] += SystemClock.elapsedRealtime() - mark[0];
+                StringBuilder st = new StringBuilder();
+                for (int i = 0; i < stages.length; i++) st.append(stages[i].name().toLowerCase(java.util.Locale.ROOT)).append(' ')
+                        .append(String.format(java.util.Locale.ROOT, "%.1f", spent[i] / 1000f)).append("s, ");
+                boolean fromCard = source.getPath() != null && !source.getPath().startsWith("/storage/emulated/");
+                boolean toCard = !root.getPath().startsWith("/storage/emulated/");
+                Journal.note("install timing", game.id + ": " + st + "from " + (fromCard ? "card" : "device") + " to " + (toCard ? "card" : "device"));
                 // The game's own pictures for the library, from the files just installed.
                 GameArt.harvestAll(app, game, new java.io.File(root, "game"));
                 new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> { GameArt.trim(); GameArt.load(app); });
@@ -244,7 +259,7 @@ final class Install {
      * Returns the bytes freed. The player's original files, wherever they keep them, are never touched.
      */
     static long remove(Context app, Games.Game g, boolean everything) {
-        java.io.File ext = app.getExternalFilesDir(null);
+        java.io.File ext = Games.base(app);
         long freed = 0;
         if (ext != null) {
             for (String part : everything ? new String[]{"game", "update", "cache", "logs", "achievements", "user"}

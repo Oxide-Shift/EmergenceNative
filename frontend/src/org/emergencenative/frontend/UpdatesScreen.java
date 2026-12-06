@@ -43,8 +43,11 @@ final class UpdatesScreen extends Screens.Screen {
         // A failed look keeps the last good list on screen, so it must say it failed: "Checked <old date>" alone read
         // as if the press did nothing (owner's video, 2026-12-05).
         String checked = ix == null ? "" : T.t("Checked ") + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date(ix.fetched));
-        status = Ui.text(a.ui, ix == null ? (Packs.problem != null ? Packs.problem : T.t("Looking for updates..."))
-                : Packs.problem != null ? Packs.problem + "  " + checked : checked, 14, Packs.problem != null ? Ui.ACCENT_TEXT : Ui.MUTED);
+        // Straight after a press the answer is said in words, so a look that found nothing new still reads as done.
+        String said = answer != null && ix != null && System.currentTimeMillis() - ix.fetched < 15000 && Packs.problem == null ? answer + "  ·  " + T.t("checked just now") : null;
+        answer = null;
+        status = Ui.text(a.ui, said != null ? said : ix == null ? (Packs.problem != null ? Packs.problem : T.t("Looking for updates..."))
+                : Packs.problem != null ? Packs.problem + "  " + checked : checked, 14, Packs.problem != null ? Ui.ACCENT_TEXT : said != null ? Ui.TEXT : Ui.MUTED);
         Kit.add(col, status, -1, -2, 12);
         meter = new Meter(a.ui);
         meter.setVisibility(View.INVISIBLE);
@@ -53,10 +56,13 @@ final class UpdatesScreen extends Screens.Screen {
         final ArrayList<Packs.Pack> due = new ArrayList<>();
         if (ix != null) for (Packs.Pack p : ix.packs) if (p.installed > 0 && p.newer()) due.add(p);
         boolean self = SelfUpdate.newer(a, ix);
-        View all = Kit.button(a.ui, due.isEmpty() && !self ? T.t("Check again") : due.size() + (self ? 1 : 0) == 1 ? T.t("Update now") : T.t("Update everything"),
+        TextView all = Kit.button(a.ui, due.isEmpty() && !self ? T.t("Check again") : due.size() + (self ? 1 : 0) == 1 ? T.t("Update now") : T.t("Update everything"),
                 Plate.PRIMARY, v -> { if (due.isEmpty() && !self) recheck(); else chain(new ArrayList<>(due), self); });
         // With no update source in this build a "Check again" could never find anything: it is left out.
         if (!(Packs.off && ix == null)) { Kit.add(col, all, -2, Ui.dp(58), 12); focus = all; }
+        button = all;
+        if (Packs.checking) looking();
+        else if (AutoPacks.busy()) followAuto();
 
         if (ix != null) {
             Kit.add(col, Ui.eyebrow(a.ui, T.t("This app"), Ui.ACCENT_TEXT), -2, -2, 22);
@@ -78,21 +84,60 @@ final class UpdatesScreen extends Screens.Screen {
             }
         }
         Kit.add(col, Ui.text(a.ui, T.t("Games update inside the app: nothing else to install, and nothing to close but the game itself. Every download is checked against Emergence Native's own signature before it is used."), 13.5f, Ui.MUTED), -1, -2, 16);
-        if (ix == null && Packs.problem == null) Packs.check(a, true, () -> { if (!a.isFinishing() && status.isAttachedToWindow()) a.refresh(); });
+        if (ix == null && Packs.problem == null) { looking(); Packs.check(a, true, () -> { if (!a.isFinishing() && status.isAttachedToWindow()) a.refresh(); }); }
         // A list from a while ago may name versions that were since replaced: look again as the page opens.
         else if (ix != null && Packs.installing == 0 && System.currentTimeMillis() - ix.fetched > Packs.FRESH)
             status.post(this::recheck);
         return s[0];
     }
 
-    private void recheck() {
-        if (busy) return;
+    /** What the last press found, said once on the page drawn after it. */
+    private static String answer;
+    private TextView button;
+    private boolean following;
+
+    /** While the list is fetched: the button says so and the bar sweeps, so a press always shows it was taken. */
+    private void looking() {
         status.setText(T.t("Looking for updates..."));
-        Packs.check(a, true, () -> { if (!a.isFinishing() && status.isAttachedToWindow()) a.refresh(); });
+        status.setTextColor(Ui.MUTED);
+        if (button != null) { button.setText(T.t("Checking...")); button.setEnabled(false); button.setAlpha(0.75f); }
+        if (!busy) { meter.setVisibility(View.VISIBLE); meter.sweep(true); }
+    }
+
+    private void recheck() {
+        if (busy || Packs.checking && button != null && !button.isEnabled()) return;
+        looking();
+        final long from = System.currentTimeMillis();
+        Packs.check(a, true, () -> {
+            if (a.isFinishing() || !status.isAttachedToWindow()) return;
+            Packs.Index ix = Packs.index;
+            int n = 0;
+            if (ix != null) for (Packs.Pack p : ix.packs) if (p.installed > 0 && p.newer()) n++;
+            if (SelfUpdate.newer(a, ix)) n++;
+            answer = n == 0 ? T.t("Everything is up to date") : n == 1 ? T.t("1 update found") : n + T.t(" updates found");
+            // A very quick answer still shows the sweep for a moment, so the page visibly did something.
+            long left = 700 - (System.currentTimeMillis() - from);
+            status.postDelayed(() -> { if (!a.isFinishing() && status.isAttachedToWindow()) a.refresh(); }, Math.max(0, left));
+        });
+    }
+
+    /** Packs arriving by themselves (AutoPacks): the page follows along, and is drawn again when they are in. */
+    private void followAuto() {
+        if (following && !status.isAttachedToWindow()) return;   // the page was left
+        if (!AutoPacks.busy()) { busy = false; if (!a.isFinishing()) a.refresh(); return; }
+        following = true;
+        busy = true;
+        if (button != null) { button.setText(T.t("Downloading...")); button.setEnabled(false); button.setAlpha(0.75f); }
+        status.setText(T.t("Downloading by itself  ·  ") + Math.min(AutoPacks.total(), AutoPacks.done() + 1) + T.t(" of ") + Math.max(1, AutoPacks.total()));
+        status.setTextColor(Ui.TEXT);
+        meter.setVisibility(View.VISIBLE);
+        meter.set(AutoPacks.fraction);
+        status.postDelayed(this::followAuto, 300);
     }
 
     /** One after another: the packs, then (last, because it restarts the app) the launcher itself. */
     private void chain(final ArrayList<Packs.Pack> todo, final boolean self) {
+        if (AutoPacks.busy() && !todo.isEmpty()) return;   // the same packs are already on their way (followAuto shows it)
         if (busy && meter.getVisibility() == View.VISIBLE && todo.isEmpty() && !self) return;
         busy = true;
         meter.setVisibility(View.VISIBLE);
@@ -161,11 +206,21 @@ final class UpdatesScreen extends Screens.Screen {
     private static final class Meter extends View {
         private final Paint p = new Paint();
         private float at;
+        private boolean sweep;
         Meter(Context c) { super(c); }
-        void set(float f) { f = Math.max(0f, Math.min(1f, f)); if (Math.abs(f - at) > 0.002f || f == 1f) { at = f; invalidate(); } }
+        void set(float f) { sweep = false; f = Math.max(0f, Math.min(1f, f)); if (Math.abs(f - at) > 0.002f || f == 1f) { at = f; invalidate(); } }
+        /** No amount to show yet: a short red band runs back and forth instead. */
+        void sweep(boolean on) { sweep = on; invalidate(); }
         @Override protected void onDraw(Canvas c) {
-            p.setColor(0xFF1B1615); c.drawRect(0, 0, getWidth(), getHeight(), p);
-            p.setColor(Ui.BLOOD_HOT); c.drawRect(0, 0, getWidth() * at, getHeight(), p);
+            float w = getWidth();
+            p.setColor(0xFF1B1615); c.drawRect(0, 0, w, getHeight(), p);
+            p.setColor(Ui.BLOOD_HOT);
+            if (sweep) {
+                double t = (android.os.SystemClock.uptimeMillis() % 1400) / 1400.0;
+                float x = (float) ((1 - Math.cos(t * 2 * Math.PI)) / 2) * w * 0.72f;
+                c.drawRect(x, 0, x + w * 0.28f, getHeight(), p);
+                postInvalidateOnAnimation();
+            } else c.drawRect(0, 0, w * at, getHeight(), p);
         }
     }
 }

@@ -56,7 +56,7 @@ final class Saves {
     }
 
     static File dir(Context c, Games.Game g, String which) {
-        File ext = c.getExternalFilesDir(null);
+        File ext = Games.base(c);
         // A game that runs inside this app: its live saves are read where it keeps them, and what is brought
         // in waits in its own inbox, which it empties at its next start. Same folder shapes as the mirror.
         if (ext != null && Games.packed(c, g))
@@ -331,7 +331,7 @@ final class Saves {
         } catch (JSONException e) { throw new IOException(e); }
         write(r, tree, profile, "profile.json", o.toString().getBytes(StandardCharsets.UTF_8));
         int n = 1;
-        File ext = c.getExternalFilesDir(null);
+        File ext = Games.base(c);
         for (Games.Game g : Games.ALL) {
             File toml = new File(ext, "import/" + g.id + "/achievements/" + titleId(g) + ".toml");
             if (!toml.isFile() || toml.length() > (1 << 20)) continue;
@@ -369,7 +369,7 @@ final class Saves {
             e.apply();
         } catch (JSONException e) { throw new IOException("the profile file is damaged"); }
         Uri ach = child(r, tree, profile, "Achievements");
-        File ext = c.getExternalFilesDir(null);
+        File ext = Games.base(c);
         if (ach != null && ext != null) for (String[] k : list(r, tree, ach)) {
             for (Games.Game g : Games.ALL) {
                 if (!k[1].equals(g.id + "-" + titleId(g) + ".toml") || k[3] == null || Long.parseLong(k[3]) > (1 << 20)) continue;

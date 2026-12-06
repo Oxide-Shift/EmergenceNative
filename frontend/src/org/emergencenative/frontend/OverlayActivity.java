@@ -79,6 +79,17 @@ public final class OverlayActivity extends Activity {
                 setResult(RESULT_END); leave();
             }
             @Override public void testUnlock() { setResult(RESULT_TEST_UNLOCK); leave(); }
+            // The launcher comes forward with the report form for this game; the game keeps running behind it
+            // and Return to game picks it up where it was.
+            @Override public Runnable report() {
+                if (preview) return null;
+                return () -> {
+                    startActivity(new android.content.Intent(OverlayActivity.this, MainActivity.class)
+                            .putExtra("screen", "report").putExtra("game", game.id)
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+                    leave();
+                };
+            }
         });
         col.addView(panel, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout hints = new LinearLayout(this);

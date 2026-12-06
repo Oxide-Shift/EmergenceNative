@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package org.emergencenative.frontend;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Shader;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+/**
+ * The walkthrough's upper screen on a two-screen device (owner, 2026-12-06: "it's all lower screen, let's make it
+ * use both"). The lower screen keeps the light on the real controls and a short card with the buttons; up here
+ * each step is told large: its chapter and count, its title, the explanation, and a picture when one says it
+ * better (the checklist, the two screens). A step about the library lets the game's artwork show through.
+ */
+final class TourStage extends FrameLayout {
+    private final View shade;
+    private final LinearLayout col;
+    private final TextView count, title, body;
+    private final FrameLayout slot;
+    private boolean first = true;
+
+    TourStage(Context c) {
+        super(c);
+        setClickable(false);
+        shade = new Iron(c);
+        addView(shade, Kit.fill());
+        // The words on the left, the picture (when there is one) on the right: the upper screen is wide, not tall.
+        col = new LinearLayout(c);
+        col.setOrientation(LinearLayout.HORIZONTAL);
+        col.setGravity(Gravity.CENTER_VERTICAL);
+        col.setPadding(Ui.dp(64), Ui.dp(28), Ui.dp(56), Ui.dp(28));
+        col.setClipChildren(false); col.setClipToPadding(false);
+        LinearLayout words = Kit.column(c);
+        Kit.Seal mark = new Kit.Seal(c, Art.TALONS, Ui.BLOOD);
+        words.addView(mark, new LinearLayout.LayoutParams(Ui.dp(34), Ui.dp(34)));
+        count = Ui.eyebrow(c, "", Ui.ACCENT_TEXT);
+        Kit.add(words, count, -2, -2, 14);
+        title = Ui.display(c, "", Ui.locust ? 30 : 34, Ui.TEXT);
+        title.setShadowLayer(Ui.dp(10), 0, Ui.dp(2), 0xFF000000);
+        Kit.add(words, title, -1, -2, 6);
+        // a blood-red rule under the title, hot at the start and fading out
+        View rule = new View(c);
+        rule.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0xFFE0301E, 0xFF8A1A14, 0x008A1A14}));
+        Kit.add(words, rule, Ui.dp(320), Ui.dp(3), 10);
+        body = Ui.text(c, "", 17.5f, Ui.SECOND);
+        body.setLineSpacing(Ui.dpf(3), 1f);
+        Kit.add(words, body, -1, -2, 14);
+        col.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        slot = new FrameLayout(c);
+        slot.setClipChildren(false);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
+        sp.leftMargin = Ui.dp(40);
+        col.addView(slot, sp);
+        addView(col, new LayoutParams(-1, -1));
+        art(false);
+    }
+
+    /** The art behind shows through (a step about the games), or the stage is dark iron. */
+    private void art(boolean through) {
+        ((Iron) shade).through = through;
+        shade.invalidate();
+    }
+
+    /**
+     * The stage behind the words: black iron, a fissure of red light breaking across it with embers rising out of
+     * it, and the Crimson Omen large and faint behind everything. With the game's art showing through, the iron
+     * thins to the right so the picture carries the screen.
+     */
+    static final class Iron extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), glow = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path crack = new Path();
+        private final Kit.Seal omen;
+        boolean through;
+        private final float[] ex = new float[28], ey = new float[28], es = new float[28];
+        private long t0 = android.os.SystemClock.uptimeMillis();
+
+        Iron(Context c) {
+            super(c);
+            omen = new Kit.Seal(c, Art.TALONS, Ui.BLOOD);
+            java.util.Random r = new java.util.Random(7);
+            for (int i = 0; i < ex.length; i++) { ex[i] = r.nextFloat(); ey[i] = r.nextFloat(); es[i] = 0.4f + r.nextFloat(); }
+            // No blur filter: it needs software drawing, which cannot draw the omen's hardware bitmap (crashed on the
+            // Thor, 2026-12-06). The glow is three widening strokes, each fainter.
+        }
+
+        @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+            int s = (int) (h * 1.15f);
+            omen.measure(MeasureSpec.makeMeasureSpec(s, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(s, MeasureSpec.EXACTLY));
+            omen.layout(0, 0, s, s);
+            // A jagged break from the lower left towards the upper right, as in the opening.
+            crack.rewind();
+            java.util.Random r = new java.util.Random(31);
+            // Kept low (under the words and the cards), so it never strikes through text.
+            float x = -w * 0.02f, y = h * 1.0f;
+            crack.moveTo(x, y);
+            while (x < w * 1.02f) { x += w * (0.03f + r.nextFloat() * 0.05f); y -= h * (0.004f + r.nextFloat() * 0.02f) - h * 0.006f * (r.nextFloat() - 0.5f) * 4; crack.lineTo(x, Math.max(h * 0.88f, y)); }
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight();
+            // the iron (opaque paint: the embers' fading colour would otherwise carry into the next frame's iron)
+            p.setStyle(Paint.Style.FILL); p.setColor(0xFFFFFFFF);
+            p.setShader(new LinearGradient(0, 0, w, 0, through ? new int[]{0xF6060404, 0xDC070505, 0x66060404} : new int[]{0xFF070505, 0xFF0D0909, 0xFF0A0707},
+                    null, Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, w, h, p);
+            p.setShader(new android.graphics.RadialGradient(w * 0.12f, h * 1.05f, h * 0.9f, 0x55A01818, 0x00000000, Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, w, h, p);
+            p.setShader(null);
+            // the omen, large and faint, to the right
+            if (!through) {
+                c.save();
+                c.translate(w - omen.getWidth() * 0.72f, (h - omen.getHeight()) / 2f);
+                c.saveLayerAlpha(0, 0, omen.getWidth(), omen.getHeight(), 16);
+                omen.draw(c);
+                c.restore(); c.restore();
+            }
+            // the fissure: a wide red glow, then the hot core
+            float breathe = Ui.still() ? 0.8f : 0.7f + 0.3f * (float) Math.sin((android.os.SystemClock.uptimeMillis() - t0) / 900.0);
+            glow.setStyle(Paint.Style.STROKE); glow.setStrokeJoin(Paint.Join.ROUND); glow.setStrokeCap(Paint.Cap.ROUND);
+            float[] wide = {26, 14, 7}, strength = {0.10f, 0.20f, 0.38f};
+            for (int i = 0; i < wide.length; i++) {
+                glow.setStrokeWidth(Ui.dpf(wide[i])); glow.setColor(Ui.alpha(0xFFE0301E, strength[i] * breathe));
+                c.drawPath(crack, glow);
+            }
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(Ui.dpf(2)); p.setColor(Ui.alpha(0xFFFFB27A, 0.9f * breathe));
+            p.setStrokeJoin(Paint.Join.MITER);
+            c.drawPath(crack, p);
+            p.setStyle(Paint.Style.FILL);
+            // embers rising out of it
+            if (!Ui.still()) {
+                float sec = (android.os.SystemClock.uptimeMillis() - t0) / 1000f;
+                for (int i = 0; i < ex.length; i++) {
+                    float k = (sec * 0.05f * es[i] + ey[i]) % 1f;
+                    float x = ex[i] * w + (float) Math.sin(sec * es[i] + i) * Ui.dpf(10);
+                    float y = h * (1f - k);
+                    p.setColor(Ui.alpha(0xFFFF7A3A, 0.65f * (1f - k)));
+                    c.drawCircle(x, y, Ui.dpf(1.2f + es[i]), p);
+                }
+                postInvalidateDelayed(33);
+            }
+        }
+    }
+
+    void show(final String chapterCount, final Tour.Step s) {
+        Runnable fill = () -> {
+            count.setText(chapterCount);
+            title.setText(s.title);
+            body.setText(s.body);
+            body.setVisibility(s.body == null || s.body.isEmpty() ? GONE : VISIBLE);
+            slot.removeAllViews();
+            View v = s.top != null ? s.top.get() : null;
+            if (v != null) {
+                if (v.getParent() instanceof ViewGroup) ((ViewGroup) v.getParent()).removeView(v);
+                // Cards get a set width; the words keep at least half the screen.
+                boolean card = v instanceof FoundCard || "needs".equals(v.getTag());
+                slot.addView(v, new LayoutParams(card ? Math.min(Ui.dp(420), getWidth() / 2 - Ui.dp(60)) : -2, -2));
+                title.setTextSize(v != null && card ? (Ui.locust ? 26 : 30) : (Ui.locust ? 30 : 34));
+            }
+            slot.setVisibility(v == null ? GONE : VISIBLE);
+            art(s.showArt);
+        };
+        if (Ui.still() || first) {
+            first = false;
+            fill.run();
+            if (instant && !Ui.still()) {   // a first start: the stage is there at once, only the words come in
+                col.setAlpha(0f); col.setTranslationX(Ui.dpf(24));
+                col.animate().alpha(1f).translationX(0f).setStartDelay(250).setDuration(420).setInterpolator(Ui.OUT).start();
+            } else if (!Ui.still()) { setAlpha(0f); animate().alpha(1f).setDuration(420).start(); }
+            return;
+        }
+        col.animate().alpha(0f).translationX(-Ui.dpf(18)).setDuration(150).withEndAction(() -> {
+            fill.run();
+            col.setTranslationX(Ui.dpf(24));
+            col.animate().alpha(1f).translationX(0f).setDuration(320).setInterpolator(Ui.OUT).start();
+        }).start();
+    }
+
+    private boolean instant;
+    void instant() { instant = true; }
+
+    void leave() {
+        animate().alpha(0f).setDuration(Ui.ms(260)).withEndAction(() -> { if (getParent() != null) ((ViewGroup) getParent()).removeView(this); }).start();
+    }
+
+    /** The two screens, drawn: the stage above with the game on it, the controls below. */
+    static final class Screens2 extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), t = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        Screens2(Context c) { super(c); t.setTypeface(Ui.display(c, "", 14, Ui.TEXT).getTypeface()); }
+        @Override protected void onMeasure(int w, int h) { setMeasuredDimension(Ui.dp(380), Ui.dp(340)); }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), H = getHeight(), u = Ui.dpf(1);
+            // Laid out from the height: the stage, the hinge, the controls, their label.
+            float th = H * 0.44f, tw = Math.min(w, th * 16f / 9f), x0 = (w - tw) / 2f;
+            float bh = H * 0.36f, bw = Math.min(tw * 0.8f, bh * 1.15f * 16f / 9f * 0.7f), bx = (w - bw) / 2f, by = th + H * 0.06f;
+            // upper: the stage, warm with the game
+            Plate.outline(path, x0, 0, x0 + tw, th, 10 * u);
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(new LinearGradient(0, 0, 0, th, 0xFF4A1A14, 0xFF140C0B, Shader.TileMode.CLAMP));
+            c.drawPath(path, p); p.setShader(null);
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2 * u); p.setColor(Ui.BLOOD_HOT);
+            c.drawPath(path, p);
+            // hinge
+            p.setStyle(Paint.Style.FILL); p.setColor(0xFF2A2221);
+            c.drawRect(bx + bw * 0.1f, th + H * 0.018f, bx + bw * 0.9f, th + H * 0.04f, p);
+            // lower: the controls
+            Plate.outline(path, bx, by, bx + bw, by + bh, 10 * u);
+            p.setColor(0xFF120E0E); c.drawPath(path, p);
+            p.setStyle(Paint.Style.STROKE); p.setColor(0xFF5A4744); c.drawPath(path, p);
+            p.setStyle(Paint.Style.FILL); p.setColor(0xFF2A2020);
+            float cw = (bw - 50 * u) / 4f;
+            for (int i = 0; i < 4; i++) c.drawRect(bx + 10 * u + i * (cw + 10 * u), by + 14 * u, bx + 10 * u + i * (cw + 10 * u) + cw, by + bh - 30 * u, p);
+            p.setColor(Ui.BLOOD); c.drawRect(bx + 10 * u, by + bh - 20 * u, bx + 10 * u + cw * 1.3f, by + bh - 10 * u, p);
+            t.setTextAlign(Paint.Align.CENTER);
+            t.setColor(Ui.TEXT); t.setTextSize(18 * u);
+            c.drawText(T.t("THE STAGE"), w / 2f, th / 2f, t);
+            // two short lines, shrunk to fit inside the stage
+            t.setColor(Ui.MUTED); t.setTextSize(13 * u);
+            String l1 = T.t("the game you pick"), l2 = T.t("then the game itself");
+            float widest = Math.max(t.measureText(l1), t.measureText(l2)), room = tw - 32 * u;
+            if (widest > room) t.setTextSize(13 * u * room / widest);
+            c.drawText(l1, w / 2f, th / 2f + 24 * u, t);
+            c.drawText(l2, w / 2f, th / 2f + 24 * u + t.getTextSize() * 1.3f, t);
+            t.setColor(Ui.SECOND); t.setTextSize(15 * u);
+            c.drawText(T.t("CONTROLS"), w / 2f, by + bh + 22 * u, t);
+        }
+    }
+}

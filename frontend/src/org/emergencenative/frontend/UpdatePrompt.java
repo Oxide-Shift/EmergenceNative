@@ -24,6 +24,8 @@ final class UpdatePrompt {
     private static final long LATER_MS = 3L * 24 * 60 * 60 * 1000;
     /** Shown already in this run of the app: once is enough. */
     private static boolean shown;
+    /** The prompt is what is on screen now (the first-start walkthrough waits for it). */
+    static boolean open;
 
     private UpdatePrompt() {}
 
@@ -37,6 +39,7 @@ final class UpdatePrompt {
 
     static void show(final MainActivity a, final Packs.Index ix) {
         shown = true;
+        open = true;
         final LinearLayout p = Kit.column(a.ui);
         p.setBackground(new Plate(Plate.PANEL));
         p.setPadding(Ui.dp(24), Ui.dp(10), Ui.dp(24), Ui.dp(20));
@@ -103,6 +106,11 @@ final class UpdatePrompt {
         lp.leftMargin = Ui.dp(10);
         buttons.addView(go, lp);
         Kit.add(p, buttons, -1, -2, 18);
+        // However it closes (Later, Back, an error), the walkthrough may go on once it is gone.
+        p.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {}
+            @Override public void onViewDetachedFromWindow(View v) { open = false; }
+        });
         a.dialog(p, go);
         art.start();
     }

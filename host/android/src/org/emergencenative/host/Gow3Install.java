@@ -30,7 +30,15 @@ public final class Gow3Install {
 
     public static void run(Context app, Uri source, File root, InstallSink sink) throws Exception {
         Gow3InstallCore.Tree tree;
-        if ("file".equals(source.getScheme())) {
+        if (DiscImage.isFile(source)) {
+            // A disc image (.iso) chosen as it is: read in place, nothing extracted first.
+            DiscImage img;
+            try { img = DiscImage.open(app.getContentResolver(), source); }
+            catch (IOException e) {
+                throw new InstallProblem("not_disc_image", "This file is not an Xbox 360 disc image. Choose your game's .iso file, or the folder with the extracted disc.");
+            }
+            tree = new ImageTree(img);
+        } else if ("file".equals(source.getScheme())) {
             File folder = new File(source.getPath());
             if (!folder.isDirectory())
                 throw new InstallProblem("need_folder", "Choose a folder, not a single file: the folder that contains default.xex.");
@@ -42,6 +50,18 @@ public final class Gow3Install {
         File imports = parent == null ? null : new File(parent, "import/" + root.getName());
         Gow3InstallCore.run(tree, imports != null && imports.isDirectory() ? new Gow3InstallCore.FolderTree(imports) : null,
                 root, sink);
+    }
+
+    /** A disc image chosen as it is (DiscImage). */
+    private static final class ImageTree implements Gow3InstallCore.Tree {
+        private final DiscImage img;
+        ImageTree(DiscImage img) { this.img = img; }
+        @Override public List<Gow3InstallCore.Entry> list() throws IOException {
+            List<Gow3InstallCore.Entry> out = new ArrayList<>();
+            for (DiscImage.File_ f : img.list()) out.add(new Gow3InstallCore.Entry(f.path, f.size, f));
+            return out;
+        }
+        @Override public InputStream open(Gow3InstallCore.Entry entry) { return img.open((DiscImage.File_) entry.handle); }
     }
 
     /** A folder picked with the system's folder picker. */

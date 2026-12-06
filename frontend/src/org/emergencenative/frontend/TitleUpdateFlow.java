@@ -10,7 +10,7 @@ import android.widget.TextView;
 /**
  * Setting a game up is two choices, made one after the other: the game folder, then the title update file.
  *
- *   Set up > Choose folder (the game) > "Now the title update" > Choose file (the update) > install
+ *   Set up > Choose disc image or folder (the game) > "Now the title update" > Choose file (the update) > install
  *
  * The update file is checked the moment it is chosen (its fingerprint, in Install.mismatch) and copied into the
  * game's import folder, where the game's install code looks for it beside the folder. A player without the
@@ -22,10 +22,102 @@ import android.widget.TextView;
 final class TitleUpdateFlow {
     private TitleUpdateFlow() {}
 
+    /**
+     * Step 1: the player's game. Most players keep the disc image (.iso) as it is, so that is the main choice;
+     * an extracted folder still works (owner, 2026-12-05: "I can't attach it to my gears 1 iso").
+     */
+    static void chooseDisc(MainActivity a, Games.Game g) {
+        // With file access: look (again, in case a card went in since), then offer what was found.
+        if (Finder.allowed() && !Finder.scanning()) { Finder.scan(a, () -> { if (!a.isFinishing()) offerDisc(a, g, 0); }); return; }
+        if (Finder.allowed()) { offerDisc(a, g, 0); return; }
+        manualDisc(a, g, false);
+    }
+
+    /** Found disc images and folders for this game, one at a time: "Is this the one you want to use?" */
+    private static void offerDisc(MainActivity a, Games.Game g, int at) {
+        java.util.List<Finder.Found> discs = Finder.found(g, Finder.DISC);
+        discs.addAll(Finder.found(g, Finder.FOLDER));
+        if (at >= discs.size()) { manualDisc(a, g, true); return; }
+        final Finder.Found f = discs.get(at);
+        LinearLayout p = Screens.panel(a, T.t("Found it"), T.t("Is this your game?"),
+                T.t("Emergence Native found the ") + name(g) + " " + Finder.what(f) + T.t(" in:"));
+        Kit.add(p, place(a, f), -1, -2, 12);
+        Kit.add(p, Ui.text(a.ui, T.t("Is this the one you want to use?") + (discs.size() > 1 ? "  (" + (at + 1) + T.t(" of ") + discs.size() + ")" : ""), 15f, Ui.SECOND), -1, -2, 12);
+        LinearLayout row = row(a);
+        View other = Kit.button(a.ui, at + 1 < discs.size() ? T.t("Next one") : T.t("Choose another"), Plate.SECONDARY, v -> { a.closeDialog(); offerDisc(a, g, at + 1); });
+        View use = Kit.button(a.ui, T.t("Use this one"), Plate.PRIMARY, v -> {
+            a.closeDialog();
+            // In an archive: unpacked first, then installed with its title update when that was found too.
+            if (f.archived()) AutoSetup.installOne(a, g, f); else afterFolder(a, g, f.uri());
+        });
+        add(row, other, use);
+        Kit.add(p, row, -1, -2, 20);
+        a.dialog(p, use);
+    }
+
+    /** Choosing by hand: the disc image first, an extracted folder as the alternative, finding as the third. */
+    private static void manualDisc(MainActivity a, Games.Game g, boolean looked) {
+        LinearLayout p = Screens.panel(a, T.t("Step 1 of 2"), T.t("Your game disc"),
+                (looked ? T.t("Nothing for ") + name(g) + T.t(" was found on this device or its microSD card. ") : "")
+                        + T.t("Choose your own disc image of ") + name(g) + T.t(" (an .iso file). It is read where it is and never changed."));
+        if (!Finder.allowed()) Kit.add(p, Kit.row(a.ui, Art.HELP, T.t("Find it for me"), T.t("Switch on file access once and Emergence Native looks for it"), null, v -> {
+            a.closeDialog();
+            a.afterFind = () -> chooseDisc(a, g);
+            Finder.ask(a);
+        }), -1, -2, 14);
+        LinearLayout row = row(a);
+        View folder = Kit.button(a.ui, T.t("Extracted folder"), Plate.SECONDARY, v -> { a.closeDialog(); a.pickFolder(g); });
+        View image = Kit.button(a.ui, T.t("Choose disc image"), Plate.PRIMARY, v -> { a.closeDialog(); a.pickImage(g); });
+        add(row, folder, image);
+        Kit.add(p, row, -1, -2, 20);
+        a.dialog(p, image);
+    }
+
+    /** Where a found file is: the place in small type, the file's name in white. */
+    private static View place(MainActivity a, Finder.Found f) {
+        LinearLayout box = Kit.column(a.ui);
+        box.setBackgroundColor(0xFF0E0B0B);
+        box.setPadding(Ui.dp(14), Ui.dp(10), Ui.dp(14), Ui.dp(12));
+        box.addView(Ui.text(a.ui, f.where, 13, Ui.MUTED));
+        String shown = Finder.place(f);
+        TextView n = Ui.medium(a.ui, shown.substring(f.where.length()).replaceFirst("^  ›  ", ""), 15, Ui.TEXT);
+        n.setPadding(0, Ui.dp(3), 0, 0);
+        box.addView(n);
+        box.addView(Ui.text(a.ui, Games.size(f.size), 13, Ui.MUTED));
+        return box;
+    }
+
+    /** A title update was found for this game: offer it before asking for a file. */
+    private static boolean offerUpdate(MainActivity a, Games.Game g, Uri folder) {
+        java.util.List<Finder.Found> tus = Finder.found(g, Finder.TU);
+        tus.removeIf(Finder.Found::archived);   // (one in an archive is used by the found-files setup, which unpacks it)
+        if (tus.isEmpty()) return false;
+        final Finder.Found f = tus.get(0);
+        Install.TitleUpdate tu = Install.titleUpdate(g);
+        LinearLayout p = Screens.panel(a, T.t("Step 2 of 2"), T.t("Found your title update"),
+                T.t("Emergence Native also found ") + tu.name + T.t(" for ") + name(g) + T.t(" in:"));
+        Kit.add(p, place(a, f), -1, -2, 12);
+        Kit.add(p, Ui.text(a.ui, T.t("Use it? It is checked before anything is copied."), 15f, Ui.SECOND), -1, -2, 12);
+        LinearLayout row = row(a);
+        View other = Kit.button(a.ui, T.t("Choose another"), Plate.SECONDARY, v -> { a.closeDialog(); ask(a, g, folder); });
+        View use = Kit.button(a.ui, T.t("Use this one"), Plate.PRIMARY, v -> { a.closeDialog(); use(a, g, folder, f.uri()); });
+        add(row, other, use);
+        Kit.add(p, row, -1, -2, 20);
+        a.dialog(p, use);
+        return true;
+    }
+
     /** The game folder was chosen: now the title update, before anything is copied. */
     static void afterFolder(MainActivity a, Games.Game g, Uri folder) {
         Install.TitleUpdate tu = Install.titleUpdate(g);
         if (tu == null) { start(a, g, folder); return; }
+        if (folder != null && offerUpdate(a, g, folder)) return;
+        ask(a, g, folder);
+    }
+
+    /** Asking for the title update file. */
+    private static void ask(MainActivity a, Games.Game g, Uri folder) {
+        Install.TitleUpdate tu = Install.titleUpdate(g);
         LinearLayout p = Screens.panel(a, T.t("Step 2 of 2"), T.t("Now the title update"),
                 name(g) + T.t(" needs this exact title update to play. Choose your copy of the file."));
         Kit.add(p, facts(a, tu), -1, -2, 14);
@@ -42,6 +134,7 @@ final class TitleUpdateFlow {
     static void addLater(MainActivity a, Games.Game g) {
         Install.TitleUpdate tu = Install.titleUpdate(g);
         if (tu == null) return;
+        if (offerUpdate(a, g, null)) return;   // found on the device: offered first
         LinearLayout p = Screens.panel(a, name(g), T.t("Add ") + tu.name,
                 T.t("Your game is installed and ready. Choose your copy of this file to play."));
         Kit.add(p, facts(a, tu), -1, -2, 14);
@@ -62,7 +155,7 @@ final class TitleUpdateFlow {
                         + T.t(". Locate and provide your own copy, then choose Add title update on the game."));
         Kit.add(p, facts(a, tu), -1, -2, 14);
         LinearLayout row = row(a);
-        View back = Kit.button(a.ui, T.t("Back"), Plate.SECONDARY, v -> { a.closeDialog(); afterFolder(a, g, folder); });
+        View back = Kit.button(a.ui, T.t("Back"), Plate.SECONDARY, v -> { a.closeDialog(); ask(a, g, folder); });
         View go = Kit.button(a.ui, T.t("Install game"), Plate.PRIMARY, v -> { a.closeDialog(); start(a, g, folder); });
         add(row, back, go);
         Kit.add(p, row, -1, -2, 20);
@@ -71,8 +164,13 @@ final class TitleUpdateFlow {
 
     /** The file picker, then the fingerprint check, then the copy into the import folder, then the install. */
     private static void pick(MainActivity a, Games.Game g, Uri folder) {
+        a.pickFile(file -> use(a, g, folder, file));
+    }
+
+    /** A title update file, picked or found: the fingerprint check, the copy into the import folder, the install. */
+    private static void use(MainActivity a, Games.Game g, Uri folder, Uri file) {
         final Install.TitleUpdate tu = Install.titleUpdate(g);
-        a.pickFile(file -> {
+        {
             final android.content.Context app = a.getApplicationContext();
             new Thread(() -> {
                 String wrong = Install.mismatch(app, file, tu);
@@ -90,7 +188,7 @@ final class TitleUpdateFlow {
                     start(a, g, folder != null ? folder : Uri.fromFile(imports));
                 });
             }, "tu-pick").start();
-        });
+        }
     }
 
     /** The chosen file is not the one: say why, and offer to choose again. */
@@ -121,7 +219,7 @@ final class TitleUpdateFlow {
         return parent == null ? new java.io.File(app.getFilesDir(), "import/" + g.id) : new java.io.File(parent, "import/" + g.id);
     }
 
-    private static void copy(android.content.Context app, Uri from, java.io.File dir, String name) throws java.io.IOException {
+    static void copy(android.content.Context app, Uri from, java.io.File dir, String name) throws java.io.IOException {
         if (!dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException("cannot create " + dir);
         java.io.File part = new java.io.File(dir, name + ".part"), out = new java.io.File(dir, name);
         try (java.io.InputStream in = app.getContentResolver().openInputStream(from);

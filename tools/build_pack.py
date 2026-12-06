@@ -128,8 +128,13 @@ GAMES = [
     # while the frame rate holds (the owner's pop-in). Thor, roaming, answers "hidden" for objects
     # really visible: chapter 20 5,354 -> 33 in 150 s at 29.9 fps, chapter 1 3,588 -> 224 at 29.5.
     {"id": "gow3", "library": "libgow3.so", "title_id": "4D5308AB", "file": None,
-     "arguments": [TOAST_OFF, SAVE_OFF, HOIST_OFF, SLOC_OFF, PRELOAD_HOLD, "--en.env=EN_GOW3_OCCLUSION_PRIMS=auto",
-                   *new_path("EN_GOW3_EARLY_SHADERS")]},
+     # SYSMEM (Gears 3 session, Thor, sets 0054/0232, 2026-12-05; cutscene check done): Homecoming
+     # walking and turning 28.8 -> 29.8 fps, 84% -> 96% of the time at 28+, GPU 89% -> 78%; recorded
+     # with and without, frame scan clean in both. Cutscenes recorded with it (chapter 1 opening,
+     # Act III chapter 1 convoy with Cole's line): 29.8 / 29.1 fps, full frame scan clean. Whether it
+     # also cures the one-frame stalk triangles is not shown (they did not appear in either run).
+     "arguments": [TOAST_OFF, SAVE_OFF, HOIST_OFF, SLOC_OFF, PRELOAD_HOLD, SYSMEM,
+                   "--en.env=EN_GOW3_OCCLUSION_PRIMS=auto", *new_path("EN_GOW3_EARLY_SHADERS")]},
     # PRELOAD + SYSMEM (Judgment session, Thor, set 202612050651, 2026-12-05): Convoy plaza standing,
     # GPU-bound, 23.5 -> 25.2 fps, passes 473 -> 104 and uploads 585 -> 17 a frame, 0 pages written
     # without notice; title cinematic to the plaza recorded with both, frame scan clean.
@@ -179,6 +184,11 @@ GAMES = [
      "arguments": [TOAST_OFF, SAVE_OFF, HOIST_OFF, PRELOAD, SYSMEM, AREA, "--en.env=EN_GOW2_OCCLUSION_PRIMS=auto",
                    "--en.env=EN_TILE_MERGE=1", "--en.env=EN_DIRECT_RESOLVE=1", "--en.env=EN_SKIP_NULL_DRAWS=1",
                    "--en.env=EN_GOW2_OCCLUSION_MAX_AGE_MS=150", "--en.env=EN_SKIP_DEPTH_ONLY_OVER=10000",
+                   # EN_GOW2_OCCLUSION_AGE_ALWAYS=1 (Gears 2 session, Thor, set 0054, 2026-12-05; owner:
+                   # "Pack it"): the 150 ms age limit applies always, not only with frame-time headroom.
+                   # Sinkhole walk: wrong "hidden" 324 -> 22, fps 28.4 -> 26.9, heavy minutes 27.2-28.0 ->
+                   # 24.6-24.8 (GPU-bound, 90-99%); elsewhere 29.3-29.8 either way.
+                   "--en.env=EN_GOW2_OCCLUSION_AGE_ALWAYS=1",
                    *new_path("EN_GOW2_EARLY_SHADERS")]},
     # Gears 3's library holds motion blur off everywhere by default, cutscenes included (owner,
     # 2026-12-04); EN_GOW3_MOTION_BLUR=cutscenes gives the cutscenes their blur back (the
@@ -231,7 +241,13 @@ GAMES = [
                    # 30.5 / 30.1 unchanged, GPU busy 62-75%, Dom's one-frame vanish not seen (one
                    # run); ch54 30.5 / 30.5 fps, 0 frames over 50 ms. Gears 2, 3 and Judgment have
                    # no begins over an open query (PC counts), so it would be a no-op there.
-                   "--en.env=EN_ZPD_UNMARKED_ENDS=1", *new_path("EN_GOW1_EARLY_SHADERS")]},
+                   "--en.env=EN_ZPD_UNMARKED_ENDS=1",
+                   # EN_GOW1_OCCLUSION_MAX_AGE_MS=500 (Gears 1 session, Thor, set 0232, 2026-12-05;
+                   # director approved): a "hidden" older than 500 ms answers visible. ch60 wrong
+                   # "hidden" 1,984 -> 1,310 a minute, none from results over 300 ms, fps 30.0 / 29.6 ->
+                   # 29.9 / 30.0, p95 35 ms; ch69 980 against 1,630, 30.1 / 29.2 fps. PC ch60: 1000 ms
+                   # halves it, 300 ms cuts 90% but draws up to 10x more.
+                   "--en.env=EN_GOW1_OCCLUSION_MAX_AGE_MS=500", *new_path("EN_GOW1_EARLY_SHADERS")]},
 ]
 
 

@@ -60,7 +60,7 @@ final class Achievements {
 
     static Set load(Context c, Games.Game g) {
         if (demoMode) return demo();
-        File ext = c.getExternalFilesDir(null);
+        File ext = Games.base(c);
         if (ext == null) return null;
         File[][] places = {
                 {new File(ext, g.id + "/achievements"), new File(ext, g.id + "/user/achievements")},

@@ -119,6 +119,12 @@ final class TopScene extends View {
         cog.close();
     }
 
+    /** True when showing this section will play the tear (a different scene, with motion on). */
+    boolean willTear(int tab) {
+        int want = tab >= 1 && tab <= 3 ? tab : 0;
+        return want != section && !(snap && probe < 0) && !Ui.still();
+    }
+
     /** The lower screen is now on this section (0 library, 1 achievements, 2 storage, 3 settings). */
     void show(int tab) {
         int want = tab >= 1 && tab <= 3 ? tab : 0;

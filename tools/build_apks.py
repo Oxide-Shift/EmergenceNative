@@ -7,6 +7,7 @@ Needs only the fast root: works with the bulk drive unplugged. Outputs go to out
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import zipfile
@@ -83,13 +84,16 @@ def main():
                 import sdl_fixes
                 sdl_fixes.apply(sdl_copy)
                 sources += sorted((R / "host/android/src").rglob("*.java")) + sorted(sdl_copy.rglob("*.java"))
-        run([jdk / "javac.exe", "--release", "8", "-encoding", "UTF-8", "-Xlint:-options", "-nowarn", "-classpath", jar,
-             "-d", b / "classes", *sources])
+        # Third-party jars the app ships (frontend/libs: Apache Commons Compress and XZ for Java, for archives; see
+        # docs/THIRD_PARTY.md). Compiled against and dexed in with the app's own classes.
+        libs = sorted((src / "libs").glob("*.jar")) if (src / "libs").is_dir() else []
+        run([jdk / "javac.exe", "--release", "8", "-encoding", "UTF-8", "-Xlint:-options", "-nowarn",
+             "-classpath", os.pathsep.join(map(str, [jar, *libs])), "-d", b / "classes", *sources])
         with zipfile.ZipFile(b / "classes.jar", "w") as z:
             for f in (b / "classes").rglob("*.class"):
                 z.write(f, f.relative_to(b / "classes").as_posix())
         run([jdk / "java.exe", env.java_tmp_flag(), "-cp", bt / "lib/d8.jar", "com.android.tools.r8.D8",
-             "--min-api", "30", "--lib", jar, "--output", b / "dex", b / "classes.jar"])
+             "--min-api", "30", "--lib", jar, "--output", b / "dex", b / "classes.jar", *libs])
         link = [bt / "aapt2.exe", "link", "-I", jar, "--manifest", src / "AndroidManifest.xml", "-o", b / "unsigned.apk"]
         if (src / "res").is_dir():  # optional resources (the frontend's launcher icon)
             run([bt / "aapt2.exe", "compile", "--dir", src / "res", "-o", b / "res.zip"])

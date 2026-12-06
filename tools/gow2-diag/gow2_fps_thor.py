@@ -196,6 +196,13 @@ VARIANTS = {
     # The table reader's hold (library of 2026-12-05 18:53 on): shadow-volume count per frame with and without, at Landown.
     "roam-land-fight-thold": ("save:20261205-010218@1", [], OCC_LOG + " --en.env=EN_GOW2_OCCLUSION_TABLE_HOLD=1 --en.env=EN_FRAME_SIGNATURE=1"
                               " --en.env=EN_FRAME_SIGNATURE_SHADERS=6C5E1DC495A6B168,0E44DE1308067C2D", 75),
+    # Set 0232 packs AGE_ALWAYS=1. A longer hold instead of the age limit: objects seen in the last 10 s are not hidden by a
+    # late answer, objects hidden all along keep "hidden" (the 288-index query class AGE_ALWAYS turns into draws).
+    # Overnight cutscene pass: each of the 18 maps from its start (its opening cutscene), recorded, as packed.
+    **{f"cut-rec-map{n:02d}": (n, [], "--en.env=EN_GOW2_CINEMATIC=log", 30)
+       for n in (1, 2, 3, 4, 5, 7, 10, 12, 13, 16, 17, 19, 22, 24, 26, 27, 28, 30)},
+    "walk-sink-hold10": (28, [], OCC_LOG + " --en.env=EN_GOW2_OCCLUSION_AGE_ALWAYS=0 --en.env=EN_GOW2_OCCLUSION_HOLD_MS=10000", 90),
+    "walk-sink-hold30": (28, [], OCC_LOG + " --en.env=EN_GOW2_OCCLUSION_AGE_ALWAYS=0 --en.env=EN_GOW2_OCCLUSION_HOLD_MS=30000", 90),
     "walk-sink-zover": (28, [], OCC_LOG + " --en.env=EN_SKIP_DEPTH_ONLY_OVER=10000", 90),
     # SDK 0123 (set 202612050235): EN_FRAMES_IN_FLIGHT, how far the command thread may run ahead of the GPU (default 3).
     "walk-atrium-fif2": ("save:20261204-115223@3", [], OCC_LOG + " --en.env=EN_FRAMES_IN_FLIGHT=2", 90),
@@ -465,7 +472,7 @@ try:
             tool(R / "tools/gow2_config.py", "build", f"fps-{name}", "--start-map", str(chapter), *ini)
             tool(R / "tools/gow2_config.py", "apply-thor", f"fps-{name}")
             sh(f"rm -rf {F}/user")
-            opening = OPENING[chapter]
+            opening = OPENING.get(chapter, 200)  # unmeasured chapters: long enough for an opening cutscene
         total = 45 + 21 + opening + play + 10
         recorder = None
         if "-rec-" in name or name.startswith("roam-"):  # "walk-" roams without a recording

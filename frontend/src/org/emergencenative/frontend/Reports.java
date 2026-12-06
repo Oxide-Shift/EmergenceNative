@@ -114,7 +114,7 @@ final class Reports {
         if (running || games.demo != null) return;
         running = true;
         main.removeCallbacks(beat); beating = true; main.post(beat);   // back from a game: say so now
-        retry(); sessions();
+        retry(); sessions(); retryPlayerReports();
     }
 
     /** This app's version name ("" when unknown), as reports carry it. */
@@ -223,13 +223,13 @@ final class Reports {
         return t.length() > 64 ? t.substring(0, 64) : t;
     }
 
-    private int displays() {
+    int displays() {
         DisplayManager dm = app.getSystemService(DisplayManager.class);
         return dm == null ? 1 : Math.max(1, Math.min(16, dm.getDisplays().length));
     }
 
     /** Coarse type from capabilities, never from the model name: second-screen shape, pad, screen size. */
-    private String deviceType() {
+    String deviceType() {
         DisplayManager dm = app.getSystemService(DisplayManager.class);
         Display[] second = dm == null ? new Display[0] : dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION);
         if (second.length > 0) {
@@ -308,8 +308,14 @@ final class Reports {
                     game = Games.byId(atCrash != null ? atCrash : Prefs.get(app).getString(Prefs.LAST_GAME, "gow3")).id;
                 }
                 for (Games.Game g : Games.ALL) if (process.endsWith(":" + g.id)) game = g.id;
-                record(game, game.equals("shell") ? "shell" : "game", exit.getStatus(), "unknown",
+                // More of what Android knows about it, for the attachments (sent only with the player's Send).
+                String why = exit.getDescription();
+                if (why != null && !why.isEmpty()) failure.put("description", clean(why, 160));
+                failure.put("process", clean(process, 64)).put("pid", exit.getPid()).put("crash_time", time / 1000);
+                String id = record(game, game.equals("shell") ? "shell" : "game", exit.getStatus(), "unknown",
                         reason == ApplicationExitInfo.REASON_ANR ? "not responding" : "crash", "none", "", failure);
+                // Android's own trace of it: the native tombstone or the ANR dump (kept beside the report).
+                try { PlayerReport.keepTrace(app, id, exit.getTraceInputStream()); } catch (IOException | RuntimeException ignored) {}
             } catch (JSONException ignored) {}
         }
         if (latest > since) store.edit().putLong("lastExit", latest).apply();
@@ -324,7 +330,7 @@ final class Reports {
      * Keeps one report on this device, waiting for the player's answer. Game hosts call this when their game
      * process dies, with what they know: where it stopped, what it was doing, which renderer, engine build.
      */
-    void record(String game, String component, int exit, String pc, String event, String renderer, String engine,
+    String record(String game, String component, int exit, String pc, String event, String renderer, String engine,
                 JSONObject failure) throws JSONException {
         ActivityManager am = app.getSystemService(ActivityManager.class);
         ActivityManager.MemoryInfo mem = new ActivityManager.MemoryInfo();
@@ -353,6 +359,7 @@ final class Reports {
             if (count >= 8) e.remove(oldest);
             e.putString("pending." + System.currentTimeMillis() + "." + body.getString("id"), body.toString()).commit();
         }
+        return body.getString("id");
     }
 
     /** The oldest report waiting for an answer, as {key, body}; null when there is none. */
@@ -403,6 +410,62 @@ final class Reports {
         String queued = "send." + key.substring(key.lastIndexOf('.') + 1);
         store.edit().remove(key).putString(queued, body).commit();
         deliver(queued, delivered);
+        // With it, the same Send: the logs, settings, sound and shader details and Android's trace of the crash, as a
+        // player report of kind "crash" carrying this crash's id (owner, 2026-12-06: "all the info we could ever need
+        // on crash reports too"). The crash record itself stays small and searchable.
+        final String crashId = key.substring(key.lastIndexOf('.') + 1), game = gameOf(body);
+        new Thread(() -> {
+            try {
+                String more = PlayerReport.forCrash(app, this, game, crashId).toString();
+                sendPlayerReport(more, null);
+                //noinspection ResultOfMethodCallIgnored
+                PlayerReport.traceFile(app, crashId).delete();
+            } catch (JSONException | RuntimeException e) { Journal.note("crash attachments not made", String.valueOf(e)); }
+        }, "crash-attachments").start();
+    }
+
+    // ---- Player reports (PlayerReport) ----
+
+    /**
+     * A report the player asked to send (Report a problem, or the attachments of a crash report they chose to send).
+     * Sent now; kept and tried again on later starts while offline or the inbox is away. At most six wait.
+     */
+    void sendPlayerReport(final String body, final java.util.function.Consumer<Boolean> done) {
+        final String key = "preport." + System.currentTimeMillis() + "." + UUID.randomUUID().toString().substring(0, 8);
+        synchronized (store) {
+            java.util.List<String> keys = new ArrayList<>();
+            for (String k : store.getAll().keySet()) if (k.startsWith("preport.")) keys.add(k);
+            java.util.Collections.sort(keys);
+            SharedPreferences.Editor e = store.edit();
+            for (int i = 0; i < keys.size() - 5; i++) e.remove(keys.get(i)).remove("retry." + keys.get(i));
+            e.putString(key, body).commit();
+        }
+        new Thread(() -> {
+            boolean ok = deliverPlayer(key);
+            if (done != null) done.accept(ok);
+        }, "send-player-report").start();
+    }
+
+    /** One waiting player report; true when the inbox took it. Off the main thread. */
+    private boolean deliverPlayer(String key) {
+        String body = store.getString(key, null);
+        if (body == null) return false;
+        int status;
+        try { status = post("v1/player-reports", body); } catch (IOException | RuntimeException e) { status = -1; }
+        SharedPreferences.Editor e = store.edit();
+        if (status == 201 || status == 400 || status == 413) e.remove(key).remove("retry." + key);
+        else e.putLong("retry." + key, System.currentTimeMillis() + 30 * 60 * 1000L);
+        e.commit();
+        if (status == 400 || status == 413) Journal.note("player report refused", "status " + status);
+        return status == 201;
+    }
+
+    private void retryPlayerReports() {
+        final long now = System.currentTimeMillis();
+        final java.util.List<String> due = new ArrayList<>();
+        for (String k : store.getAll().keySet()) if (k.startsWith("preport.") && store.getLong("retry." + k, 0) <= now) due.add(k);
+        if (due.isEmpty()) return;
+        new Thread(() -> { for (String k : due) if (!deliverPlayer(k)) break; }, "retry-player-reports").start();
     }
 
     private void retry() {

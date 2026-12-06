@@ -23,6 +23,8 @@ final class SessionPanel extends FrameLayout {
         void end();
         /** Test builds: close the panel and show an unlock card over the game, as a real unlock would. */
         default void testUnlock() { resume(); }
+        /** "Report a problem" for this game, or null where the panel cannot open it (then Settings shows instead). */
+        default Runnable report() { return null; }
     }
 
     /** Test tools in the panel (the "Test achievement card" row). Off for public releases. */
@@ -91,8 +93,13 @@ final class SessionPanel extends FrameLayout {
         // Achievements and Settings side by side: one row for two.
         LinearLayout pair = new LinearLayout(c);
         pair.setClipChildren(false);
-        View settings = fit(Kit.button(c, T.t("Settings"), Plate.SECONDARY,
+        // Report a problem takes the place of Settings (still a placeholder) where the host can open it: the player
+        // is in the middle of the problem right now, which is when the report says most (owner, 2026-12-06).
+        final Runnable report = host.report();
+        TextView settings = report != null ? fit(Kit.button(c, T.t("Report a problem"), Plate.SECONDARY, v -> report.run()), k)
+                : fit(Kit.button(c, T.t("Settings"), Plate.SECONDARY,
                 v -> note(T.t("Controls, display and audio for this game open here in a coming version."))), k);
+        if (report != null) settings.setSingleLine(true);
         if (medals) {
             // One line in a half-width button; the count is on the list it opens.
             // Read again at the press: this panel can stay built through a whole session (the lower screen's), and

@@ -7,6 +7,10 @@ the mother app itself:
   POST /v1/checkin          anonymous player count: one row per install, no maker or model   (kept 180 days)
   POST /v1/crashes          a crash report the player chose to send                          (kept 90 days)
   POST /v1/setup-failures   a failed game setup the player chose to send                     (kept 90 days)
+  POST /v1/player-reports   a problem the player reported (Report a problem: their note, the kind,
+                            device, settings, sound, power, shader counts, the last session
+                            summary and gzip+base64 logs), or the attachments of a crash report
+                            they chose to send (kind "crash", crash_id set)                    (kept 90 days)
   POST /v1/sessions         a performance summary of one play session, sent automatically
                             unless the player turned it off: per-minute numbers, the worst
                             moments, map file names, missing shader hash pairs               (kept 180 days)
@@ -15,6 +19,8 @@ Reading needs the private reader key (Authorization: Bearer ...). The read route
 shapes of the FightNight3OGX inbox, with a "game" column added, so the same tools can read both:
 
   GET /v1/devices   /v1/digest   /v1/import-digest   /v1/crashes   /v2/imports
+  GET /v1/player-reports            the last 90 days, newest first, without the log files
+  GET /v1/player-reports?id=UUID    one report in full, files included (base64 of gzip)
   GET /v1/health    public, no body
 
 No address is logged or stored. Run:  inbox.py serve | digest | snapshot   [--database FILE] [--port N]
@@ -227,6 +233,78 @@ def validate_session(r):
         _text(item, 16, "shader_hashes", HASH)
 
 
+PLAYER_KINDS = ("graphics", "sound", "performance", "crash", "controls", "other")
+PLAYER_FACTS = ("device", "display", "app", "packs", "audio", "power", "storage", "shaders")
+PLAYER_FILES = ("game_log", "previous_log", "launcher_log", "logcat", "trace")
+MAX_PLAYER_REPORTS = 20000
+PLAYER_BODY = 3 * 1024 * 1024
+
+
+def validate_player_report(r):
+    """Report a problem: the player's own note (any language, no control characters), the kind, technical facts as
+    short flat maps, the last session's summary, and compressed logs. Logs are gzip then base64, at most 1.2 MB each."""
+    if not isinstance(r, dict) or set(r) != {"id", "version", "game", "kind", "crash_id", "note", "at", "facts", "session", "files"}:
+        raise ValueError("schema")
+    _uuid(r["id"])
+    _text(r["version"], 32, "version", VERSION)
+    if r["game"] not in GAMES + ("shell",) or r["kind"] not in PLAYER_KINDS:
+        raise ValueError("game")
+    if r["crash_id"] is not None:
+        _uuid(r["crash_id"])
+    if not isinstance(r["note"], str) or len(r["note"]) > 2000 or re.search(r"[\x00-\x08\x0b-\x1f\x7f]", r["note"]):
+        raise ValueError("note")
+    _number(r["at"], 1_700_000_000, 4_000_000_000, "at")
+    if not isinstance(r["facts"], dict) or set(r["facts"]) - set(PLAYER_FACTS):
+        raise ValueError("facts")
+    for section in r["facts"].values():
+        _facts(section, "facts", 90)
+    if r["session"] is not None:
+        if not isinstance(r["session"], dict) or len(json.dumps(r["session"])) > 200_000:
+            raise ValueError("session")
+        validate_session(dict(r["session"], shaders={"pipelines": "", "pipeline_count": 0, "shader_hashes": []}))
+    f = r["files"]
+    if not isinstance(f, dict):
+        raise ValueError("files")
+    for key, item in f.items():
+        if key in PLAYER_FILES:
+            _text(item, 1_200_000, key, BASE64)
+        elif key.endswith("_bytes") and key[:-6] in PLAYER_FILES:
+            _number(item, 0, 50_000_000, key)
+        elif key == "game_log_name":
+            _text(item, 40, key, re.compile(r"[a-z0-9_]{1,30}\.log"))
+        else:
+            raise ValueError("files")
+
+
+def accept_player_report(path, r, now=None):
+    validate_player_report(r)
+    now = int(time.time()) if now is None else now
+    with closing(sqlite3.connect(path, timeout=3)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("DELETE FROM player_reports WHERE received < ?", (now - REPORT_KEEP_DAYS * 86400,))
+        if db.execute("SELECT 1 FROM player_reports WHERE id=?", (r["id"],)).fetchone():
+            return  # a retry of a report already received
+        if db.execute("SELECT COUNT(*) FROM player_reports").fetchone()[0] >= MAX_PLAYER_REPORTS:
+            raise OverflowError("inbox full")
+        db.execute("INSERT INTO player_reports (id, received, version, game, kind, crash_id, body) VALUES (?,?,?,?,?,?,?)",
+                   (r["id"], now, r["version"], r["game"], r["kind"], r["crash_id"], json.dumps(r, sort_keys=True)))
+
+
+def player_report_rows(path, report_id=None, game=None, days=REPORT_KEEP_DAYS):
+    """Newest first. Without an id the log files are left out (each row lists which files it has and their sizes)."""
+    with _read(path) as db:
+        rows = [dict(r) for r in db.execute("""
+            SELECT datetime(received,'unixepoch') AS received_utc, body FROM player_reports
+            WHERE received>=? AND (? IS NULL OR id=?) AND (? IS NULL OR game=?) ORDER BY received DESC LIMIT 300""",
+            (int(time.time()) - days * 86400, report_id, report_id, game, game))]
+    for row in rows:
+        row.update(json.loads(row.pop("body")))
+        if report_id is None:
+            files = row.pop("files", {})
+            row["files"] = {k: files.get(k + "_bytes", 0) for k in PLAYER_FILES if k in files}
+    return rows
+
+
 def accept_session(path, r, now=None):
     validate_session(r)
     now = int(time.time()) if now is None else now
@@ -274,6 +352,9 @@ def initialize(db):
         id TEXT PRIMARY KEY, received INTEGER NOT NULL, version TEXT, android INTEGER, game TEXT, reason INTEGER,
         stage TEXT, details TEXT NOT NULL)""")
     db.execute("CREATE INDEX IF NOT EXISTS setup_failures_received ON setup_failures(received)")
+    db.execute("""CREATE TABLE IF NOT EXISTS player_reports (
+        id TEXT PRIMARY KEY, received INTEGER NOT NULL, version TEXT, game TEXT, kind TEXT, crash_id TEXT, body TEXT NOT NULL)""")
+    db.execute("CREATE INDEX IF NOT EXISTS player_reports_received ON player_reports(received)")
 
 
 def checkin(path, r, now=None):
@@ -380,7 +461,7 @@ def device_rows(path, now=None):
 def crash_rows(path, version=None, code=None, days=14):
     with _read(path) as db:
         rows = [dict(r) for r in db.execute("""
-            SELECT datetime(received,'unixepoch') AS received_utc, version, game, component, exit, event, 0 AS round, pc,
+            SELECT id, datetime(received,'unixepoch') AS received_utc, version, game, component, exit, event, 0 AS round, pc,
                    android, 0 AS height, renderer, engine, context, details FROM crashes
             WHERE received>=? AND (? IS NULL OR version=?) AND (? IS NULL OR exit=?)
             ORDER BY received DESC, rowid DESC LIMIT 200""", (int(time.time()) - days * 86400, version, version, code, code))]
@@ -441,7 +522,8 @@ class Inbox(BaseHTTPRequestHandler):
         if self.path == "/v1/health":
             return self.respond(200)
         route = urlsplit(self.path)
-        if route.path not in ("/v1/devices", "/v1/digest", "/v1/import-digest", "/v1/crashes", "/v2/imports", "/v1/sessions"):
+        if route.path not in ("/v1/devices", "/v1/digest", "/v1/import-digest", "/v1/crashes", "/v2/imports", "/v1/sessions",
+                              "/v1/player-reports"):
             return self.respond(404)
         expected = "Bearer " + self.server.reader
         if not hmac.compare_digest(self.headers.get("Authorization", "").encode("utf8"), expected.encode("ascii")):
@@ -450,6 +532,15 @@ class Inbox(BaseHTTPRequestHandler):
         try:
             if route.path == "/v1/devices":
                 return self.respond(200, device_rows(path))
+            if route.path == "/v1/player-reports":
+                f = parse_qs(route.query, strict_parsing=True, max_num_fields=2) if route.query else {}
+                if set(f) - {"id", "game"} or any(len(v) != 1 for v in f.values()):
+                    raise ValueError("filter")
+                if "id" in f:
+                    _uuid(f["id"][0])
+                if "game" in f and f["game"][0] not in GAMES + ("shell",):
+                    raise ValueError("filter")
+                return self.respond(200, player_report_rows(path, f.get("id", [None])[0], f.get("game", [None])[0]))
             if route.path == "/v1/sessions":
                 f = parse_qs(route.query, strict_parsing=True, max_num_fields=1) if route.query else {}
                 if set(f) - {"game"} or any(len(v) != 1 for v in f.values()) or f.get("game", ["gow1"])[0] not in GAMES:
@@ -470,7 +561,7 @@ class Inbox(BaseHTTPRequestHandler):
 
     def do_POST(self):
         limits = {"/v1/checkin": (512, 120), "/v1/crashes": (8192, 12), "/v1/setup-failures": (4096, 12),
-                  "/v1/sessions": (262144, 20)}
+                  "/v1/sessions": (262144, 20), "/v1/player-reports": (PLAYER_BODY, 6)}
         if self.path not in limits:
             return self.respond(404)
         if self.headers.get_content_type() != "application/json":
@@ -489,6 +580,9 @@ class Inbox(BaseHTTPRequestHandler):
                 return self.respond(204)
             if self.path == "/v1/sessions":
                 accept_session(self.server.database, body)
+                return self.respond(201)
+            if self.path == "/v1/player-reports":
+                accept_player_report(self.server.database, body)
                 return self.respond(201)
             accept(self.server.database, body, self.path == "/v1/setup-failures")
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError):

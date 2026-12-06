@@ -72,7 +72,7 @@ def main():
         a, b, c3 = device("gow3"), device(None, ("gow3", "gowj"), "phone"), device(None, ())
         for d in (a, b, c3, a):  # the same install twice counts once
             expect("checkin", call("POST", "/v1/checkin", d)[0], 204)
-        expect("checkin with model field refused", call("POST", "/v1/checkin", dict(a, model="AYN Thor"))[0], 400)
+        expect("checkin with maker and model accepted (since 2026-12-04)", call("POST", "/v1/checkin", dict(a, model="AYN Thor"))[0], 204)
         expect("playing without a game refused", call("POST", "/v1/checkin", dict(b, playing=True))[0], 400)
         expect("unknown game refused", call("POST", "/v1/checkin", dict(b, games=["gow4"]))[0], 400)
         rows = call("GET", "/v1/devices", key=server.reader)[1]
@@ -125,6 +125,7 @@ def main():
         expect("digest groups by game", sorted((r["game"], r["reports"]) for r in d), [("gow3", 1), ("shell", 1)])
         recent = call("GET", "/v1/crashes?exit=139", key=server.reader)[1]
         expect("recent crash keeps maker and model", (len(recent), recent[0]["context"]["model"], recent[0]["game"]), (1, "Thor", "gow3"))
+        expect("recent crash carries its id (player reports link to it)", recent[0].get("id"), crash.get("id"))
 
         setup = dict(id=str(uuid.uuid4()), version="0.3", android=33, game="gowj", reason=-103, stage="title_update",
                      details=dict(device=dict(free_storage_mib=900), files=dict(found=4211)))

@@ -41,8 +41,14 @@ final class Games {
         long gameBytes = -1, saveBytes = -1, cacheBytes = -1;
         /** Size of this game's code when it is not on the device but can be fetched now (Updates); otherwise -1. */
         long download = -1;
+        /** Its code (new, or an update) is being fetched by itself right now (AutoPacks). */
+        boolean fetching, fetchUpdate;
+        /** Its code is not on the device and cannot be fetched right now: no connection (offline), or no answer. */
+        boolean noCode, offline;
 
         String label() {
+            if (fetching) return fetchUpdate ? T.t("Downloading update") : T.t("Downloading");
+            if (noCode) return offline ? T.t("Needs internet to download") : T.t("Download server not reachable");
             if (state == State.COMING && download >= 0) return T.t("Ready to download");
             switch (state) {
                 case READY: return T.t("Ready to open");
@@ -56,6 +62,7 @@ final class Games {
             }
         }
         int color() {
+            if (noCode) return Ui.WARN;
             switch (state) {
                 case READY: case RUNNING: return Ui.OK;
                 case NEEDS_SETUP: case IMPORTING: return Ui.WARN;
@@ -64,8 +71,10 @@ final class Games {
                 default: return Ui.MUTED;
             }
         }
-        boolean busy() { return state == State.RUNNING || state == State.IMPORTING; }
+        boolean busy() { return fetching || state == State.RUNNING || state == State.IMPORTING; }
         String action() {
+            if (fetching) return fetchUpdate ? T.t("Downloading update") : T.t("Downloading");
+            if (noCode) return T.t("Try again");
             if (state == State.COMING && download >= 0) return T.t("Download");
             switch (state) {
                 case READY: case UNKNOWN: return T.t("Play now");
@@ -100,6 +109,16 @@ final class Games {
     Games(Context c, String demo) { app = c.getApplicationContext(); this.demo = demo; }
 
     Status status(Game g) {
+        Status s = status0(g);
+        // Its code is on the way by itself (AutoPacks): that is what the card and the button say.
+        if (demo == null && s.state != State.RUNNING && s.state != State.IMPORTING && AutoPacks.fetching(g.id)) {
+            s.fetching = true;
+            s.fetchUpdate = Packs.installed(app, "game", g.id) > 0;
+        }
+        return s;
+    }
+
+    private Status status0(Game g) {
         if (demo != null) return fixture(g);
         Status s = new Status();
         Install.Job job = Install.running(g);
@@ -150,6 +169,17 @@ final class Games {
             if (p != null && p.installed == 0 && !p.needsLauncher()) {
                 s.download = p.size; s.experimental = true;
                 s.note = T.t("Emergence Native fetches this game's code first (") + size(p.size) + T.t("). After that you point it at your own copy of the game.");
+            }
+            // Not here, and no way to fetch it now: a first start with no connection, or one that dropped. Say that,
+            // not "not in this version yet". It downloads by itself once the connection is back (Net.watch).
+            boolean listed = p != null && p.installed == 0 && !p.needsLauncher();
+            // Not while the first look is still under way, and not when the host simply has nothing yet (pre-release).
+            boolean failed = Packs.index == null && !Packs.checking && !Packs.unpublished && (Packs.problem != null || !Net.online(app));
+            if (!Packs.off && Packs.installed(app, "game", g.id) == 0 && (failed || (listed && !Net.online(app)))) {
+                s.noCode = true; s.offline = !Net.online(app); s.experimental = true;
+                s.note = s.offline
+                        ? T.t("This game's code downloads once, the first time (about 30 MB). Connect to Wi-Fi or mobile data and it starts by itself.")
+                        : T.t("The download server did not answer. Your connection is fine; try again in a moment.");
             }
         }
         return s;
@@ -284,8 +314,36 @@ final class Games {
     /** Left by the install code when the game went in without its title update (InstallCore.NEEDS_TU). */
     static boolean waitsForUpdate(java.io.File home) { return new java.io.File(home, "needs_title_update").isFile(); }
 
+    /**
+     * The folder all game data lives under (each game's working copy, import/, logs, saves): this app's own folder
+     * on the device, or on the microSD card when the player chose it (Prefs.GAME_STORAGE). Needs no permission
+     * either way. A card that is out falls back to the device; the games on it come back when it is in again.
+     */
+    static java.io.File base(Context c) {
+        java.io.File[] all = c.getExternalFilesDirs(null);
+        int want = Prefs.get(c).getInt(Prefs.GAME_STORAGE, 0);
+        if (want > 0 && want < all.length && all[want] != null
+                && android.os.Environment.MEDIA_MOUNTED.equals(android.os.Environment.getExternalStorageState(all[want]))) return all[want];
+        return c.getExternalFilesDir(null);
+    }
+
+    /** The microSD card's folder for this app, or null when no card is in. */
+    static java.io.File card(Context c) {
+        java.io.File[] all = c.getExternalFilesDirs(null);
+        return all.length > 1 && all[1] != null && android.os.Environment.MEDIA_MOUNTED.equals(android.os.Environment.getExternalStorageState(all[1])) ? all[1] : null;
+    }
+
+    /** Whether any game has been installed (in either place): the storage choice is fixed from then on. */
+    static boolean anyInstalled(Context c) {
+        for (java.io.File root : c.getExternalFilesDirs(null)) {
+            if (root == null) continue;
+            for (Game g : ALL) if (new java.io.File(root, g.id + "/game").isDirectory()) return true;
+        }
+        return false;
+    }
+
     static java.io.File home(Context c, Game g) {
-        java.io.File ext = c.getExternalFilesDir(null);
+        java.io.File ext = base(c);
         return ext == null ? null : new java.io.File(ext, g.id);
     }
 

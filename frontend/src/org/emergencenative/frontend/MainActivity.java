@@ -52,6 +52,14 @@ public final class MainActivity extends Activity {
     private TextView updateBadge;
 
     /** Shows or hides the count of waiting updates on the Settings tab. */
+    /** AutoPacks moved on: redraw the cards soon, unless something is open over them (the walkthrough reads its own). */
+    void refreshSoon() { if (root != null) { root.removeCallbacks(softRefresh); root.postDelayed(softRefresh, 250); } }
+    private final Runnable softRefresh = () -> {
+        MainActivity m = MainActivity.this;
+        if (!isFinishing() && !m.dimmed && m.tour == null && m.dialogs != null && m.dialogs.getChildCount() == 0) refresh();
+    };
+    void updateBadgeNow() { updateBadge(); }
+
     void updateBadge() {
         if (updateBadge == null) return;
         int n = games.demo != null ? 0 : Packs.waiting(this);
@@ -78,8 +86,13 @@ public final class MainActivity extends Activity {
     private FrameLayout deckRoot;
     private boolean started;
 
+    /** The newest launcher activity (background work that outlives one, like an unpack, reports to it). */
+    static volatile MainActivity live;
+
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
+        live = this;
+        Journal.watchMain();
         // For looking at a language from a tool ("--es lang fr"): set it and start afresh, as Settings does.
         String lang = getIntent().getStringExtra("lang");
         if (lang != null && !lang.equals(T.chosen(this)) && (lang.equals("en") || T.translated(lang))) {
@@ -104,15 +117,25 @@ public final class MainActivity extends Activity {
         selected = Games.byId(in.getStringExtra("game") != null ? in.getStringExtra("game")
                 : Prefs.get(this).getString(Prefs.LAST_GAME, "gow3"));
         Achievements.demoMode = games.demo != null;
-        music = new Music(this, title -> { if (card != null && !dimmed) card.show(title, Music.COLLECTION, true); });
+        // The track card waits while the walkthrough or the opening is up (it would cover their words); it shows once they end.
+        music = new Music(this, title -> {
+            if (card == null || dimmed) return;
+            if (tour != null || opening != null) { cardHeld = true; return; }
+            card.show(title, Music.COLLECTION, true);
+        });
         // Testing aid: "--es index <address>" reads the update list from somewhere else ("default" puts it back).
         String ixUrl = in.getStringExtra("index");
         if (ixUrl != null) { if (ixUrl.equals("default")) Prefs.get(this).edit().remove(Prefs.UPDATE_INDEX).apply(); else Prefs.get(this).edit().putString(Prefs.UPDATE_INDEX, ixUrl).apply(); }
         listenToHost();
         // At most twice a day, off the main thread. What it finds changes what the library says about a game
         // (one that can be downloaded is not one to wait for), so the screen is drawn again unless something is open on it.
+        // The player's files are looked for straight away when the app may (Finder), so setup and the walkthrough can
+        // say what was found.
+        if (games.demo == null && Finder.allowed()) Finder.scan(this, null);
+        if (games.demo == null) Net.watch(this);   // back online: fetch what a first start offline could not
         if (games.demo == null) Packs.check(this, false, () -> {
             if (!isFinishing()) updateBadge();
+            if (!isFinishing()) AutoPacks.kick(this);   // what is missing or newer comes by itself
             if (!isFinishing() && !dimmed && tour == null && dialogs != null && dialogs.getChildCount() == 0 && Packs.installing == 0) refresh();
             maybePromptUpdate();
         });
@@ -136,8 +159,14 @@ public final class MainActivity extends Activity {
                 && !in.hasExtra("game") && !in.hasExtra("soft");
         boolean afterPlay = hostedRunning(this) || System.currentTimeMillis() - Prefs.get(this).getLong(Prefs.SESSION_ENDED, 0) < 20000;
         boolean withOpening = "on".equals(introAsk) || (b == null && !Opening.played && plain && !afterPlay && !Ui.still() && !"off".equals(introAsk));
+        // A first start goes straight into the walkthrough, over a library that has not been revealed yet; the opening
+        // plays when the walkthrough ends, as the way into the launcher (owner, 2026-12-06).
+        boolean firstRun = b == null && !deep && !"tour".equals(screen) && games.demo == null && in.getStringExtra("play") == null
+                && !in.hasExtra("end") && !Prefs.get(this).getBoolean(Prefs.TOUR_DONE, false);
+        if (firstRun) withOpening = false;
         Opening.played = true;
         if (deep) open(screen);
+        else if (firstRun) { coldTour = withOpeningAfterTour = true; startTour(); }
         else if (withOpening) {
             opening = new Opening(this, root, dual ? deckRoot : null, () -> breach.intro(), () -> {
                 opening = null;
@@ -147,8 +176,8 @@ public final class MainActivity extends Activity {
         } else breach.intro();
         if ("dim".equals(screen)) root.postDelayed(() -> lightsDown(null), 600);
         // A first start gets the walkthrough once the ground has finished splitting; "--es screen tour" forces it.
-        if ("tour".equals(screen) || (!deep && games.demo == null && in.getStringExtra("play") == null
-                && !Prefs.get(this).getBoolean(Prefs.TOUR_DONE, false)))
+        if (!firstRun && ("tour".equals(screen) || (!deep && games.demo == null && in.getStringExtra("play") == null
+                && !Prefs.get(this).getBoolean(Prefs.TOUR_DONE, false))))
             root.postDelayed(this::startTour, "tour".equals(screen) ? 700 : withOpening ? 5900 : 1900);
         play(in);
     }
@@ -177,6 +206,13 @@ public final class MainActivity extends Activity {
         super.onNewIntent(in);
         play(in);
         String screen = in.getStringExtra("screen");
+        // From the panel over a game: the launcher is still dimmed at this point, so the form opens once it is up.
+        if ("report".equals(screen)) {
+            in.removeExtra("screen");
+            final String game = in.getStringExtra("game") != null ? in.getStringExtra("game") : selected.id;
+            root.postDelayed(() -> { if (!isFinishing()) PlayerReport.open(this, game); }, 900);
+            return;
+        }
         if (screen != null && !dimmed && tour == null && !screen.equals("library")) { in.removeExtra("screen"); open(screen); }
     }
 
@@ -427,7 +463,9 @@ public final class MainActivity extends Activity {
      */
     void maybePromptUpdate() {
         if (isFinishing() || isDestroyed() || games.demo != null || dimmed || opening != null || tour != null) return;
-        if (dialogs == null || dialogs.getChildCount() > 0 || Packs.installing > 0 || !Prefs.get(this).getBoolean(Prefs.TOUR_DONE, false)) return;
+        // A first start is included (owner, 2026-12-05): someone who installed an older download is offered the new
+        // one before the walkthrough, which waits for the prompt (startTour).
+        if (dialogs == null || dialogs.getChildCount() > 0 || Packs.installing > 0) return;
         if (!UpdatePrompt.due(this, Packs.index) || hostedRunning(this)) return;
         UpdatePrompt.show(this, Packs.index);
     }
@@ -660,7 +698,18 @@ public final class MainActivity extends Activity {
         catch (ActivityNotFoundException e) { Toast.makeText(this, T.t("This device has no file picker."), Toast.LENGTH_LONG).show(); }
     }
 
-    private static final int PICK_TREE = 43;
+    private static final int PICK_TREE = 43, PICK_IMAGE = 44;
+
+    /** What to do once the player's files have been looked for (after "All files access" was switched on). */
+    Runnable afterFind;
+
+    /** The player chooses their disc image (.iso); the game's install code reads it in place. */
+    void pickImage(Games.Game g) {
+        picking = g;
+        try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), PICK_IMAGE); }
+        catch (ActivityNotFoundException e) { Toast.makeText(this, T.t("This device has no file picker."), Toast.LENGTH_LONG).show(); }
+    }
 
     /** A folder of the player's choosing that the launcher may read and write from now on (backups, saves in and out). */
     void pickTree(java.util.function.Consumer<android.net.Uri> then) {
@@ -690,7 +739,7 @@ public final class MainActivity extends Activity {
         }
         Games.Game g = picking;
         picking = null;
-        if (request != PICK_FOLDER || result != RESULT_OK || data == null || data.getData() == null || g == null) return;
+        if ((request != PICK_FOLDER && request != PICK_IMAGE) || result != RESULT_OK || data == null || data.getData() == null || g == null) return;
         Install.Worker w = Install.worker(g);
         if (w == null) return;
         try { getContentResolver().takePersistableUriPermission(data.getData(), Intent.FLAG_GRANT_READ_URI_PERMISSION); }
@@ -715,7 +764,7 @@ public final class MainActivity extends Activity {
         if (index == tab && stack.size() == 1) return;
         boolean forward = index > tab;
         tab = index;
-        if (!quietTab) UiFeedback.tabbed(this);
+        if (!quietTab) { if (topScene != null && topScene.willTear(index)) UiFeedback.tore(this); else UiFeedback.tabbed(this); }
         stack.clear();
         host.removeAllViews();
         Screens.Screen s = index == 0 ? new Screens.Library(this) : index == 1 ? new AchievementsHub(this)
@@ -738,6 +787,21 @@ public final class MainActivity extends Activity {
             case "hub": tab(1); break;
             case "crash": go(new Screens.GameOptions(this, selected)); Screens.crashDialog(this, selected); break;
             case "perf": Screens.perfPreview(this); break;
+            case "report": PlayerReport.open(this, selected.id); break;
+            case "report-dump": {   // tools: the report as it would be sent, written to the app's own folder; nothing is sent
+                final android.content.Context app = getApplicationContext();
+                final String id = selected.id;
+                new Thread(() -> {
+                    try {
+                        java.io.File out = new java.io.File(app.getExternalFilesDir(null), "report-test.json");
+                        try (java.io.FileOutputStream o = new java.io.FileOutputStream(out)) {
+                            o.write(PlayerReport.build(app, reports, id, "graphics", "Test note from the tools. Ünïcode ok.", null, null).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        }
+                        Journal.note("report dump", out.length() + " bytes");
+                    } catch (Exception e) { Journal.note("report dump failed", String.valueOf(e)); }
+                }, "report-dump").start();
+                break;
+            }
             case "end": go(new Screens.GameOptions(this, selected)); Screens.endDialog(this, selected); break;
             case "update-prompt": {   // design review: the prompt with a made-up release (Update now fails harmlessly: no address)
                 Packs.Index ix = new Packs.Index();
@@ -1046,6 +1110,7 @@ public final class MainActivity extends Activity {
             keyboard(box, false);
             closeDialog();
             refresh();
+            if (tour != null) tour.recheck();   // the walkthrough's name step turns into its check mark
         };
         LinearLayout row = new LinearLayout(ui);
         row.setClipChildren(false);
@@ -1066,7 +1131,7 @@ public final class MainActivity extends Activity {
         box.postDelayed(() -> { if (box.isAttachedToWindow()) { box.requestFocusFromTouch(); keyboard(box, true); } }, 260);
     }
 
-    private void keyboard(View v, boolean show) {
+    void keyboard(View v, boolean show) {
         android.view.inputmethod.InputMethodManager im = ui.getSystemService(android.view.inputmethod.InputMethodManager.class);
         if (im == null) return;
         if (show) im.showSoftInput(v, 0); else im.hideSoftInputFromWindow(v.getWindowToken(), 0);
@@ -1268,7 +1333,16 @@ public final class MainActivity extends Activity {
         // Coming back (from a game, above all) is the player arriving: the time spent away is not idle time,
         // so the stage draws at its full rate again instead of holding a still frame until the next press.
         Ui.lastInput = android.os.SystemClock.uptimeMillis();
+        // Back from Android's file access page, switched on: the file step asks about RAAM's Shadow right away.
+        if (tour != null && filesStep != null && Finder.allowed()) {
+            filesStep.action = T.t("RAAM's Shadow?");
+            if (tour.current() == filesStep) root.postDelayed(() -> { if (tour != null && tour.current() == filesStep) askRaam(); }, 600);
+        }
         if (tour != null) tour.recheck();   // back from a settings page or picker the walkthrough opened
+        // Back from "All files access", switched on: look for the player's files now, then carry on with what asked.
+        if (Finder.allowed() && !Finder.looked()) Finder.scan(this, () -> { Runnable r = afterFind; afterFind = null; if (r != null && !isFinishing()) r.run(); if (tour != null) tour.recheck(); if (!isFinishing() && Prefs.get(this).contains(Prefs.GAME_STORAGE)) { if (Prefs.get(this).getBoolean(Prefs.TOUR_DONE, false)) AutoSetup.raamNow(this); else AutoSetup.start(this); } });
+        // Coming back after a while: newer packs come by themselves (the list is looked at twice a day at most).
+        if (resumedOnce && games.demo == null) Packs.check(this, false, () -> { if (!isFinishing()) AutoPacks.kick(this); });
         final boolean back = lean;
         fat();
         // After low-memory mode the screen has no views at all: it is rebuilt even under an open dialog.
@@ -1340,7 +1414,9 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (live == this) live = null;
         Journal.note("activity closed", isFinishing() ? "finishing" : "by the system");
+        Net.unwatch(this);
         music.release();
         if (deck != null) deck.dismiss();
         if (hostNews != null) try { unregisterReceiver(hostNews); } catch (RuntimeException ignored) {}
@@ -1372,18 +1448,48 @@ public final class MainActivity extends Activity {
     // ---- The walkthrough ----
 
     private Tour tour;
+    /** The walkthrough of a first start: shown at once (no library first), and the opening plays when it ends. */
+    private boolean coldTour, withOpeningAfterTour, cardHeld;
+
+    /** A track started while the walkthrough or the opening was up: its card now, once they are gone. */
+    private void showHeldCard() {
+        if (!cardHeld || card == null || dimmed || tour != null || opening != null) return;
+        cardHeld = false;
+        if (Prefs.get(this).getBoolean(Prefs.MENU_MUSIC, true)) card.show(music.title(), Music.COLLECTION, true);
+    }
+
+    /** The end of a first start's walkthrough: the music steps aside for the opening's cue, then comes back. */
+    private void openingAfterTour() {
+        if (Ui.still() || isFinishing()) { breach.intro(); root.postDelayed(this::showHeldCard, 900); return; }
+        if (Prefs.get(this).getBoolean(Prefs.MENU_MUSIC, true)) cardHeld = true;   // back with the music, after the opening
+        music.want(false);
+        opening = new Opening(this, root, dual ? deckRoot : null, () -> breach.intro(), () -> {
+            opening = null;
+            if (started && !dimmed) music.want(true);
+            root.postDelayed(this::showHeldCard, 700);
+            root.postDelayed(this::maybePromptUpdate, 900);
+        });
+    }
 
     /** The first-run walkthrough (also from Settings): the real screens, one thing lit at a time. */
     void startTour() {
         if (tour != null || dimmed || isFinishing()) return;
+        // The update prompt is up (a first start that found a newer version): the walkthrough waits its turn.
+        if (UpdatePrompt.open && dialogs.getChildCount() > 0) { root.postDelayed(this::startTour, 1500); return; }
         while (dialogs.getChildCount() > 0) dialogs.removeViewAt(0);
         tab(0);
+        final boolean thenOpening = withOpeningAfterTour;
+        withOpeningAfterTour = false;
         tour = new Tour(this, shell, () -> {
             tour = null;
             host.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
             nav.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
             tab(0);
+            if (thenOpening) { openingAfterTour(); return; }
+            root.postDelayed(this::showHeldCard, 500);
+            root.postDelayed(this::maybePromptUpdate, 600);   // an answer that came in during the walkthrough
         });
+        if (coldTour) { tour.cold(); coldTour = false; }
         // "Fresh Meat", opened from Settings > Help > Quick start: six short cards, one idea each. It tells the player
         // what Emergence Native expects from them (their own game files and the title update each game expects),
         // how setup goes, and sets the brightness permission now so nobody has to leave a game for it later.
@@ -1395,54 +1501,154 @@ public final class MainActivity extends Activity {
         // The performance-report card replaces the separate notice, so the player is not told twice.
         Prefs.get(this).edit().putBoolean(Prefs.PERF_NOTICE, true).apply();
         Device.Info chip = Device.info(this);
-        tour.add(new Tour.Step(T.t("Welcome to the squad, fresh meat"),
-                        T.t("Your Gears games, together in one place. Let's get you set up.\n\nA: next.  B: back.  Skip any time."))
-                        .at(0).offer(T.t("Language"), () -> Screens.languageDialog(this)))
-                .add(new Tour.Step(T.t("Early days"),
+        // The controller's own buttons, drawn (PadButton), instead of "A: next. B: back." in words.
+        Tour.Step welcome = new Tour.Step(T.t("Welcome to Delta"),
+                T.t("Your Gears games, together in one place. Let's get you set up.\n\nStay connected to the internet for the next few minutes: the game code downloads while you go through this."))
+                .at(0).offer(T.t("Language"), () -> Screens.languageDialog(this));
+        // Two screens: the buttons are on the lower screen's deck (TourDeck), so the words get the whole top screen.
+        if (!dual) welcome.view(buttonsKey(ui, false));
+        tour.add(welcome)
+                // The player name, asked right here (owner, 2026-12-06: "just prompt them to change it right then and
+                // there"): the box opens by itself when the step comes up; Set your name opens it again.
+                .add(new Tour.Step(T.t("Sound Off"),
+                        T.t("What do we call you? Your name goes into every game: its menus, your profile and your achievements. You can change it any time in Settings."))
+                        .at(0).offer(T.t("Set your name"), this::askName)
+                        .done(() -> !Prefs.cleanName(Prefs.get(this).getString(Prefs.PLAYER_NAME, "")).isEmpty())
+                        .onShow(this::askName))
+                .add(new Tour.Step(T.t("The Coalition Needs You"),
                         T.t("Emergence Native is a work in progress. Updates arrive as fixes land.\n\nAfter you play, a short performance summary goes to the project: frame rates, slow moments, missing shaders, the map you were on and your device's chip. No account, no saves, no names. It shows us what to fix on devices we don't own.\n\nTurn it off any time in Settings, under Privacy."))
                         .at(0))
-                .add(new Tour.Step(T.t("Your device"),
+                .add(new Tour.Step(T.t("Baird's Field Modifications"),
                         Device.title(chip) + "\n\n" + Device.about(chip) + "\n\n"
                                 + T.t("Emergence Native is tested on the AYN Thor. Other Snapdragon devices with Adreno graphics should work, some at lower settings."))
                         .at(0));
-        if (dual) tour.add(new Tour.Step(T.t("Two screens"),
-                        T.t("The top screen is the stage: the game you've picked and, once you play, the game itself. This screen has the controls.\n\nWhile you play, this screen dims to the game's emblem. Touch it to see your controls."))
-                        .at(0));
-        tour.add(new Tour.Step(T.t("Pick your fight"),
+        if (dual) tour.add(new Tour.Step(T.t("Tac-Com Online"),
+                        T.t("The top screen is the stage: the game you've picked and, once you play, the game itself. The lower screen has the controls.\n\nWhile you play, the lower screen dims to the game's emblem. Touch it to see your controls."))
+                        .at(0).top(() -> new TourStage.Screens2(this)));
+        tour.add(new Tour.Step(T.t("The Fenix Archives"),
                         T.t("Each card is one game. Add only the ones you want, in any order. You can add the rest later."))
-                        .at(0).light("tour:card"))
-                .add(new Tour.Step(T.t("What you'll need"),
-                        T.t("Each game needs two things you provide yourself:\n\u2022  the game's files\n\u2022  its title update, the game's final official patch\n\nEach game expects this one:")
-                                + "\n" + T.t("Gears of War: Title Update 5") + "\n" + T.t("Gears of War 2: Title Update 6") + "\n"
-                                + T.t("Gears of War 3: Title Update 6") + "\n" + T.t("Gears of War: Judgment: Title Update 4")
-                                + "\n\n" + T.t("RAAM's Shadow for Gears of War 3 is optional."))
-                        .at(0))
-                .add(new Tour.Step(T.t("Gear up"),
-                        T.t("Press the game's main button. Choose your game folder, then your title update file.\n\nNo title update yet? Install the game now and add it later. The game tells you which one it needs.\n\nEverything is checked first. Your files are never changed."))
-                        .at(0).light("tour:primary"))
-                .add(new Tour.Step(T.t("Keep your saves safe"),
+                        .at(0).light("tour:card").showArt());
+        Tour.Step needs = new Tour.Step(T.t("The Allfathers' Orders"), T.t("Each game needs two things you provide yourself:")).at(0);
+        if (dual) needs.top(() -> NeedsCard.build(this)); else needs.view(NeedsCard.build(ui));
+        // While the player reads on, the device and microSD card are searched and the game code downloads (Finder,
+        // AutoPacks); this card fills in as they go.
+        Tour.Step files = new Tour.Step(T.t("Clearance from Control"),
+                T.t("Emergence Native finds your games, title updates and RAAM's Shadow by itself, on this device and your microSD card, even inside .zip and .7z files. It only reads; your files are never changed.")
+                        + (Finder.allowed() ? "" : T.t("\n\nAndroid asks once: switch on file access for Emergence Native, then come back.")))
+                .at(0).offer(Finder.allowed() ? T.t("RAAM's Shadow?") : T.t("Allow file access"), () -> { if (Finder.allowed()) askRaam(); else Finder.ask(this); })
+                .done(() -> Finder.allowed() && Prefs.get(this).contains(Prefs.RAAM_LOOK))
+                .onShow(() -> { if (Finder.allowed()) askRaam(); });
+        filesStep = files;
+        if (dual) files.top(() -> new FoundCard(this)); else files.view(new FoundCard(ui));
+        // Where the games live (owner, 2026-12-06: "ask where they want the games to be stored... before the backups").
+        // Choosing starts the installs of every game found (AutoSetup); with no microSD card there is nothing to
+        // choose, so the device is taken and the installs start as the step comes up.
+        Tour.Step depot = new Tour.Step(T.t("Supply Depot"),
+                T.t("Where should your games live? Each takes about 8 GB. This device is fastest; a microSD card is slower to install to and can load more slowly.\n\nAs soon as you choose, every game we found starts installing, one after another, while you carry on."))
+                .at(0).offer(T.t("Choose where"), this::chooseStorage)
+                .done(() -> Prefs.get(this).contains(Prefs.GAME_STORAGE) || Games.anyInstalled(this))
+                .onShow(this::chooseStorage);
+        if (dual) depot.top(() -> new InstallsCard(this)); else depot.view(new InstallsCard(this, ui));
+        Tour.Step cargo = new Tour.Step(T.t("Coalition Cargo"),
+                T.t("Games we found install by themselves. Anything else: press the game's main button on its card and choose your files.\n\nNo title update yet? Install the game now and add it later; the game tells you which one it needs."))
+                .at(0);
+        if (dual) cargo.top(() -> new InstallsCard(this)); else cargo.view(new InstallsCard(this, ui));
+        tour.add(needs).add(files).add(depot).add(cargo)
+                .add(new Tour.Step(T.t("Never Leave a Gear Behind"),
                         T.t("Storage holds your saves for every game. Choose a backup folder and your saves are copied there by themselves; your profile and achievement progress are kept beside them.\n\nSaves also move in and out, to and from other Xbox 360 emulators."))
                         .at(2).offer(T.t("Choose backup folder"), () -> pickTree(tree -> {
                             Prefs.get(this).edit().putString(Prefs.BACKUP_TREE, tree.toString()).apply();
                             Saves.backupAll(this, n -> {});
                         })).done(() -> Saves.tree(this) != null))
-                .add(new Tour.Step(T.t("Updates"),
+                .add(new Tour.Step(T.t("Raven Standing By"),
                         T.t("Games, the engine and the graphics driver update inside this app, under Settings > Updates. One button brings everything up to date, and any part can go back to the version before.\n\nEvery download is checked against Emergence Native's own signature first."))
                         .at(3))
-                .add(new Tour.Step(T.t("Screen brightness"),
+                .add(new Tour.Step(T.t("Azura Clearance"),
                         T.t("Change brightness from inside a game, without leaving it. Android asks once: press below, switch it on for Emergence Native, then come back. You can skip this and still play.")
                                 + "\n\n" + T.t("In a game, hold Select: right stick for brightness, bumpers for volume."))
                         .at(0).offer(T.t("Allow brightness control"), () -> {
                             try { startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS,
                                     android.net.Uri.parse("package:" + getPackageName()))); } catch (RuntimeException ignored) {}
                         }).done(() -> android.provider.Settings.System.canWrite(this)))
-                .add(new Tour.Step(T.t("Control, this is Delta."),
+                .add(new Tour.Step(T.t("Tip of the Spear"),
                         T.t("Squad's ready to move. Choose a game to set up or play, and open Details for its options. In a game, press Guide or Back for your controls.\n\nReplay this from Settings > Help > Quick start."))
                         .at(0));
+        if (dual) tour.upper(root);
         shell.addView(tour, shell.indexOfChild(dialogs), Kit.fill());
         host.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         nav.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         tour.start();
+    }
+
+    /**
+     * Where the games live: this device or the microSD card, with the free space of each. Picking starts the
+     * installs of the games that were found. Without a card, the device is taken without asking. Once a game is
+     * installed the choice stays as it is (moving games is not offered yet).
+     */
+    void chooseStorage() {
+        if (Games.anyInstalled(this)) { Prefs.get(this).edit().putInt(Prefs.GAME_STORAGE, Prefs.get(this).getInt(Prefs.GAME_STORAGE, 0)).apply(); if (tour != null) tour.recheck(); return; }
+        java.io.File card = Games.card(this);
+        if (card == null) { storageChosen(0); return; }
+        LinearLayout p = Screens.panel(this, T.t("Supply Depot"), T.t("Where should your games live?"), T.t("Each game takes about 8 GB. Your saves and settings go with them.\n\nThis device is the better choice when there's room: installs are several times faster, and games load faster too. A microSD card works, but writing to it is slow, and a slow card can also load textures late in a game."));
+        View device = Kit.row(ui, Art.STORAGE, T.t("This device"), free(getExternalFilesDir(null)) + T.t(" free  ·  recommended: fastest to install and load"), null, v -> { closeDialog(); storageChosen(0); });
+        View sd = Kit.row(ui, Art.STORAGE, T.t("microSD card"), free(card) + T.t(" free  ·  slower to install, may load more slowly"), null, v -> { closeDialog(); storageChosen(1); });
+        Kit.add(p, device, -1, -2, 14);
+        Kit.add(p, sd, -1, -2, 8);
+        dialog(p, device);
+    }
+
+    /** The walkthrough's file step, so coming back from Android's file access page can ask about RAAM's Shadow. */
+    private Tour.Step filesStep;
+
+    /**
+     * Whether to look for RAAM's Shadow too (owner, 2026-12-06: "the finding files should ask if we want it to also
+     * find RAAMs Shadow"). Yes: it is listed with the rest and installed by itself after Gears of War 3. No: it is
+     * left off the checklist; it can still be added from Gears of War 3's add-ons any time.
+     */
+    void askRaam() {
+        if (Prefs.get(this).contains(Prefs.RAAM_LOOK) || dialogs.getChildCount() > 0) return;
+        LinearLayout p = Screens.panel(this, T.t("RAAM's Shadow"), T.t("Look for RAAM's Shadow too?"),
+                T.t("The Gears of War 3 add-on: five chapters as Kilo Squad, fourteen years before. It's optional; locate and provide your own.\n\nIf it's found, it installs by itself after Gears of War 3."));
+        View yes = Kit.row(ui, Art.STORAGE, T.t("Yes, look for it"), T.t("Listed with your games and installed after Gears of War 3"), null, v -> { closeDialog(); raamAnswered(true); });
+        View no = Kit.row(ui, Art.STORAGE, T.t("No thanks"), T.t("Add it later from Gears of War 3's add-ons"), null, v -> { closeDialog(); raamAnswered(false); });
+        Kit.add(p, yes, -1, -2, 14);
+        Kit.add(p, no, -1, -2, 8);
+        dialog(p, yes);
+    }
+
+    private void raamAnswered(boolean yes) {
+        Prefs.get(this).edit().putBoolean(Prefs.RAAM_LOOK, yes).apply();
+        Journal.note("raam", yes ? "look for it" : "not wanted");
+        if (yes && Prefs.get(this).contains(Prefs.GAME_STORAGE)) AutoSetup.start(this);
+        if (tour != null) tour.recheck();
+    }
+
+    private static String free(java.io.File f) {
+        try { return Games.size(new android.os.StatFs(f.getPath()).getAvailableBytes()); } catch (RuntimeException e) { return "?"; }
+    }
+
+    private void storageChosen(int where) {
+        Prefs.get(this).edit().putInt(Prefs.GAME_STORAGE, where).apply();
+        Journal.note("storage", where == 0 ? "games on this device" : "games on the microSD card");
+        AutoSetup.start(this);
+        if (tour != null) tour.recheck();
+    }
+
+    /** A next, B back, and Skip whenever: the walkthrough's controls as the pad's own buttons. */
+    private static View buttonsKey(Context c, boolean big) {
+        LinearLayout l = new LinearLayout(c);
+        l.setOrientation(big ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        l.setGravity(big ? Gravity.START : Gravity.CENTER_VERTICAL);
+        View a = Kit.prompt(c, "A", T.t("Next"), true), b = Kit.prompt(c, "B", T.t("Back"), big);
+        l.addView(a);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        if (big) lp.topMargin = Ui.dp(18); else lp.leftMargin = Ui.dp(28);
+        l.addView(b, lp);
+        TextView skip = Ui.text(c, T.t("Skip whenever you like."), big ? 16f : 14f, Ui.MUTED);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
+        if (big) sp.topMargin = Ui.dp(22); else sp.leftMargin = Ui.dp(28);
+        l.addView(skip, sp);
+        return l;
     }
 
     /** The cursor's home: the walkthrough while it is up, otherwise the open screen's main action. */
@@ -1516,9 +1722,21 @@ public final class MainActivity extends Activity {
         feedback(e);
         if (tour != null && dialogs.getChildCount() == 0) {
             if (code == KeyEvent.KEYCODE_BUTTON_L1 || code == KeyEvent.KEYCODE_BUTTON_R1) return null;
+            // X: the step's own action (set your name, choose a folder), as the lower screen's deck shows it.
+            if (code == KeyEvent.KEYCODE_BUTTON_X) {
+                if (e.getAction() == KeyEvent.ACTION_UP) { if (tour.decked()) tour.secondary(); else tour.act(); }
+                return null;
+            }
+            // Two screens: the lower screen is the walkthrough's deck, with nothing to move a cursor over.
+            if (tour.decked() && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN
+                    || code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) return null;
             // A before the cursor is anywhere (a fresh start, or after touching the screen) already means Next.
-            if ((code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) && !tour.hasFocus()) {
-                if (e.getAction() == KeyEvent.ACTION_UP) { tour.advance(); tour.focus(); }
+            if ((code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) && (tour.decked() || !tour.hasFocus())) {
+                // The last Next of a first start ends the walkthrough at once (tour is null afterwards).
+                if (e.getAction() == KeyEvent.ACTION_UP) {
+                    if (tour.decked()) tour.primary(); else tour.advance();
+                    if (tour != null) tour.focus();
+                }
                 return null;
             }
         }

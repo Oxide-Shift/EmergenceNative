@@ -64,7 +64,7 @@ public final class ShareProvider extends ContentProvider {
     @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         List<String> p = uri.getPathSegments();
         final Games.Game g = game(p);
-        File ext = getContext().getExternalFilesDir(null);
+        File ext = Games.base(getContext());
         if (ext == null || p.size() < 3) throw new FileNotFoundException("storage is away");
         String kind = p.get(1);
         if ("saves-in".equals(kind)) {
