@@ -1,0 +1,113 @@
+Subject: EN_FRAME_SIGNATURE_CONSTANTS: the watched draws' constants in the frame signature
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-05. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 1's frame signature (0140) shows the light and shadow draws issued identically in
+ the chapter 39 dark frames (same shaders, targets, index counts). Left: the GPU giving another
+ result, or the game handing those draws other values in some frames. With
+ EN_FRAME_SIGNATURE_CONSTANTS=1 the watched draws' float constants (vertex c0-c15, pixel c0-c15)
+ are hashed into the "EN fs" line, and an "EN fsc" line per frame lists, for each watched draw
+ whose constants differ from the same draw of the frame before, the changed registers (bit k
+ vertex ck, bit 16+k pixel ck) and the largest change among vertex and among pixel constants.
+ Diagnostic.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 2c3e480..2d2b6b8 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -184,9 +184,18 @@ struct EnFrameSignature {
+   std::vector<u64> watched;
+   u64 frame = 0, draws = 0, indices = 0, hash = 1469598103934665603ull;
+   u64 watched_draws = 0, watched_hash = 1469598103934665603ull;
++  // SDK 0142, EN_FRAME_SIGNATURE_CONSTANTS=1: the watched draws' float constants (vertex c0-c15,
++  // pixel c0-c15) are hashed too, and each frame a line lists, per watched draw whose constants
++  // differ from the same draw of the frame before, which registers changed (bit k: vertex ck,
++  // bit 16 + k: pixel ck) and the largest change among vertex and among pixel constants.
++  bool constants = false;
++  u64 constant_hash = 1469598103934665603ull;
++  std::vector<std::array<f32, 128>> current, previous;
+   EnFrameSignature() {
+     const char* v = std::getenv("EN_FRAME_SIGNATURE");
+     on = v && v[0] == '1';
++    const char* c = std::getenv("EN_FRAME_SIGNATURE_CONSTANTS");
++    constants = on && c && c[0] == '1';
+     if (const char* w = std::getenv("EN_FRAME_SIGNATURE_SHADERS")) {
+       for (const char* p = w; *p;) {
+         char* end = nullptr;
+@@ -203,7 +212,7 @@ struct EnFrameSignature {
+       h *= 1099511628211ull;
+     }
+   }
+-  void Draw(u64 vs, u64 ps, u32 color, u32 depth, u32 index_count) {
++  void Draw(u64 vs, u64 ps, u32 color, u32 depth, u32 index_count, const xenos::RegisterFile& regs) {
+     ++draws;
+     indices += index_count;
+     Mix(hash, vs);
+@@ -217,13 +226,57 @@ struct EnFrameSignature {
+         Mix(watched_hash, ps);
+         Mix(watched_hash, (u64(color) << 32) | depth);
+         Mix(watched_hash, index_count);
++        if (constants) {
++          std::array<f32, 128> k;
++          const u32 c0 = std::to_underlying(xenos::Register::SHADER_CONSTANT_000_X);
++          for (u32 i = 0; i < 64; ++i) {
++            k[i] = regs.Get<f32>(c0 + i);
++            k[64 + i] = regs.Get<f32>(c0 + 256 * 4 + i);
++          }
++          for (f32 f : k) {
++            u32 bits;
++            std::memcpy(&bits, &f, 4);
++            Mix(constant_hash, bits);
++          }
++          current.push_back(k);
++        }
+         break;
+       }
+     }
+   }
+   void Swap() {
+-    REXGPU_INFO("EN fs frame {}: draws {}, indices {}, hash {:016X} | watched draws {}, hash {:016X}",
+-                frame++, draws, indices, hash, watched_draws, watched_hash);
++    REXGPU_INFO("EN fs frame {}: draws {}, indices {}, hash {:016X} | watched draws {}, hash {:016X}{}",
++                frame, draws, indices, hash, watched_draws, watched_hash,
++                constants ? std::format(", constants {:016X}", constant_hash) : std::string());
++    if (constants) {
++      if (current.size() == previous.size()) {
++        std::string changes;
++        for (size_t d = 0; d < current.size(); ++d) {
++          u32 mask = 0;
++          f32 max_vs = 0.0f, max_ps = 0.0f;
++          for (u32 i = 0; i < 128; ++i) {
++            const f32 delta = std::fabs(current[d][i] - previous[d][i]);
++            if (current[d][i] != previous[d][i]) {
++              mask |= 1u << ((i / 64) * 16 + (i % 64) / 4);
++              (i < 64 ? max_vs : max_ps) = std::max(i < 64 ? max_vs : max_ps, delta);
++            }
++          }
++          if (mask) {
++            changes += std::format(" {}:{:08X}:{:.4g}/{:.4g}", d, mask, max_vs, max_ps);
++          }
++        }
++        if (!changes.empty()) {
++          REXGPU_INFO("EN fsc frame {}:{}", frame, changes);
++        }
++      } else {
++        REXGPU_INFO("EN fsc frame {}: watched draws {} (frame before {})", frame, current.size(),
++                    previous.size());
++      }
++      previous.swap(current);
++      current.clear();
++      constant_hash = 1469598103934665603ull;
++    }
++    ++frame;
+     draws = indices = watched_draws = 0;
+     hash = watched_hash = 1469598103934665603ull;
+   }
+@@ -4625,7 +4678,7 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     EnSignature().Draw(vertex_shader->GetUcodeDataHash(),
+                        pixel_shader ? pixel_shader->GetUcodeDataHash() : 0,
+                        regs.Get<u32>(xenos::Register::RB_COLOR_INFO),
+-                       regs.Get<u32>(xenos::Register::RB_DEPTH_INFO), index_count);
++                       regs.Get<u32>(xenos::Register::RB_DEPTH_INFO), index_count, regs);
+   }
+   if (en_frame_trace_.on) {
+     auto depth_info = regs.Get<xenos::reg::RB_DEPTH_INFO>();

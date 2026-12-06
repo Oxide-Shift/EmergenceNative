@@ -1,0 +1,36 @@
+Subject: Vulkan: vertex buffers requested again in every submission, so uploads are not moved ahead of their readers
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-02. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The owner saw black bands for single frames in a Gears 3 cutscene (Act III chapter 1, at
+ Cole's line). On the Thor they appear in every take with gpu.vulkan.hoist_memory_uploads on and
+ not at all with it off (frame by frame, 48 frames of the line). SDK 0034 moves an upload ahead
+ of the open submission only if nothing in the submission has used its pages, and a page counts
+ as used when it is requested; but vertex buffers already requested in the frame are skipped
+ (vertex_buffers_in_sync_, cleared at the swap and on fetch constant writes), so in the second
+ and later submissions of a frame their pages were never marked. When the title then rewrote
+ such a buffer (a ring of dynamic vertex buffers) and requested it again, the copy of the new
+ contents was moved before the draws of the same submission that still needed the old ones.
+ - The residency cache is cleared whenever a submission begins, so every vertex buffer is
+   requested, and its pages marked, at least once per submission. Pages still valid cost no
+   upload.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 2bbbacf..d2a0a49 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -5696,6 +5696,15 @@ bool VulkanCommandProcessor::BeginSubmission(bool is_guest_command) {
+     deferred_command_buffer_.Reset();
+     deferred_upload_command_buffer_.Reset();
+     deferred_uploads_pending_ = false;
++    // gpu.vulkan.hoist_memory_uploads moves an upload ahead of the submission only if nothing in
++    // the submission has used its pages, and a page counts as used when it is requested. Vertex
++    // buffers already requested in this frame are not requested again (vertex_buffers_in_sync_,
++    // cleared at the swap), so in a second submission of the frame their pages were not marked:
++    // when the title then rewrote one of them (a ring of dynamic vertex buffers) and requested it
++    // again, the new contents were copied before the earlier draws that still needed the old ones
++    // (one frame of stretched triangles: Gears 3, Act III chapter 1, Cole's line). Every vertex
++    // buffer is requested again once per submission; pages still valid cost no upload.
++    InvalidateAllVertexBufferResidency();
+ 
+     dynamic_draw_state_update_needed_ = true;
+     dynamic_viewport_update_needed_ = true;

@@ -1,0 +1,94 @@
+Subject: Vulkan: left-out draws timed from the first to the latest miss
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-01. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: 0077 timed a late pipeline from its first left-out draw to its next drawn one, which
+ also counted the time an object was out of view (a 75 s "longest" on the PC for an object
+ seen again a minute later). The time now runs from the first to the latest draw left out,
+ plus one frame, and a pipeline not asked for during two seconds is counted then. Log only.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index e4547b1..6dd1bde 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -2229,6 +2229,20 @@ void VulkanCommandProcessor::OnGammaRampPWLValueWritten() {
+   gamma_ramp_pwl_current_frame_ = UINT32_MAX;
+ }
+ 
++void VulkanCommandProcessor::EnCountMissing(const EnMissing& missing) {
++  // From the first to the latest draw left out, plus the frame the latest one was in.
++  const i64 missing_ms = std::chrono::duration_cast<std::chrono::milliseconds>(missing.last -
++                                                                               missing.first)
++                             .count() +
++                         33;
++  ++en_missing_for_[missing_ms <= 50    ? 0
++                    : missing_ms <= 100 ? 1
++                    : missing_ms <= 250 ? 2
++                    : missing_ms <= 500 ? 3
++                                        : 4];
++  en_missing_longest_ms_ = std::max(en_missing_longest_ms_, missing_ms);
++}
++
+ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32 frontbuffer_width,
+                                        u32 frontbuffer_height) {
+   REX_PROFILE_SCOPE("gpu");
+@@ -4193,17 +4207,17 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     // For the log: how long each pipeline's draws stay left out, and in how many frames.
+     ++en_missing_draws_;
+     en_frame_missing_draw_ = true;
+-    en_missing_since_.emplace(pipeline_handle, std::chrono::steady_clock::now());
++    {
++      const auto missing_now = std::chrono::steady_clock::now();
++      en_missing_since_.emplace(pipeline_handle, EnMissing{missing_now, missing_now})
++          .first->second.last = missing_now;
++    }
+     return true;
+   }
+   if (!en_missing_since_.empty()) {
+     auto missing_it = en_missing_since_.find(pipeline_handle);
+     if (missing_it != en_missing_since_.end()) {
+-      const i64 missing_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+-                                 std::chrono::steady_clock::now() - missing_it->second)
+-                                 .count();
+-      ++en_missing_for_[missing_ms <= 50 ? 0 : missing_ms <= 100 ? 1 : missing_ms <= 250 ? 2 : missing_ms <= 500 ? 3 : 4];
+-      en_missing_longest_ms_ = std::max(en_missing_longest_ms_, missing_ms);
++      EnCountMissing(missing_it->second);
+       en_missing_since_.erase(missing_it);
+     }
+   }
+@@ -5701,6 +5715,16 @@ bool VulkanCommandProcessor::BeginSubmission(bool is_guest_command) {
+       const auto now = std::chrono::steady_clock::now();
+       if (now - last_wait_log >= std::chrono::seconds(5) &&
+           (en_wait_made_ || en_wait_missed_ || en_missing_draws_)) {
++        // A pipeline not asked for any more for two seconds: its object left the view (or
++        // the level) before the pipeline was drawn with; counted with the time it was missing.
++        for (auto it = en_missing_since_.begin(); it != en_missing_since_.end();) {
++          if (now - it->second.last >= std::chrono::seconds(2)) {
++            EnCountMissing(it->second);
++            it = en_missing_since_.erase(it);
++          } else {
++            ++it;
++          }
++        }
+         REXGPU_INFO("EN pipeline wait 5 s: {} made it within the budget, {} left out; waited in "
+                     "load frames {} ms | draws left out {}; frames shown with a draw missing {}, "
+                     "frames held back {}; pipelines that came late, by how long their draws were "
+diff --git a/src/gpu/xenos/vulkan/command_processor.h b/src/gpu/xenos/vulkan/command_processor.h
+index e35ee9f..7f77f66 100644
+--- a/src/gpu/xenos/vulkan/command_processor.h
++++ b/src/gpu/xenos/vulkan/command_processor.h
+@@ -835,7 +835,14 @@ class VulkanCommandProcessor : public CommandProcessor {
+   /** For the log: pipelines whose draws are being left out and since when, how long that lasted
+    * for those that have come (up to 50, 100, 250, 500 ms, longer), and the frames it showed in
+    * ([0] presented with a draw missing, [1] held back). */
+-  std::unordered_map<void*, std::chrono::steady_clock::time_point> en_missing_since_;
++  struct EnMissing {
++    std::chrono::steady_clock::time_point first, last;
++  };
++  /** By pipeline handle: the first and the latest draw left out for it. The time between them
++   * is how long its object was asked for and not drawn; the time until its next draw would
++   * also count the seconds an object was out of view. */
++  std::unordered_map<void*, EnMissing> en_missing_since_;
++  void EnCountMissing(const EnMissing& missing);
+   u64 en_missing_for_[5] = {};
+   i64 en_missing_longest_ms_ = 0;
+   u64 en_missing_draws_ = 0;

@@ -1,0 +1,288 @@
+Subject: the titles' 4x-view clear rectangles: taken and refused counts by condition
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-05. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 1's light attenuation buffer clear (a 3-index rectangle on a 4x view, depth and
+ stencil written, no pixel shader) showed no "EN msaa clear quads" line with 0135, so it is
+ unknown whether the existing depth/stencil path takes it or what refuses it. Every check of
+ IsMsaaClearQuadForSingleSample is now counted: "EN msaa clear quads 5 s: N drawn single sample
+ (M colour + depth/stencil); refused by condition: c x n ...", conditions numbered in the
+ function's order (listed at EnQuadCounts); and 4x rectangles that never reach the check are
+ counted by reason ("EN msaa clear quads not checked 5 s"). Diagnostic, only with
+ EN_LOG_MSAA_CLEAR_QUADS=1 (Gears 1's PC run stopped at its resonator cutscene with the counting
+ always on; cause not found yet, so it stays opt-in). PC, Gears 3: about 17 a
+ frame drawn single sample, refusals only for surfaces that are not 4x.
+diff --git a/src/gpu/xenos/pipeline/render_target/cache.cpp b/src/gpu/xenos/pipeline/render_target/cache.cpp
+index de3fc21..fe4b98c 100644
+--- a/src/gpu/xenos/pipeline/render_target/cache.cpp
++++ b/src/gpu/xenos/pipeline/render_target/cache.cpp
+@@ -1118,21 +1118,86 @@ u32 RenderTargetCache::GetOverwritingRectangle(xenos::reg::RB_DEPTHCONTROL norma
+   return overwritten;
+ }
+ 
++namespace {
++// SDK 0136: what happens to the titles' 4x-view clear rectangles, logged every 5 s: taken (and of
++// them colour + depth/stencil, 0135), and refused by the condition that refused them (numbered in
++// IsMsaaClearQuadForSingleSample's order: 1 path or setting, 2 not 4x or no pitch, 3 not a
++// 3-index rectangle list, 4 colour not allowed, 5 depth test not always, 6 stencil test not
++// always, 7 back face stencil differs, 8 stencil op not keep/zero/replace, 9 partial stencil
++// write mask, 10 writes nothing, 11 clipping on, 12 culling on, 13 polygon offset, 14 AA mask,
++// 15 no aligned rectangle, 16 outside the target, 17 EDRAM wrap, 18 a 4x target owns the range,
++// 19+ the combined depth checks).
++struct EnQuadCounts {
++  u64 taken = 0, combined = 0, refused[21] = {};
++  std::chrono::steady_clock::time_point logged = std::chrono::steady_clock::now();
++};
++EnQuadCounts& EnQuadStats() {
++  static EnQuadCounts counts;
++  return counts;
++}
++void EnQuadLog() {
++  EnQuadCounts& c = EnQuadStats();
++  const auto now = std::chrono::steady_clock::now();
++  if (now - c.logged < std::chrono::seconds(5)) {
++    return;
++  }
++  c.logged = now;
++  std::string refused;
++  for (u32 i = 1; i < std::size(c.refused); ++i) {
++    if (c.refused[i]) {
++      refused += std::format(" {}x{}", i, c.refused[i]);
++    }
++  }
++  if (c.taken || !refused.empty()) {
++    REXGPU_INFO("EN msaa clear quads 5 s: {} drawn single sample ({} colour + depth/stencil); "
++                "refused by condition:{}",
++                c.taken, c.combined, refused.empty() ? std::string(" none") : refused);
++  }
++  c = EnQuadCounts{};
++  c.logged = now;
++}
++bool EnQuadLogOn() {
++  static const bool on = [] {
++    const char* v = std::getenv("EN_LOG_MSAA_CLEAR_QUADS");
++    return v && v[0] == '1';
++  }();
++  return on;
++}
++bool EnQuadRefuse(u32 condition) {
++  if (!EnQuadLogOn()) {
++    return false;
++  }
++  EnQuadCounts& c = EnQuadStats();
++  if (condition < std::size(c.refused)) {
++    ++c.refused[condition];
++  }
++  EnQuadLog();
++  return false;
++}
++void EnQuadTaken() {
++  if (!EnQuadLogOn()) {
++    return;
++  }
++  ++EnQuadStats().taken;
++  EnQuadLog();
++}
++}  // namespace
++
+ bool RenderTargetCache::IsMsaaClearQuadForSingleSample(
+     xenos::reg::RB_DEPTHCONTROL normalized_depth_control, u32 normalized_color_mask,
+     const Shader& vertex_shader, bool allow_color_quad) {
+   if (GetPath() != Path::kHostRenderTargets || !settings_.msaa_clear_quad_direct.Get()) {
+-    return false;
++    return EnQuadRefuse(1);
+   }
+   const xenos::RegisterFile& regs = GetRegisterFile();
+   auto rb_surface_info = regs.Get<xenos::reg::RB_SURFACE_INFO>();
+   if (rb_surface_info.msaa_samples != xenos::MSAASamples::k4X || !rb_surface_info.surface_pitch) {
+-    return false;
++    return EnQuadRefuse(2);
+   }
+   auto vgt_draw_initiator = regs.Get<xenos::reg::VGT_DRAW_INITIATOR>();
+   if (vgt_draw_initiator.prim_type != xenos::PrimitiveType::kRectangleList ||
+       vgt_draw_initiator.num_indices != 3) {
+-    return false;
++    return EnQuadRefuse(3);
+   }
+ 
+   // A rectangle that writes colour (the same trick on a colour buffer, or a cheap 2x2 fill):
+@@ -1151,27 +1216,27 @@ bool RenderTargetCache::IsMsaaClearQuadForSingleSample(
+     if (!allow_color_quad || (normalized_color_mask & ~static_cast<u32>(0b1111)) ||
+         (!en_combined &&
+          (normalized_depth_control.z_enable || normalized_depth_control.stencil_enable))) {
+-      return false;
++      return EnQuadRefuse(4);
+     }
+   }
+ 
+   // What the rectangle writes. Every sample it covers must get the same value.
+   if (normalized_depth_control.z_enable &&
+       normalized_depth_control.zfunc != xenos::CompareFunction::kAlways) {
+-    return false;
++    return EnQuadRefuse(5);
+   }
+   bool clear_depth = normalized_depth_control.z_enable && normalized_depth_control.z_write_enable;
+   bool clear_stencil = false;
+   if (normalized_depth_control.stencil_enable) {
+     if (normalized_depth_control.stencilfunc != xenos::CompareFunction::kAlways) {
+-      return false;
++      return EnQuadRefuse(6);
+     }
+     if (normalized_depth_control.backface_enable &&
+         (normalized_depth_control.stencilfunc_bf != normalized_depth_control.stencilfunc ||
+          normalized_depth_control.stencilzpass_bf != normalized_depth_control.stencilzpass ||
+          regs.Get<xenos::reg::RB_STENCILREFMASK>(xenos::Register::RB_STENCILREFMASK_BF).value !=
+              regs.Get<xenos::reg::RB_STENCILREFMASK>().value)) {
+-      return false;
++      return EnQuadRefuse(7);
+     }
+     auto rb_stencilrefmask = regs.Get<xenos::reg::RB_STENCILREFMASK>();
+     switch (normalized_depth_control.stencilzpass) {
+@@ -1184,36 +1249,36 @@ bool RenderTargetCache::IsMsaaClearQuadForSingleSample(
+         clear_stencil = true;
+         break;
+       default:
+-        return false;
++        return EnQuadRefuse(8);
+     }
+     if (clear_stencil && rb_stencilrefmask.stencilwritemask != 0xFF) {
+       if (!rb_stencilrefmask.stencilwritemask) {
+         clear_stencil = false;
+       } else {
+-        return false;
++        return EnQuadRefuse(9);
+       }
+     }
+   }
+   // A depth and stencil rectangle must replace at least one of the two.
+   if (!color_quad && !clear_depth && !clear_stencil) {
+-    return false;
++    return EnQuadRefuse(10);
+   }
+   // The caller redraws with doubled viewport registers, which needs unclipped window positions.
+   if (!regs.Get<xenos::reg::PA_CL_CLIP_CNTL>().clip_disable) {
+-    return false;
++    return EnQuadRefuse(11);
+   }
+   auto pa_su_sc_mode_cntl = regs.Get<xenos::reg::PA_SU_SC_MODE_CNTL>();
+   if (pa_su_sc_mode_cntl.cull_front || pa_su_sc_mode_cntl.cull_back) {
+     // The winding of the rectangle is not checked, so one that may be culled is left alone.
+-    return false;
++    return EnQuadRefuse(12);
+   }
+   if (clear_depth &&
+       (pa_su_sc_mode_cntl.poly_offset_front_enable || pa_su_sc_mode_cntl.poly_offset_back_enable ||
+        pa_su_sc_mode_cntl.poly_offset_para_enable)) {
+-    return false;
++    return EnQuadRefuse(13);
+   }
+   if ((regs[std::to_underlying(xenos::Register::PA_SC_AA_MASK)] & 0b1111) != 0b1111) {
+-    return false;
++    return EnQuadRefuse(14);
+   }
+ 
+   u32 pitch_tiles_at_32bpp =
+@@ -1223,7 +1288,7 @@ bool RenderTargetCache::IsMsaaClearQuadForSingleSample(
+   if (!GetAlignedDrawRectangle(vertex_shader, rb_surface_info.surface_pitch,
+                                GetRenderTargetHeight(pitch_tiles_at_32bpp, xenos::MSAASamples::k4X),
+                                true, x0, y0, x1, y1)) {
+-    return false;
++    return EnQuadRefuse(15);
+   }
+ 
+   RenderTargetKey key;
+@@ -1257,7 +1322,7 @@ bool RenderTargetCache::IsMsaaClearQuadForSingleSample(
+           pitch_tiles_at_32bpp * xenos::kEDRAMTileWidthSamples ||
+       rectangle.y_pixels + rectangle.height_pixels >
+           GetRenderTargetHeight(pitch_tiles_at_32bpp, xenos::MSAASamples::k1X)) {
+-    return false;
++    return EnQuadRefuse(16);
+   }
+   u32 start_tiles = (rectangle.y_pixels / xenos::kEDRAMTileHeightSamples) * pitch_tiles_at_32bpp +
+                     rectangle.x_pixels / xenos::kEDRAMTileWidthSamples;
+@@ -1272,7 +1337,7 @@ bool RenderTargetCache::IsMsaaClearQuadForSingleSample(
+   }
+   if (key.base_tiles + end_tiles > xenos::kEDRAMTileCount) {
+     // Wrapping around the end of EDRAM: left to the regular path.
+-    return false;
++    return EnQuadRefuse(17);
+   }
+   // Where the title really renders with 4x MSAA, its clear stays an ordinary draw.
+   {
+@@ -1284,7 +1349,7 @@ bool RenderTargetCache::IsMsaaClearQuadForSingleSample(
+     }
+     for (; it != ownership_ranges_.end() && it->first < extent_end; ++it) {
+       if (it->second.end_tiles > extent_start && it->second.render_target == key_msaa) {
+-        return false;
++        return EnQuadRefuse(18);
+       }
+     }
+   }
+@@ -1299,7 +1364,7 @@ bool RenderTargetCache::IsMsaaClearQuadForSingleSample(
+     depth_msaa.resource_format = static_cast<u32>(rb_depth_info.depth_format);
+     const u32 depth_end = rb_depth_info.depth_base + ((end_tiles >> (is_64bpp ? 1 : 0)));
+     if (depth_end > xenos::kEDRAMTileCount) {
+-      return false;
++      return EnQuadRefuse(19);
+     }
+     u32 extent_start = rb_depth_info.depth_base + (start_tiles >> (is_64bpp ? 1 : 0));
+     auto it = ownership_ranges_.upper_bound(extent_start);
+@@ -1308,21 +1373,15 @@ bool RenderTargetCache::IsMsaaClearQuadForSingleSample(
+     }
+     for (; it != ownership_ranges_.end() && it->first < depth_end; ++it) {
+       if (it->second.end_tiles > extent_start && it->second.render_target == depth_msaa) {
+-        return false;
++        return EnQuadRefuse(20);
+       }
+     }
+-    static u64 en_combined_quads = 0;
+-    static auto en_logged = std::chrono::steady_clock::now();
+-    ++en_combined_quads;
+-    const auto now = std::chrono::steady_clock::now();
+-    if (now - en_logged >= std::chrono::seconds(5)) {
+-      REXGPU_INFO("EN msaa clear quads 5 s: {} colour + depth/stencil rectangles drawn single sample",
+-                  en_combined_quads);
+-      en_combined_quads = 0;
+-      en_logged = now;
++    if (EnQuadLogOn()) {
++      ++EnQuadStats().combined;
+     }
+   }
+ 
++  EnQuadTaken();
+   return true;
+ }
+ 
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 385ec0d..7e322cc 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -4807,6 +4807,28 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+ 
+   // A depth only or stencil only clearing rectangle sent to a 4x MSAA view of a single sample
+   // buffer is drawn into the single sample render target (see IsMsaaClearQuadForSingleSample).
++  static const bool en_log_quads = [] {
++    const char* v = std::getenv("EN_LOG_MSAA_CLEAR_QUADS");
++    return v && v[0] == '1';
++  }();
++  if (en_log_quads && !msaa_clear_quad_redraw_ &&
++      prim_type == xenos::PrimitiveType::kRectangleList &&
++      regs.Get<xenos::reg::RB_SURFACE_INFO>().msaa_samples == xenos::MSAASamples::k4X &&
++      !(is_rasterization_done && !memexport_used_vertex && !memexport_used_pixel &&
++        (pixel_shader == nullptr) == (normalized_color_mask == 0))) {
++    // SDK 0136: 4x rectangles that never reach the clear check, and why.
++    static u64 en_unchecked[3] = {};
++    static auto en_unchecked_logged = std::chrono::steady_clock::now();
++    ++en_unchecked[!is_rasterization_done ? 0 : (memexport_used_vertex || memexport_used_pixel) ? 1 : 2];
++    const auto now = std::chrono::steady_clock::now();
++    if (now - en_unchecked_logged >= std::chrono::seconds(5)) {
++      REXGPU_INFO("EN msaa clear quads not checked 5 s: rasterization off {}, memexport {}, pixel "
++                  "shader without colour or colour without pixel shader {}",
++                  en_unchecked[0], en_unchecked[1], en_unchecked[2]);
++      en_unchecked[0] = en_unchecked[1] = en_unchecked[2] = 0;
++      en_unchecked_logged = now;
++    }
++  }
+   if (!msaa_clear_quad_redraw_ && is_rasterization_done && !memexport_used_vertex &&
+       !memexport_used_pixel && prim_type == xenos::PrimitiveType::kRectangleList &&
+       (pixel_shader == nullptr) == (normalized_color_mask == 0)) {

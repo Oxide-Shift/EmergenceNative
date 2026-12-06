@@ -1,0 +1,58 @@
+Subject: Vulkan: the load-frame wait's shader count is a setting
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-01. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Judgment's gate on the Thor (set 202612012251): with async_wait_load_frame_ms the draws
+ left out fell to 15 to 24% of today's in four of five areas, but while walking into a new
+ room only about a third of the frames with new shaders had 8 or more; the others had 1 to 7
+ and did not wait. gpu.vulkan.async_wait_load_frame_shaders (8, as before) sets the count.
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_settings.h b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+index 5855b60..98004cc 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_settings.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+@@ -84,11 +84,16 @@ class VulkanSettings : public SettingOwner {
+               "finish within it are drawn in the frame they were first needed in; 0: never wait",
+               Range{0, 33000});
+   REX_SETTING(i32, async_wait_load_frame_ms, 0,
+-              "With async_skip_draws: milliseconds a frame that has already translated 8 or more "
+-              "new shaders (a level's or a section's first frame, a second long anyway) may wait "
++              "With async_skip_draws: milliseconds a frame that has already translated async_wait_load_frame_shaders or "
++              "more new shaders (a level's or a section's first frame, a second long anyway) may wait "
+               "for pipelines still being created before leaving their draws out, on top of "
+               "async_wait_budget_us; 0: no extra wait",
+               Range{0, 10000});
++  REX_SETTING(i32, async_wait_load_frame_shaders, 8,
++              "How many new shaders a frame must have translated to count as a load frame for "
++              "async_wait_load_frame_ms. 8 catches a level's or section's first frame; walking "
++              "into a new room brings frames with 2 to 7 (Judgment on the Thor)",
++              Range{1, 64});
+   REX_SETTING(i32, async_cinematic_wait_ms, 2000,
+               "With async_skip_draws: while the title says a cinematic is playing "
+               "(rex::perf::SetCinematic), milliseconds one draw may wait for its pipeline before it "
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index aa1373a..9dda1a8 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -4157,7 +4157,7 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+   i64 load_frame_wait_us = 0;
+   if (en_load_wait_budget_left_us_ > 0 && pipeline_is_placeholder &&
+       rex::perf::GetFrameEvents().shaders_translated.load(std::memory_order_relaxed) >=
+-          kEnLoadFrameShaders) {
++          static_cast<u32>(GetVulkanSettings().async_wait_load_frame_shaders.Get())) {
+     load_frame_wait_us = en_load_wait_budget_left_us_;
+   }
+   // rex::perf::SetCinematic: in a cinematic no draw is left out; each waits for its pipeline, up
+diff --git a/src/gpu/xenos/vulkan/command_processor.h b/src/gpu/xenos/vulkan/command_processor.h
+index 669667f..cd8e829 100644
+--- a/src/gpu/xenos/vulkan/command_processor.h
++++ b/src/gpu/xenos/vulkan/command_processor.h
+@@ -828,8 +828,7 @@ class VulkanCommandProcessor : public CommandProcessor {
+   /** gpu.vulkan.async_wait_budget_us: what is left of this frame's wait, and counts for the log. */
+   i64 en_wait_budget_left_us_ = 0;
+   /** gpu.vulkan.async_wait_load_frame_ms: the extra wait left in a frame that has translated at
+-   * least kEnLoadFrameShaders new shaders, and what was used of it for the log. */
+-  static constexpr u32 kEnLoadFrameShaders = 8;
++   * least async_wait_load_frame_shaders new shaders, and what was used of it for the log. */
+   i64 en_load_wait_budget_left_us_ = 0;
+   u64 en_load_wait_us_ = 0;
+   u64 en_cinematic_wait_us_ = 0;

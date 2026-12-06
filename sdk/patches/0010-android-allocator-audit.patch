@@ -1,0 +1,22 @@
+Subject: Skip the host allocator link audit on Android
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-27. No third-party source.
+License: edits to the upstream file stay under its BSD-3-Clause terms.
+Reason: companion to patch 0009. Upstream's configure-time audit fails when a binary lacks the
+ operator new/delete forwarders; on Android no binary carries them, by design (see 0009).
+
+diff --git a/cmake/rexglue_link_audit.cmake b/cmake/rexglue_link_audit.cmake
+index add29c6..c8ecddd 100644
+--- a/cmake/rexglue_link_audit.cmake
++++ b/cmake/rexglue_link_audit.cmake
+@@ -276,6 +276,10 @@ rexglue_audit_export_visibility()
+ # Requires the host allocator forwarders in every executable and shared or module library the SDK
+ # builds, since a binary without them frees blocks of other binaries with the CRT.
+ function (rexglue_audit_host_allocator)
++  if (ANDROID)
++    # No binary carries the forwarders on Android; see rexglue_link_host_allocator.
++    return ()
++  endif ()
+   # This one models a library that is no module of the SDK, and has no forwarders.
+   set(allocator_exempt rexmod-test-nomodule)
+   _rexglue_collect_targets("${PROJECT_SOURCE_DIR}" all_targets)

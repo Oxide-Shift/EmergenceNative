@@ -1,0 +1,58 @@
+Subject: Audio output: a soft limiter instead of the hard clamp at full scale
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-02 (Gears 1 session). No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 1's pack raises apu.gain to 1.6 (its stereo fold-down is quiet), and in 6 of 8 loud
+ chapters recorded on the Thor the peaks then reached full scale, where MixStereo/MixSurround cut
+ the wave flat (crackle in the loudest explosions). Samples up to 0.8 are unchanged (bit-identical);
+ above it 0.8 + 0.2*tanh((|x|-0.8)/0.2), slope 1 at the knee, never reaching 1. Games at gain 1.0
+ are unaffected unless they drive the output past 0.8.
+diff --git a/src/apu/mix.cpp b/src/apu/mix.cpp
+index ddc3e33..f8116dd 100644
+--- a/src/apu/mix.cpp
++++ b/src/apu/mix.cpp
+@@ -5,6 +5,24 @@
+ 
+ namespace rex::apu {
+ 
++namespace {
++
++/**
++ * Output limiter: unchanged up to the knee, then a smooth curve that approaches full scale instead of
++ * cutting the wave flat. With apu.gain above 1 (Gears of War's stereo fold-down is quiet: the fold
++ * scale is 0.586) the loudest moments would otherwise be clamped hard at -1/1, which sounds like
++ * crackle; the curve has the slope 1 at the knee, so quiet and normal levels are not touched.
++ */
++inline f32 Limit(f32 x) {
++  constexpr f32 kKnee = 0.8f;
++  constexpr f32 kRoom = 1.0f - kKnee;
++  const f32 magnitude = std::fabs(x);
++  if (magnitude <= kKnee) return x;
++  return std::copysign(kKnee + kRoom * std::tanh((magnitude - kKnee) / kRoom), x);
++}
++
++}  // namespace
++
+ void MixSurround(f32* output, const f32* planar, size_t count, const SurroundWeights& weights,
+                  f32 gain) {
+   const f32 level[6] = {gain,
+@@ -18,7 +36,7 @@ void MixSurround(f32* output, const f32* planar, size_t count, const SurroundWei
+     f32* out = output + channel;
+     const f32 weight = level[channel];
+     for (size_t n = 0; n < count; ++n) {
+-      out[n * 6] = std::clamp(in[n] * weight, -1.0f, 1.0f);
++      out[n * 6] = Limit(in[n] * weight);
+     }
+   }
+ }
+@@ -36,8 +54,8 @@ void MixStereo(f32* output, const f32* planar, size_t count, const StereoWeights
+     const f32 mid = fc[n] * weights.center + lf[n] * weights.lfe;
+     const f32 left = (fl[n] + mid + bl[n] * weights.surround) * scale;
+     const f32 right = (fr[n] + mid + br[n] * weights.surround) * scale;
+-    output[n * 2] = std::clamp(left, -1.0f, 1.0f);
+-    output[n * 2 + 1] = std::clamp(right, -1.0f, 1.0f);
++    output[n * 2] = Limit(left);
++    output[n * 2 + 1] = Limit(right);
+   }
+ }
+ 

@@ -1,0 +1,120 @@
+Subject: EN_LOG_ZPD_COUNTS: the guest's occlusion events counted per swap
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-05. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 1's lost occlusion uses (0151 trace) are uses that never got an end. To tell whether
+ the title skips those query batches or the command processor drops their events, with
+ EN_LOG_ZPD_COUNTS=1 each swap logs an "EN zpd" line: begins, ends given a host query, ends
+ answered by the fallback (no query open, or the end failed), begins that fell back, begins that
+ closed a query still open (whose end then never comes), events with no record memory, and events
+ with occlusion off. Diagnostic only. PC, Gears 3 ch3, 45 s: 58,298 begins, 58,298 host ends, 0
+ fallback, 0 begins over an open query.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 8277bcb..11582bf 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -1074,9 +1074,32 @@ void VulkanCommandProcessor::InitializeShaderStorage(const std::filesystem::path
+   pipeline_cache_->InitializeShaderStorage(cache_root, title_id, blocking);
+ }
+ 
++// SDK 0152, EN_LOG_ZPD_COUNTS=1: per swap, the guest's occlusion (ZPD) events as the command
++// processor saw them: "EN zpd" with begins, ends given a host query, ends answered by the fallback
++// (no query open / the end failed), begins that fell back, begins that closed a query still open
++// (its end never comes), events with no record memory, and with occlusion off. Diagnostic only.
++namespace {
++struct EnZpdCounts {
++  bool on = [] {
++    const char* v = std::getenv("EN_LOG_ZPD_COUNTS");
++    return v && v[0] == '1';
++  }();
++  u32 begins = 0, ends_host = 0, ends_no_query = 0, ends_failed = 0, begins_failed = 0;
++  u32 begins_over_open = 0, no_memory = 0, disabled = 0;
++  u64 frame = 0;
++};
++EnZpdCounts& EnZpd() {
++  static EnZpdCounts counts;
++  return counts;
++}
++}  // namespace
++
+ bool VulkanCommandProcessor::ExecutePacketType3_EVENT_WRITE_ZPD(memory::RingBuffer* reader,
+                                                                 u32 packet, u32 count) {
+   if (!GetXenosSettings().occlusion_query_enable.Get() || !occlusion_query_resources_available_) {
++    if (EnZpd().on) {
++      ++EnZpd().disabled;
++    }
+     return CommandProcessor::ExecutePacketType3_EVENT_WRITE_ZPD(reader, packet, count);
+   }
+ 
+@@ -1089,6 +1112,9 @@ bool VulkanCommandProcessor::ExecutePacketType3_EVENT_WRITE_ZPD(memory::RingBuff
+   auto* sample_counts = GetPhysicalForWrite<xenos::DepthSampleCounts>(
+       physical_memory_, sample_count_addr, sizeof(xenos::DepthSampleCounts));
+   if (!sample_counts) {
++    if (EnZpd().on) {
++      ++EnZpd().no_memory;
++    }
+     DisableHostOcclusionQueries();
+     return true;
+   }
+@@ -1122,20 +1148,36 @@ bool VulkanCommandProcessor::ExecutePacketType3_EVENT_WRITE_ZPD(memory::RingBuff
+   // does: the result goes to the address of the end event). The result of a query is written
+   // when the GPU has produced it, not here: the title polls the record until the "finished"
+   // marker it wrote there is replaced.
++  EnZpdCounts& zpd = EnZpd();
+   if (!is_end) {
++    if (zpd.on) {
++      ++zpd.begins;
++    }
+     if (!BeginGuestOcclusionQuery(sample_count_addr)) {
++      if (zpd.on) {
++        ++zpd.begins_failed;
++      }
+       return write_fallback_result();
+     }
+     return true;
+   }
+ 
+   if (!active_occlusion_query_.valid) {
++    if (zpd.on) {
++      ++zpd.ends_no_query;
++    }
+     return write_fallback_result();
+   }
+ 
+   if (!EndGuestOcclusionQuery(sample_count_addr)) {
++    if (zpd.on) {
++      ++zpd.ends_failed;
++    }
+     return write_fallback_result();
+   }
++  if (zpd.on) {
++    ++zpd.ends_host;
++  }
+   return true;
+ }
+ 
+@@ -2655,6 +2697,14 @@ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32
+   if (EnSignature().on) {
+     EnSignature().Swap();
+   }
++  if (EnZpdCounts& zpd = EnZpd(); zpd.on) {
++    REXGPU_INFO("EN zpd frame {}: begins {}, ends host {}, ends no query {}, ends failed {}, begins "
++                "failed {}, begins over open {}, no memory {}, disabled {}",
++                zpd.frame++, zpd.begins, zpd.ends_host, zpd.ends_no_query, zpd.ends_failed,
++                zpd.begins_failed, zpd.begins_over_open, zpd.no_memory, zpd.disabled);
++    zpd.begins = zpd.ends_host = zpd.ends_no_query = zpd.ends_failed = zpd.begins_failed = 0;
++    zpd.begins_over_open = zpd.no_memory = zpd.disabled = 0;
++  }
+ 
+   if (!graphics_system_)
+     return;
+@@ -6740,6 +6790,9 @@ bool VulkanCommandProcessor::BeginGuestOcclusionQuery(u32 sample_count_address)
+     return false;
+   }
+   if (active_occlusion_query_.valid) {
++    if (EnZpd().on) {
++      ++EnZpd().begins_over_open;
++    }
+     if (!BeginSubmission(true)) {
+       return false;
+     }

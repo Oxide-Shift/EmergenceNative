@@ -1,0 +1,97 @@
+Subject: Vulkan: off-screen draws get their pipeline at once instead of being left out
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-30. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Since 0044 a draw whose pipeline is not ready is left out. For the main scene that is a
+ few frames of pop-in; but an off-screen pass (a blurred backdrop, a reflection, a downsample)
+ is often drawn once and its result reused for many frames, so a left-out draw stays wrong
+ (owner, Judgment on the Thor: noise behind the end-of-section results screen). With
+ gpu.vulkan.async_wait_offscreen (default on), a draw into a render target narrower than the
+ widest seen so far creates a missing pipeline at once on the command processor's thread, as
+ before 0044. The main scene keeps 0044's behaviour.
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_settings.h b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+index bf603cd..6b3b155 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_settings.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+@@ -71,6 +71,12 @@ class VulkanSettings : public SettingOwner {
+               "sub-pixel position offset between the pass that wrote the depth and the pass "
+               "testing it. 0: off",
+               Range{0, 100000});
++  REX_SETTING(bool, async_wait_offscreen, true,
++              "With async_skip_draws: a pipeline met for the first time in a draw into a render "
++              "target narrower than the widest one seen (an off-screen pass: a blurred backdrop, "
++              "a reflection, a downsample) is created at once instead of the draw being left out. "
++              "Such passes are often drawn once and their result reused for many frames, so a "
++              "left-out draw would stay wrong (Judgment's results screen backdrop)");
+   REX_SETTING(bool, async_withhold_depth_writes, true,
+               "With async_skip_draws: a left-out draw that writes depth (walls and other opaque "
+               "geometry, depth pre-passes) withholds the frame like a missing full screen pass, "
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 121ff0e..7db319e 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -4054,6 +4054,15 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     return draw_fail("render_target_update");
+   }
+ 
++  // gpu.vulkan.async_wait_offscreen: a draw into a target narrower than the widest seen (an
++  // off-screen pass, often drawn once and reused) gets its pipeline at once.
++  {
++    const u32 surface_pitch = regs.Get<xenos::reg::RB_SURFACE_INFO>().surface_pitch;
++    en_widest_surface_pitch_ = std::max(en_widest_surface_pitch_, surface_pitch);
++    pipeline_cache_->SetCreateMissingNow(GetVulkanSettings().async_skip_draws.Get() &&
++                                         GetVulkanSettings().async_wait_offscreen.Get() &&
++                                         surface_pitch < en_widest_surface_pitch_);
++  }
+   // The pipeline needs the render target cache render pass and translates the shaders.
+   VkPipeline pipeline;
+   void* pipeline_handle = nullptr;
+diff --git a/src/gpu/xenos/vulkan/command_processor.h b/src/gpu/xenos/vulkan/command_processor.h
+index 22627d4..935c89d 100644
+--- a/src/gpu/xenos/vulkan/command_processor.h
++++ b/src/gpu/xenos/vulkan/command_processor.h
+@@ -803,6 +803,8 @@ class VulkanCommandProcessor : public CommandProcessor {
+   /** gpu.vulkan.dynamic_draw_state: cull, front face and depth/stencil test state last set. */
+   DeferredCommandBuffer::EnDrawState dynamic_draw_state_{};
+   bool dynamic_draw_state_update_needed_ = true;
++  /** gpu.vulkan.async_wait_offscreen: the widest render target pitch seen so far. */
++  u32 en_widest_surface_pitch_ = 0;
+   bool dynamic_viewport_update_needed_;
+   bool dynamic_scissor_update_needed_;
+   bool dynamic_depth_bias_update_needed_;
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index 79abc09..b71dc6d 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -1126,7 +1126,8 @@ bool VulkanPipelineCache::ConfigurePipeline(
+   const bool skip_draws = command_processor_.GetVulkanSettings().async_skip_draws.Get();
+   bool use_async = command_processor_.GetXenosSettings().async_shader_compilation.Get() &&
+                    !creation_threads_.empty() &&
+-                   (skip_draws || (pixel_shader && placeholder_pixel_shader_ != VK_NULL_HANDLE));
++                   (skip_draws || (pixel_shader && placeholder_pixel_shader_ != VK_NULL_HANDLE)) &&
++                   !create_missing_now_;
+   u8 async_priority = pipeline_priority::kPriorityLowest;
+   if (use_async) {
+     u32 bound_rts = pipeline_priority::GetBoundRTMaskFromNormalizedColorMask(normalized_color_mask);
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.h b/src/gpu/xenos/vulkan/pipeline_cache.h
+index 27ccb02..7b7cb96 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.h
++++ b/src/gpu/xenos/vulkan/pipeline_cache.h
+@@ -105,6 +105,9 @@ class VulkanPipelineCache {
+   /** gpu.vulkan.dynamic_draw_state in effect: ConfigurePipeline's draw_state_out must be set at
+    * draw time for every guest pipeline. */
+   bool UsesDynamicDrawState() const { return dynamic_draw_state_; }
++  /** For the next ConfigurePipeline calls: create a missing pipeline at once (true) instead of
++   * queueing it for the creation threads. */
++  void SetCreateMissingNow(bool now) { create_missing_now_ = now; }
+   /** Writes <shader storage>/startup_done once, at the first presented frame: the host
+    * application's start-up picture leaves on it. */
+   void MarkFirstFramePresented();
+@@ -458,6 +461,7 @@ class VulkanPipelineCache {
+   size_t creation_threads_busy_ = 0;
+   bool startup_loading_ = false;
+   bool dynamic_draw_state_ = false;
++  bool create_missing_now_ = false;
+   std::filesystem::path startup_done_path_;
+   bool startup_done_written_ = false;
+   std::unique_ptr<rex::platform::Event> creation_completion_event_;

@@ -1,0 +1,257 @@
+Subject: Profile name from a setting (save folder unchanged); achievement catalogue written for a launcher
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-29. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Two things the Emergence Native app needs from a game.
+ 1. The player sets a name in the app. New setting kernel.user_name: the name of the signed in
+    profile as the title sees it (XamUserGetName and the sign-in info), cut to 15 characters;
+    empty keeps "User". The folder of the profile's saves was made from the same name, so a
+    changed name would have hidden every existing save: it is now made from the fixed built-in
+    name (UserProfile::GetStorageName).
+ 2. The app shows each game's achievements. The list and icons are inside the executable's XDBF
+    data. When the title's achievements are loaded they are now also written, once, to
+    <app root>/achievements/<TITLEID>/: catalog.json (array of id, label, description,
+    unachieved_description, gamerscore, flags, image_id), <image_id>.png per icon and title.png.
+    The app root is taken as the parent of the user data folder.
+
+diff --git a/include/rex/kernel/kernel_settings.h b/include/rex/kernel/kernel_settings.h
+index bed2922..355b3f8 100644
+--- a/include/rex/kernel/kernel_settings.h
++++ b/include/rex/kernel/kernel_settings.h
+@@ -24,6 +24,10 @@ class REX_KERNEL_API KernelSettings final : public SettingOwner {
+   REX_SETTING(u32, user_language, 1, "XLanguage ID, 0 follows the host language", kUntilLaunch);
+   REX_SETTING(u32, user_country, 103, "Console country code", kUntilLaunch);
+   REX_SETTING(u32, license_mask, 0, "Content license mask", kUntilLaunch);
++  REX_SETTING(std::string, user_name, "",
++              "Name of the signed in profile as the title sees it, up to 15 characters. Empty: "
++              "\"User\". The folder of the profile's saves does not follow this name",
++              kUntilLaunch);
+   REX_SETTING(std::string, command_line, "", "Arguments the title sees after default.xex",
+               kUntilLaunch);
+ 
+diff --git a/include/rex/xam/user_profile.h b/include/rex/xam/user_profile.h
+index 5ce75bf..6c19137 100644
+--- a/include/rex/xam/user_profile.h
++++ b/include/rex/xam/user_profile.h
+@@ -262,7 +262,10 @@ class UserProfile {
+ 
+   u64 GetXUID() const { return xuid_; }
+ 
+-  std::string GetName() const { return name_; }
++  /** The name the title sees: the setting kernel.user_name, or the built-in one. */
++  std::string GetName() const;
++  /** The fixed name the profile's content folder is made from, whatever GetName says. */
++  std::string GetStorageName() const { return name_; }
+ 
+   /**
+    * @return Always 1.
+diff --git a/src/kernel/title_state.cpp b/src/kernel/title_state.cpp
+index b9ec5cb..a8d596e 100644
+--- a/src/kernel/title_state.cpp
++++ b/src/kernel/title_state.cpp
+@@ -44,6 +44,7 @@
+ #include <rex/title.h>
+ #include <rex/ui/ui_system.h>
+ #include <rex/path_settings.h>
++#include <rex/platform/file.h>
+ 
+ #include "kernel/rexkernel_module.h"
+ #include "kernel/dispatcher.h"
+@@ -750,6 +751,101 @@ std::unique_ptr<rex::filesystem::IXDBFTitleData> TitleState::GetTitleXDBF() cons
+   return xam_managers_->GetTitleXDBF();
+ }
+ 
++namespace {
++
++std::string JSONString(std::string_view text) {
++  std::string out = "\"";
++  for (const char c : text) {
++    switch (c) {
++      case '"':
++        out += "\\\"";
++        break;
++      case '\\':
++        out += "\\\\";
++        break;
++      case '\n':
++        out += "\\n";
++        break;
++      case '\r':
++        break;
++      case '\t':
++        out += "\\t";
++        break;
++      default:
++        if (static_cast<unsigned char>(c) < 0x20) {
++          out += std::format("\\u{:04x}", static_cast<unsigned>(c));
++        } else {
++          out += c;
++        }
++    }
++  }
++  out += '"';
++  return out;
++}
++
++/**
++ * Writes the title's achievement catalogue where a launcher can show it without reading the
++ * executable: <folder>/catalog.json (an array of {id, label, description,
++ * unachieved_description, gamerscore, flags, image_id}), every icon as <image_id>.png and the
++ * title's own icon as title.png. Done once: an existing catalog.json is left alone.
++ */
++void ExportAchievementCatalog(const rex::filesystem::IXDBFTitleData& db,
++                              const std::vector<Achievement>& achievements,
++                              const std::filesystem::path& folder) {
++  std::error_code ec;
++  if (std::filesystem::exists(folder / "catalog.json", ec)) {
++    return;
++  }
++  std::filesystem::create_directories(folder, ec);
++  if (ec) {
++    REXSYS_WARN("achievement catalogue: cannot create {}, {}", rex::string::PathToUTF8(folder),
++                ec.message());
++    return;
++  }
++  std::string json = "[\n";
++  std::vector<u32> images;
++  for (size_t i = 0; i < achievements.size(); ++i) {
++    const Achievement& a = achievements[i];
++    json += std::format(
++        "  {{\"id\": {}, \"label\": {}, \"description\": {}, \"unachieved_description\": {}, "
++        "\"gamerscore\": {}, \"flags\": {}, \"image_id\": {}}}{}\n",
++        static_cast<u32>(a.id), JSONString(a.label), JSONString(a.description),
++        JSONString(a.unachieved_description), static_cast<u32>(a.gamerscore),
++        static_cast<u32>(a.flags), static_cast<u32>(a.image_id),
++        i + 1 < achievements.size() ? "," : "");
++    if (std::find(images.begin(), images.end(), a.image_id) == images.end()) {
++      images.push_back(a.image_id);
++    }
++  }
++  json += "]\n";
++  u32 icons = 0;
++  for (const u32 image : images) {
++    const auto block = db.GetEntry(rex::filesystem::XDBFSection::kImage, static_cast<u64>(image));
++    if (block && block.buffer && block.size &&
++        rex::platform::WriteHostFile(folder / std::format("{}.png", image),
++                                     std::span<const u8>(block.buffer, block.size))) {
++      ++icons;
++    }
++  }
++  if (const auto icon = db.GetIcon(); icon && icon.buffer && icon.size) {
++    icons += rex::platform::WriteHostFile(folder / "title.png",
++                                          std::span<const u8>(icon.buffer, icon.size))
++                 ? 1
++                 : 0;
++  }
++  // The list last: a reader that finds it can rely on the pictures being there.
++  if (!rex::platform::WriteHostFile(
++          folder / "catalog.json",
++          std::span<const u8>(reinterpret_cast<const u8*>(json.data()), json.size()))) {
++    REXSYS_WARN("achievement catalogue: cannot write {}", rex::string::PathToUTF8(folder));
++    return;
++  }
++  REXSYS_INFO("achievement catalogue: {} achievements and {} icons written to {}",
++              achievements.size(), icons, rex::string::PathToUTF8(folder));
++}
++
++}  // namespace
++
+ void TitleState::LoadAchievements() {
+   std::vector<Achievement> achievements;
+ 
+@@ -767,6 +863,12 @@ void TitleState::LoadAchievements() {
+       info.flags = entry.flags;
+       achievements.push_back(std::move(info));
+     }
++    if (!user_data_root_.empty() && !achievements.empty()) {
++      // Beside the user folder: <app root>/achievements/<TITLEID>/.
++      ExportAchievementCatalog(*db, achievements,
++                               std::filesystem::absolute(user_data_root_).parent_path() /
++                                   "achievements" / std::format("{:08X}", xam_managers_->GetTitleID()));
++    }
+   }
+ 
+   xam_managers_->GetAchievementManager().ReplaceAchievements(std::move(achievements));
+diff --git a/src/xam/content_manager.cpp b/src/xam/content_manager.cpp
+index 3891b05..56e3846 100644
+--- a/src/xam/content_manager.cpp
++++ b/src/xam/content_manager.cpp
+@@ -444,7 +444,8 @@ Result<void> ContentManager::DeleteContent(u64 xuid, const kernel::XCONTENT_AGGR
+ 
+ std::filesystem::path ContentManager::ResolveGameUserContentPath() {
+   auto title_id = std::format("{:08X}", this->GetTitleID());
+-  auto user_name = rex::string::to_path(user_profile_.GetName());
++  // The folder keeps its name when the player changes the displayed one: saves stay found.
++  auto user_name = rex::string::to_path(user_profile_.GetStorageName());
+ 
+   return root_path_ / title_id / kGameUserContentDirName / user_name;
+ }
+diff --git a/src/xam/user_profile.cpp b/src/xam/user_profile.cpp
+index 96c4454..22b4a4e 100644
+--- a/src/xam/user_profile.cpp
++++ b/src/xam/user_profile.cpp
+@@ -18,8 +18,24 @@
+ #include <rex/xam/content_manager.h>
+ #include <rex/xam/user_profile.h>
+ 
++#include "xam_module.h"
++
+ namespace rex::xam {
+ 
++std::string UserProfile::GetName() const {
++  if (const auto* setting = GetXAMSettings().user_name) {
++    std::string name = setting->Get();
++    if (!name.empty()) {
++      // A gamertag has room for 15 characters.
++      if (name.size() > 15) {
++        name.resize(15);
++      }
++      return name;
++    }
++  }
++  return name_;
++}
++
+ UserProfile::UserProfile() {
+   // A title rejects any XUID with bits 54 or 55 set (mask 0x00C0000000000000).
+   xuid_ = 0xB13EBABEBABEBABE;
+diff --git a/src/xam/xam_module.cpp b/src/xam/xam_module.cpp
+index 6d0f5fa..8121200 100644
+--- a/src/xam/xam_module.cpp
++++ b/src/xam/xam_module.cpp
+@@ -87,6 +87,11 @@ Result<void> XAMModule::Init() {
+     return Err(license_mask.error());
+   }
+   found.license_mask = *license_mask;
++  auto user_name = FindSetting<std::string>(*settings_, "kernel.user_name");
++  if (!user_name) {
++    return Err(user_name.error());
++  }
++  found.user_name = *user_name;
+   g_settings = found;
+   return {};
+ }
+diff --git a/src/xam/xam_module.h b/src/xam/xam_module.h
+index 9605f0c..c1cd1b5 100644
+--- a/src/xam/xam_module.h
++++ b/src/xam/xam_module.h
+@@ -34,6 +34,7 @@ struct XAMSettings {
+   Setting<bool>* headless = nullptr;    /**< System dialogs answer at once without showing. */
+   Setting<u32>* user_country = nullptr; /**< Console country code. */
+   Setting<u32>* license_mask = nullptr; /**< Content license mask. */
++  Setting<std::string>* user_name = nullptr; /**< Displayed profile name, empty for the default. */
+ };
+ 
+ /** Returns the settings the XAM exports read. */
+diff --git a/tests/unit/kernel/setting_keys_test.cpp b/tests/unit/kernel/setting_keys_test.cpp
+index d907455..cba242b 100644
+--- a/tests/unit/kernel/setting_keys_test.cpp
++++ b/tests/unit/kernel/setting_keys_test.cpp
+@@ -78,6 +78,7 @@ constexpr Expected kSettings[] = {
+     {"kernel.user_language", "1"},
+     {"kernel.user_country", "103"},
+     {"kernel.license_mask", "0"},
++    {"kernel.user_name", ""},
+     {"kernel.command_line", ""},
+     {"log.level", "info"},
+     {"log.flush_level", "warn"},

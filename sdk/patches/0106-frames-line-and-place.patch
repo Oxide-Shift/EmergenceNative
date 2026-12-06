@@ -1,0 +1,189 @@
+Subject: One log line every 5 s for all presented frames, with the place the title names
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04, for the host's session reports. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: the hitch log only speaks of slow frames and only when switched on. The host summarises
+ each play session from the game's log and needs a steady line for every frame, always on:
+   EN frames 5 s: presented N, median X ms, p95 Y ms, max Z ms, over 50 ms A, over 100 ms B,
+   cinematic C, gpu busy P%, clock M MHz, place "<text>"
+ Counting only: one frame time per presented frame, sorted every 5 s. cinematic = frames presented
+ while the title said a cinematic played. gpu busy and clock come from kgsl on Android
+ (/sys/class/kgsl/kgsl-3d0/gpubusy and gpuclk) and are -1 where they cannot be read. place is set
+ by a title's hooks with rex::perf::SetPlace (48 characters at most, quotes and control characters
+ replaced). The kernel's file open also notes the last map package opened (a path ending in
+ .xxx, file name only, for every title with no hook of its own); place is "<hook> / <package>", or
+ whichever of the two is set, empty until then. THE KEYS AND THEIR ORDER ARE READ BY THE HOST: do not change them.
+Reference build, Gears 3: "presented 151, median 33.3 ms, p95 34.0 ms, max 34.5 ms, over 50 ms 0,
+ over 100 ms 0, cinematic 0, gpu busy -1%, clock -1 MHz, place "GearGame_P chapter=2"".
+ Levels win over other packages: a name starting SP_ or MP_ or ending _P always becomes the
+ package part; any other package (dialogue GUD_*, props, weapons) only until a level has been seen.
+diff --git a/include/rex/perf/frame_events.h b/include/rex/perf/frame_events.h
+index 77f7e50..432006a 100644
+--- a/include/rex/perf/frame_events.h
++++ b/include/rex/perf/frame_events.h
+@@ -14,6 +14,8 @@
+ 
+ #pragma once
+ 
++#include <string>
++#include <string_view>
+ #include <atomic>
+ #include <chrono>
+ #include <string>
+@@ -224,6 +226,15 @@ REX_API bool EarlyPixelShaderWaiting(const u32* dwords_host_order, u32 dword_cou
+ REX_API void SetCinematic(bool playing);
+ REX_API bool Cinematic();
+ 
++/** A short name of where the title is (map, chapter or section), set by a title's own hooks when
++ * it changes; empty until set. It goes into the "EN frames 5 s" line of the log. */
++REX_API void SetPlace(std::string_view place);
++REX_API std::string Place();
++/** The last map package the title opened (a path ending in .xxx: its file name without the
++ * extension), noted by the kernel's file open for every title. Place() gives the hook's text and
++ * this one as "<hook> / <package>", or whichever of the two is set. */
++REX_API void SetPlacePackage(std::string_view path);
++
+ REX_API FrameEvents& GetFrameEvents();
+ 
+ /** Adds the time of its scope to a total, and one to a count. */
+diff --git a/src/base/frame_events.cpp b/src/base/frame_events.cpp
+index cae8d30..3a02dae 100644
+--- a/src/base/frame_events.cpp
++++ b/src/base/frame_events.cpp
+@@ -703,4 +703,65 @@ void OcclusionReturnGap(i64 gap_us) {
+   g_return_gap_us.store(gap_us, std::memory_order_relaxed);
+ }
+ 
++namespace {
++std::mutex en_place_mutex;
++std::string en_place;
++}  // namespace
++
++void SetPlace(std::string_view place) {
++  std::string clean;
++  for (char c : place.substr(0, 48)) {
++    clean += (c >= 0x20 && c != '"' && c != 0x7F) ? c : '_';
++  }
++  std::lock_guard<std::mutex> lock(en_place_mutex);
++  en_place = std::move(clean);
++}
++
++namespace {
++std::string en_place_package;
++}  // namespace
++
++void SetPlacePackage(std::string_view path) {
++  if (path.size() < 5) {
++    return;
++  }
++  const std::string_view ext = path.substr(path.size() - 4);
++  if (ext[0] != '.' || (ext[1] | 0x20) != 'x' || (ext[2] | 0x20) != 'x' || (ext[3] | 0x20) != 'x') {
++    return;
++  }
++  path.remove_suffix(4);
++  const size_t slash = path.find_last_of("\\/:");
++  if (slash != std::string_view::npos) {
++    path.remove_prefix(slash + 1);
++  }
++  std::string clean;
++  for (char c : path.substr(0, 40)) {
++    clean += (c >= 0x20 && c != '"' && c != 0x7F) ? c : '_';
++  }
++  // A title opens many packages that are not places (dialogue GUD_*, localisation *_LOC_*, props,
++  // weapons). Levels are named SP_* or MP_* or end in _P in all four Gears games: those always
++  // become the place; anything else only while no level has been seen yet (menus, the start map).
++  auto lower = [](char c) { return static_cast<char>(c >= 'A' && c <= 'Z' ? c + 32 : c); };
++  const bool level = clean.size() >= 3 &&
++                     (((lower(clean[0]) == 's' || lower(clean[0]) == 'm') && lower(clean[1]) == 'p' &&
++                       clean[2] == '_') ||
++                      (clean[clean.size() - 2] == '_' && lower(clean.back()) == 'p'));
++  std::lock_guard<std::mutex> lock(en_place_mutex);
++  static bool level_seen = false;
++  if (level) {
++    level_seen = true;
++  } else if (level_seen) {
++    return;
++  }
++  en_place_package = std::move(clean);
++}
++
++std::string Place() {
++  std::lock_guard<std::mutex> lock(en_place_mutex);
++  if (en_place.empty() || en_place_package.empty()) {
++    return en_place.empty() ? en_place_package : en_place;
++  }
++  return en_place + " / " + en_place_package;
++}
++
+ }  // namespace rex::perf
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 47b8432..905f87e 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -2321,6 +2321,52 @@ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32
+     // Hitch log: what happened since the last presented frame, when that was long ago.
+     static std::chrono::steady_clock::time_point last_present{};
+     const auto now = std::chrono::steady_clock::now();
++    {
++      // "EN frames 5 s": one line for all presented frames, always on (counting only). The keys
++      // are read by the host's session report: do not rename or reorder them.
++      static std::vector<u32> en_frame_us;
++      static u32 en_frames_cinematic = 0;
++      static auto en_frames_logged = now;
++      if (last_present != std::chrono::steady_clock::time_point{}) {
++        en_frame_us.push_back(static_cast<u32>(
++            std::chrono::duration_cast<std::chrono::microseconds>(now - last_present).count()));
++        en_frames_cinematic += rex::perf::Cinematic() ? 1 : 0;
++      }
++      if (now - en_frames_logged >= std::chrono::seconds(5)) {
++        en_frames_logged = now;
++        int gpu_busy = -1, gpu_mhz = -1;
++#if defined(__ANDROID__)
++        // Adreno (kgsl): busy and total microseconds since the file was last read, and the clock.
++        if (std::FILE* f = std::fopen("/sys/class/kgsl/kgsl-3d0/gpubusy", "r")) {
++          unsigned long long busy = 0, total = 0;
++          if (std::fscanf(f, "%llu %llu", &busy, &total) == 2 && total) {
++            gpu_busy = static_cast<int>(busy * 100 / total);
++          }
++          std::fclose(f);
++        }
++        if (std::FILE* f = std::fopen("/sys/class/kgsl/kgsl-3d0/gpuclk", "r")) {
++          unsigned long long hz = 0;
++          if (std::fscanf(f, "%llu", &hz) == 1) {
++            gpu_mhz = static_cast<int>(hz / 1000000);
++          }
++          std::fclose(f);
++        }
++#endif
++        if (!en_frame_us.empty()) {
++          std::sort(en_frame_us.begin(), en_frame_us.end());
++          const size_t n = en_frame_us.size();
++          const size_t over_50 = en_frame_us.end() - std::upper_bound(en_frame_us.begin(), en_frame_us.end(), 50000u);
++          const size_t over_100 = en_frame_us.end() - std::upper_bound(en_frame_us.begin(), en_frame_us.end(), 100000u);
++          REXGPU_INFO("EN frames 5 s: presented {}, median {:.1f} ms, p95 {:.1f} ms, max {:.1f} ms, over 50 ms {}, "
++                      "over 100 ms {}, cinematic {}, gpu busy {}%, clock {} MHz, place \"{}\"",
++                      n, en_frame_us[n / 2] / 1000.0, en_frame_us[std::min(n - 1, n * 95 / 100)] / 1000.0,
++                      en_frame_us[n - 1] / 1000.0, over_50, over_100, en_frames_cinematic, gpu_busy,
++                      gpu_mhz, rex::perf::Place());
++        }
++        en_frame_us.clear();
++        en_frames_cinematic = 0;
++      }
++    }
+     rex::perf::FrameEvents& events = rex::perf::GetFrameEvents();
+     const u32 pipelines = events.pipelines_created.exchange(0);
+     const u64 pipeline_us = events.pipeline_us.exchange(0);
+diff --git a/src/kernel/xboxkrnl/xboxkrnl_io.cpp b/src/kernel/xboxkrnl/xboxkrnl_io.cpp
+index 226f5ef..be6f024 100644
+--- a/src/kernel/xboxkrnl/xboxkrnl_io.cpp
++++ b/src/kernel/xboxkrnl/xboxkrnl_io.cpp
+@@ -179,6 +179,9 @@ u32 NtCreateFile_entry(MappedU32 handle_out, u32 desired_access,
+   }
+ 
+   *handle_out = handle;
++  if (XSUCCEEDED(result)) {
++    rex::perf::SetPlacePackage(target_path);  // EN: the last .xxx opened, for "EN frames 5 s"
++  }
+   if (XFAILED(result)) {
+     REXKRNL_WARN(
+         "NtCreateFile failed "

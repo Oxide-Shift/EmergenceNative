@@ -1,0 +1,17 @@
+{
+  "fast_root": "<absolute path of this repository on an SSD>",
+  "bulk_root": "<absolute path of the bulk folder on the slow disk; may contain spaces>",
+  "ndk": "toolchain/android-ndk-r30",
+  "python": "toolchain/python/python.exe",
+  "git": "toolchain/git/cmd/git.exe",
+  "host_cc": "toolchain/llvm-mingw",
+  "cmake": "toolchain/host-tools/cmake/data/bin/cmake.exe",
+  "ninja": "toolchain/host-tools/bin/ninja.exe",
+  "vulkan_headers": "toolchain/deps/vulkan-headers",
+  "vma": "toolchain/deps/vma",
+  "sdk": "<absolute path of the Android SDK>",
+  "jdk": "<absolute path of the JDK>",
+  "api": 30,
+  "platform": 34,
+  "build_tools": "36.0.0"
+}

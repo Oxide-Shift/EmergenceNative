@@ -1,0 +1,24 @@
+Subject: MinGW host build: no "lib" prefix on the SDK's DLLs
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-27. No third-party source.
+License: edits to the upstream file stay under its BSD-3-Clause terms.
+Reason: follow-up to patch 0008. The SDK loads its modules by the Windows name "<module>.dll"
+ (src/base/library_name.cpp). CMake's MinGW default is "lib<module>.dll", so `rexglue vfs dump`
+ failed with: module 'rexfilesystem' not found.
+Validation: rexglue.exe loads rexfilesystem.dll; see docs/BUILD_LOG_ANDROID.md.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 0e1566a..1f22bf2 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -165,6 +165,10 @@ if (MINGW)
+   # stream code compiled into it, and such a block freed by a forwarder corrupts the heap. With
+   # libc++ linked statically, that code uses the forwarders of the binary it is linked into.
+   add_link_options(-static)
++  # The runtime finds its modules by file name ("rexfilesystem.dll"); MinGW would otherwise
++  # name them "librexfilesystem.dll".
++  set(CMAKE_SHARED_LIBRARY_PREFIX "")
++  set(CMAKE_SHARED_MODULE_PREFIX "")
+ endif ()
+ 
+ # Platform detection (supports AMD64 and ARM64)

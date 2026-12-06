@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package org.emergencenative.frontend;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Performance reports: after a play session, a short summary of how the game ran, made from that session's
+ * engine log on this device. It holds counts and timings only: frames per minute, slow frames and their causes,
+ * the worst moments, which place in the game (a map file name) and the device's chip. No saves, no names, no
+ * game files, no account. On unless the player turns it off in Settings (Privacy).
+ *
+ * Each finished log is summarised once (the newest number done is remembered per game); the summary waits in
+ * the report store until the inbox takes it. Logs beyond the newest KEEP_LOGS are deleted once summarised, so a
+ * long-played game no longer fills storage with them.
+ */
+final class SessionReports {
+    static final int KEEP_LOGS = 20;
+    private static final int MAX_MINUTES = 240, MAX_WORST = 5, MAX_SHADERS = 400;
+
+    // 2026-12-04 11:11:39.648 I gpu        t12419 HITCH 99 ms: pipelines 0 (0 ms, 0 queued), ...
+    private static final Pattern LINE = Pattern.compile("^(\\d{4})-(\\d\\d)-(\\d\\d) (\\d\\d):(\\d\\d):(\\d\\d)\\.(\\d{3}) [IWEDV] (\\S+)\\s+t\\d+ (.*)$");
+    private static final Pattern HITCH = Pattern.compile("^HITCH (\\d+) ms: (.*)$");
+    // "pipelines 0 (0 ms, 0 queued)", "file reads 0 (0 KiB, 0 ms)", "command thread idle 33 ms", "render passes 91"
+    private static final Pattern PART = Pattern.compile("([a-z][a-z -]*?) (\\d+)(?: \\((\\d+)(?: KiB, (\\d+))? ms[^)]*\\))?( ms)?$");
+    // EN frames 5 s: presented N, median X ms, p95 Y ms, max Z ms, over 50 ms A, over 100 ms B, cinematic C, place "..."
+    // SDK 0106, keys fixed: "... cinematic C, gpu busy P%, clock M MHz, place "<text>"" (busy and clock -1 when unreadable)
+    private static final Pattern FRAMES = Pattern.compile("^EN frames 5 s: presented (\\d+), median (\\d+(?:\\.\\d+)?) ms, p95 (\\d+(?:\\.\\d+)?) ms, max (\\d+(?:\\.\\d+)?) ms, over 50 ms (\\d+), over 100 ms (\\d+), cinematic (\\d+)(?:, gpu busy (-?\\d+)%, clock (-?\\d+) MHz)?(?:, place \"([^\"]{0,64})\")?");
+    private static final Pattern WAIT = Pattern.compile("^EN pipeline wait 5 s:.*?(\\d+) draws? left out");
+    private static final Pattern STARTUP = Pattern.compile("^EN start-up: first scene frames presented (\\d+) ms");
+    private static final Pattern MISS = Pattern.compile("pixel_shader_not_found \\(vs=([0-9A-F]{16}), ps=([0-9A-F]{16}), topo=(\\d+)");
+    private static final Pattern MAP = Pattern.compile("(?:CookedXenon|Maps)[\\\\/]([A-Za-z0-9_]{1,48})\\.(?:xxx|map)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern PLACE = Pattern.compile("^[A-Za-z0-9 ()._+-]{0,64}$");   // what the inbox takes
+
+    private SessionReports() {}
+
+    /** One minute of a session. */
+    private static final class Minute {
+        int hitches, over100, draws, passes, submitMs, fileKib, texturesCreated, pipelines, leftOut, presented, cinematic;
+        int frames5;   // EN frames intervals seen in this minute
+        double medianSum, p95Max;
+        int gpuBusySum, gpuSamples, clockMax;
+        boolean cinematicOn;   // a "cinematic on" line fell in this minute (game director hooks)
+        String place = "";
+    }
+
+    /** The game whose process is running now (it is writing the newest log), or null. */
+    static String running(Context c) {
+        android.app.ActivityManager am = c.getSystemService(android.app.ActivityManager.class);
+        if (am == null || am.getRunningAppProcesses() == null) return null;
+        for (android.app.ActivityManager.RunningAppProcessInfo p : am.getRunningAppProcesses())
+            if (p.processName != null && p.processName.endsWith(":game"))
+                return Games.byId(Prefs.get(c).getString(Prefs.LAST_GAME, "gow3")).id;
+        return null;
+    }
+
+    /** Summarises every finished log not yet done, for every game, and trims old logs. Runs off the main thread. */
+    static void scan(Context c, SharedPreferences store, boolean send, String running) {
+        File base = c.getExternalFilesDir(null);
+        if (base == null) return;
+        for (Games.Game g : Games.ALL) {
+            File logs = new File(new File(base, g.id), "logs");
+            File[] all = logs.listFiles((d, n) -> n.startsWith(g.id + "_") && n.endsWith(".log"));
+            if (all == null || all.length == 0) continue;
+            Arrays.sort(all, (a, b) -> Integer.compare(number(a, g.id), number(b, g.id)));
+            int done = store.getInt("sessionDone." + g.id, -1);
+            int newest = number(all[all.length - 1], g.id);
+            if (done < 0) {   // first look on this install: past logs are not reported, only what follows
+                store.edit().putInt("sessionDone." + g.id, g.id.equals(running) ? newest - 1 : newest).apply();
+                done = newest;
+            }
+            for (File f : all) {
+                int n = number(f, g.id);
+                if (n <= done) continue;
+                if (g.id.equals(running) && n == newest) break;   // still being written
+                if (send) try {
+                    JSONObject body = summarise(c, g.id, f);
+                    if (body != null) { body.put("shaders", newShaders(base, g.id, store)); queue(store, body); }
+                } catch (IOException | JSONException | RuntimeException ignored) {}
+                store.edit().putInt("sessionDone." + g.id, n).apply();
+            }
+            // Keep the newest logs only, and never the one a running game is writing.
+            for (int i = 0; i < all.length - KEEP_LOGS; i++) {
+                int n = number(all[i], g.id);
+                if (n <= store.getInt("sessionDone." + g.id, -1) && !(g.id.equals(running) && n == newest)) all[i].delete();
+            }
+        }
+    }
+
+    private static final int MAX_PIPELINES = 1500, MAX_SHADER_HASHES = 2000, PIPELINE_BYTES = 68;
+
+    /**
+     * What the engine recorded since the last report in this game's shareable shader store
+     * (cache/shaders/shareable/): the new shader-combination records (hashes and state only: 68 bytes each, sent
+     * deflated) and the hashes of new shaders. The shaders' own code (the game's) is never read out or sent. Both
+     * files only grow; a shrink means the store was cleared, and counting starts again from its header.
+     */
+    static JSONObject newShaders(File base, String game, SharedPreferences store) throws IOException, JSONException {
+        File dir = new File(new File(base, game), "cache/shaders/shareable");
+        File[] xpso = dir.listFiles((d, n) -> n.endsWith(".fbo.vk.xpso"));
+        File[] xsh = dir.listFiles((d, n) -> n.endsWith(".xsh"));
+        JSONObject out = new JSONObject().put("pipelines", "").put("pipeline_count", 0).put("shader_hashes", new JSONArray());
+        SharedPreferences.Editor e = store.edit();
+        if (xpso != null && xpso.length == 1) {
+            File f = xpso[0];
+            long from = store.getLong("xpsoAt." + game, -1), size = f.length();
+            if (from < 12 || from > size) from = from < 0 ? size : 12;   // first look: only what comes after
+            int n = (int) Math.min(MAX_PIPELINES, (size - from) / PIPELINE_BYTES);
+            if (n > 0) {
+                byte[] raw = new byte[n * PIPELINE_BYTES];
+                try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r")) { r.seek(from); r.readFully(raw); }
+                java.io.ByteArrayOutputStream z = new java.io.ByteArrayOutputStream();
+                try (java.util.zip.DeflaterOutputStream d = new java.util.zip.DeflaterOutputStream(z,
+                        new java.util.zip.Deflater(java.util.zip.Deflater.BEST_COMPRESSION))) { d.write(raw); }
+                out.put("pipelines", android.util.Base64.encodeToString(z.toByteArray(), android.util.Base64.NO_WRAP)).put("pipeline_count", n);
+                from += (long) n * PIPELINE_BYTES;
+            }
+            e.putLong("xpsoAt." + game, from);
+        }
+        if (xsh != null && xsh.length == 1) {
+            File f = xsh[0];
+            long from = store.getLong("xshAt." + game, -1), size = f.length();
+            if (from < 8 || from > size) from = from < 0 ? size : 8;
+            JSONArray hashes = out.getJSONArray("shader_hashes");
+            try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r")) {
+                byte[] head = new byte[12];
+                while (hashes.length() < MAX_SHADER_HASHES && from + 12 <= size) {
+                    r.seek(from);
+                    r.readFully(head);
+                    java.nio.ByteBuffer b = java.nio.ByteBuffer.wrap(head).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                    long hash = b.getLong();
+                    long words = b.getInt() & 0x7FFFFFFFL;
+                    long next = from + 12 + words * 4;
+                    if (words == 0 || next > size) break;   // half-written entry: next time
+                    hashes.put(String.format(Locale.ROOT, "%016X", hash));
+                    from = next;
+                }
+            }
+            e.putLong("xshAt." + game, from);
+        }
+        e.apply();
+        return out;
+    }
+
+    private static int number(File f, String game) {
+        String s = f.getName().substring(game.length() + 1, f.getName().length() - 4);
+        try { return Integer.parseInt(s); } catch (NumberFormatException e) { return -1; }
+    }
+
+    private static void queue(SharedPreferences store, JSONObject body) throws JSONException {
+        synchronized (store) {
+            List<String> keys = new ArrayList<>();
+            for (String k : store.getAll().keySet()) if (k.startsWith("session.")) keys.add(k);
+            java.util.Collections.sort(keys);
+            SharedPreferences.Editor e = store.edit();
+            for (int i = 0; i < keys.size() - 29; i++) e.remove(keys.get(i));   // at most 30 waiting
+            e.putString("session." + System.currentTimeMillis() + "." + body.getString("id"), body.toString()).commit();
+        }
+    }
+
+    /** The summary of one session log, or null when the session was too short to say anything (under a minute). */
+    static JSONObject summarise(Context c, String game, File log) throws IOException, JSONException {
+        List<Minute> minutes = new ArrayList<>();
+        long first = -1, last = -1;
+        int startupMs = -1, deviceLost = 0, hitches = 0, cinematicSwitches = 0, suspends = 0;
+        String place = "";
+        // Worst moments: {offset s, frame ms, draws, passes, cause, place}
+        List<Object[]> worst = new ArrayList<>();
+        java.util.LinkedHashSet<String> missing = new java.util.LinkedHashSet<>();
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(new FileInputStream(log), StandardCharsets.UTF_8))) {
+            for (String line; (line = in.readLine()) != null; ) {
+                Matcher m = LINE.matcher(line);
+                if (!m.matches()) continue;
+                long t = time(m);
+                if (first < 0) first = t;
+                last = t;
+                int minute = (int) ((t - first) / 60000);
+                if (minute >= MAX_MINUTES) continue;
+                while (minutes.size() <= minute) minutes.add(new Minute());
+                Minute mm = minutes.get(minute);
+                String msg = m.group(9);
+                Matcher x;
+                if ((x = MAP.matcher(msg)).find() && !msg.contains("failed")) place = x.group(1);
+                if ((x = HITCH.matcher(msg)).matches()) {
+                    int ms = Integer.parseInt(x.group(1));
+                    hitches++;
+                    mm.hitches++;
+                    if (ms >= 100) mm.over100++;
+                    int draws = 0, passes = 0;
+                    String cause = "";
+                    int causeMs = -1;
+                    for (String part : x.group(2).split(", ")) {
+                        Matcher p = PART.matcher(part.trim());
+                        if (!p.matches()) continue;
+                        String name = p.group(1).trim();
+                        int count = Integer.parseInt(p.group(2));
+                        int pms = p.group(5) != null ? count   // "presenting 0 ms": the number is the time
+                                : p.group(4) != null ? Integer.parseInt(p.group(4)) : p.group(3) != null ? Integer.parseInt(p.group(3)) : -1;
+                        switch (name) {
+                            case "draws": draws = count; mm.draws = Math.max(mm.draws, count); break;
+                            case "render passes": passes = count; mm.passes = Math.max(mm.passes, count); break;
+                            case "submissions": if (pms >= 0) mm.submitMs = Math.max(mm.submitMs, pms); break;
+                            case "file reads": if (p.group(3) != null) mm.fileKib += Integer.parseInt(p.group(3)); break;
+                            case "textures created": mm.texturesCreated += count; break;
+                            case "pipelines": mm.pipelines += count; break;
+                            default: break;
+                        }
+                        // The cause is the named part that took the most time (idle and GPU wait count as causes too).
+                        if (pms > causeMs && !name.equals("frames skipped") && !name.equals("transfers")) { causeMs = pms; cause = name; }
+                    }
+                    worst.add(new Object[]{(int) ((t - first) / 1000), ms, draws, passes, cause, place});
+                    worst.sort((a, b) -> Integer.compare((int) b[1], (int) a[1]));
+                    if (worst.size() > MAX_WORST) worst.remove(worst.size() - 1);
+                } else if ((x = FRAMES.matcher(msg)).find()) {
+                    mm.frames5++;
+                    mm.presented += Integer.parseInt(x.group(1));
+                    mm.medianSum += Double.parseDouble(x.group(2));
+                    mm.p95Max = Math.max(mm.p95Max, Double.parseDouble(x.group(3)));
+                    mm.cinematic += Integer.parseInt(x.group(7));
+                    // "<game's own text> / <last map package>" (SDK 0106), put into the signs the inbox takes:
+                    // "GearGame_P chapter=2 / SP_Ravens2_02_Audio" is sent as "GearGame_P chapter-2 + SP_Ravens2_02_Audio".
+                    if (x.group(10) != null && !x.group(10).isEmpty())
+                        place = x.group(10).replace('/', '+').replace('=', '-').replaceAll("[^A-Za-z0-9 ()._+-]", "_");
+                    if (x.group(8) != null && Integer.parseInt(x.group(8)) >= 0) {
+                        mm.gpuBusySum += Integer.parseInt(x.group(8)); mm.gpuSamples++;
+                        mm.clockMax = Math.max(mm.clockMax, Integer.parseInt(x.group(9)));
+                    }
+                } else if ((x = WAIT.matcher(msg)).find()) {
+                    mm.leftOut += Integer.parseInt(x.group(1));
+                } else if ((x = STARTUP.matcher(msg)).find()) {
+                    startupMs = Integer.parseInt(x.group(1));
+                } else if (msg.contains("cinematic on")) {
+                    cinematicSwitches++;
+                    mm.cinematicOn = true;
+                } else if (msg.contains("Presentation suspended") || msg.contains("Game hidden")) {
+                    suspends++;
+                } else if (msg.contains("Graphics device lost") || msg.contains("VK_ERROR_DEVICE_LOST")) {
+                    deviceLost++;
+                } else if (missing.size() < MAX_SHADERS && (x = MISS.matcher(msg)).find()) {
+                    missing.add(x.group(1) + ":" + x.group(2) + ":" + x.group(3));
+                }
+                if (PLACE.matcher(place).matches()) mm.place = place;
+            }
+        }
+        if (first < 0 || last - first < 60000) return null;
+        JSONArray rows = new JSONArray();
+        for (Minute mm : minutes) {
+            JSONObject r = new JSONObject().put("slow", mm.hitches).put("very_slow", mm.over100);
+            if (mm.frames5 > 0) {
+                r.put("fps", Math.round(mm.presented / (mm.frames5 * 5.0) * 10) / 10.0)
+                        .put("median_ms", Math.round(mm.medianSum / mm.frames5 * 10) / 10.0)
+                        .put("p95_ms", Math.round(mm.p95Max * 10) / 10.0).put("cinematic", mm.cinematic);
+            }
+            if (mm.gpuSamples > 0) r.put("gpu_busy", mm.gpuBusySum / mm.gpuSamples).put("gpu_mhz", mm.clockMax);
+            if (mm.hitches > 0) r.put("draws", mm.draws).put("passes", mm.passes).put("submit_ms", mm.submitMs);
+            if (mm.fileKib > 0) r.put("file_kib", mm.fileKib);
+            if (mm.texturesCreated > 0) r.put("textures_created", mm.texturesCreated);
+            if (mm.pipelines > 0) r.put("pipelines", mm.pipelines);
+            if (mm.leftOut > 0) r.put("left_out", mm.leftOut);
+            if (mm.cinematicOn) r.put("cutscene_start", 1);
+            if (!mm.place.isEmpty()) r.put("place", mm.place);
+            rows.put(r);
+        }
+        JSONArray worstRows = new JSONArray();
+        for (Object[] w : worst)
+            worstRows.put(new JSONObject().put("at_s", w[0]).put("ms", w[1]).put("draws", w[2]).put("passes", w[3])
+                    .put("cause", String.valueOf(w[4]).toLowerCase(Locale.ROOT).replaceAll("[^a-z]+", "_"))
+                    .put("place", PLACE.matcher(String.valueOf(w[5])).matches() ? w[5] : ""));
+        Device.Info dev = Device.info(c);
+        android.app.ActivityManager am = c.getSystemService(android.app.ActivityManager.class);
+        android.app.ActivityManager.MemoryInfo mem = new android.app.ActivityManager.MemoryInfo();
+        if (am != null) am.getMemoryInfo(mem);
+        File args = new File(new File(c.getExternalFilesDir(null), game), "en_args.txt");
+        JSONObject session = new JSONObject()
+                .put("minutes_played", (int) ((last - first) / 60000))
+                .put("startup_ms", startupMs).put("slow_frames", hitches).put("device_lost", deviceLost)
+                .put("set", Packs.installed(c, "game", game)).put("runtime", Packs.installed(c, "runtime", "rexglue"))
+                .put("graphics", Prefs.get(c).getString(Prefs.GRAPHICS, "auto"))
+                .put("test_options", args.isFile() && args.length() > 0)
+                .put("soc", Reports.sayable(dev.soc)).put("gpu", Reports.sayable(dev.gpu))
+                .put("ram_mib", (int) (mem.totalMem >> 20)).put("android", android.os.Build.VERSION.SDK_INT);
+        session.put("cinematic_switches", cinematicSwitches).put("suspends", suspends);
+        JSONArray absent = new JSONArray();
+        for (String s : missing) absent.put(s);
+        return new JSONObject().put("id", UUID.randomUUID().toString()).put("version", Reports.appVersion(c))
+                .put("game", game).put("session", session).put("minutes", rows).put("worst", worstRows)
+                .put("missing", absent).put("shaders", new JSONObject().put("pipelines", "").put("pipeline_count", 0)
+                        .put("shader_hashes", new JSONArray()));
+    }
+
+    private static long time(Matcher m) {
+        java.util.Calendar cal = java.util.Calendar.getInstance(Locale.ROOT);
+        cal.set(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)) - 1, Integer.parseInt(m.group(3)),
+                Integer.parseInt(m.group(4)), Integer.parseInt(m.group(5)), Integer.parseInt(m.group(6)));
+        cal.set(java.util.Calendar.MILLISECOND, Integer.parseInt(m.group(7)));
+        return cal.getTimeInMillis();
+    }
+}

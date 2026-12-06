@@ -1,0 +1,147 @@
+Subject: Pipeline libraries: one thread per part, and all creation threads but one on early work
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-01. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Judgment's gate on the Thor (set 1928) showed that most pipelines still left out of
+ their first draws had a library handed over in the right form that was not compiled in time:
+ compile throughput on the device (5 to 55 ms a part) is the limit.
+ - GetLibraryPart keeps the parts being compiled (library_parts_in_progress_): a second thread
+   wanting the same part waits for the first one's result instead of compiling it again. An
+   early job and the pipeline of the draw it was meant for often meet within a level load's
+   frames. The 5 s log line counts the waits.
+ - Background library work is taken by all creation threads but one when no draw's pipeline is
+   waiting (it was half of them).
+ PC, Gears 3, empty cache, hooks on: 2 draws left out as before, 11 waits, no failures.
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index 0f1d675..7982213 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -212,10 +212,13 @@ bool VulkanPipelineCache::Initialize() {
+           static_cast<u32>(command_processor_.GetVulkanSettings().pipeline_creation_threads.Get()),
+           logical_processor_count);
+     }
+-    // Half of the threads also take background library work (early shaders above all: a level
+-    // load hands over hundreds at once, and one thread was not through them when their draws
+-    // came); the other half only ever wait for pipelines a draw needs.
+-    library_thread_count_ = std::max(creation_thread_count / 2, static_cast<size_t>(1));
++    // All threads but one also take background library work when no draw's pipeline is waiting
++    // (early shaders above all: a level load hands over hundreds at once, and on a phone, at
++    // 5 to 55 ms a part, half of the threads were not through them when their draws came;
++    // what a draw then asks for is mostly the same parts, and it waits for a thread already
++    // on one rather than compiling it again). One thread only ever waits for pipelines a draw
++    // needs.
++    library_thread_count_ = std::max(creation_thread_count, static_cast<size_t>(2)) - 1;
+     for (size_t i = 0; i < creation_thread_count; ++i) {
+       std::unique_ptr<rex::platform::Thread> creation_thread =
+           rex::platform::Thread::Create({}, [this, i]() { CreationThread(i); });
+@@ -3962,15 +3965,42 @@ VkPipeline VulkanPipelineCache::GetLibraryPart(u32 part,
+     } break;
+   }
+   {
+-    std::lock_guard<std::mutex> lock(library_parts_lock_);
+-    auto it = library_parts_[part].find(key);
+-    if (it != library_parts_[part].end()) {
+-      return it->second;
++    std::unique_lock<std::mutex> lock(library_parts_lock_);
++    while (true) {
++      auto it = library_parts_[part].find(key);
++      if (it != library_parts_[part].end()) {
++        return it->second;
++      }
++      if (!create_if_missing) {
++        return VK_NULL_HANDLE;
++      }
++      // One thread per part: an early job and the pipeline of the draw it was meant for often
++      // want the same part within the same frames of a level load, and compiling it twice
++      // takes a thread from the next part for tens of milliseconds on a phone. The second
++      // thread waits for the first one's result instead.
++      if (library_parts_in_progress_[part].insert(key).second) {
++        break;
++      }
++      library_parts_waited_.fetch_add(1, std::memory_order_relaxed);
++      library_parts_made_.wait(lock);
+     }
+   }
+-  if (!create_if_missing) {
+-    return VK_NULL_HANDLE;
+-  }
++  struct InProgressDone {
++    VulkanPipelineCache& cache;
++    u32 part;
++    const std::string& key;
++    VkPipeline made = VK_NULL_HANDLE;
++    ~InProgressDone() {
++      {
++        std::lock_guard<std::mutex> lock(cache.library_parts_lock_);
++        if (made != VK_NULL_HANDLE) {
++          cache.library_parts_[part].emplace(key, made);
++        }
++        cache.library_parts_in_progress_[part].erase(key);
++      }
++      cache.library_parts_made_.notify_all();
++    }
++  } in_progress_done{*this, part, key};
+ 
+   static constexpr VkGraphicsPipelineLibraryFlagsEXT kParts[4] = {
+       VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT,
+@@ -4016,15 +4046,8 @@ VkPipeline VulkanPipelineCache::GetLibraryPart(u32 part,
+                            std::chrono::steady_clock::now() - create_start)
+                            .count()),
+       std::memory_order_relaxed);
+-  {
+-    std::lock_guard<std::mutex> lock(library_parts_lock_);
+-    auto emplaced = library_parts_[part].emplace(std::move(key), library);
+-    if (!emplaced.second) {
+-      // Another thread made the same part meanwhile.
+-      dfn.vkDestroyPipeline(device, library, nullptr);
+-      library = emplaced.first->second;
+-    }
+-  }
++  // Stored, and the waiting threads woken, as this returns.
++  in_progress_done.made = library;
+   return library;
+ }
+ 
+@@ -4309,14 +4332,16 @@ void VulkanPipelineCache::LogLibraryCounts() {
+       "threads, {} optimized, {} failed | new parts: {} vertex shader ({} ms), {} pixel shader "
+       "({} ms), {} input, {} output | held: {} vertex shader, {} pixel shader, {} input, {} output "
+       "| pixel shader inputs not as its code predicts: {} of {} draws and stored pipelines so far "
+-      "| not linked at the draw for want of: the vertex library {}, the pixel library {}, both {}",
++      "| not linked at the draw for want of: the vertex library {}, the pixel library {}, both {} "
++      "| waited for a part another thread was compiling: {}",
+       at_draw, at_draw_us, queued, optimized, failed, created[1], created_us[1] / 1000, created[2],
+       created_us[2] / 1000, created[0], created[3], held[1], held[2], held[0], held[3],
+       library_pixel_masks_unpredicted_.load(std::memory_order_relaxed),
+       library_pixel_masks_.load(std::memory_order_relaxed),
+       library_not_ready_[1].exchange(0, std::memory_order_relaxed),
+       library_not_ready_[2].exchange(0, std::memory_order_relaxed),
+-      library_not_ready_[3].exchange(0, std::memory_order_relaxed));
++      library_not_ready_[3].exchange(0, std::memory_order_relaxed),
++      library_parts_waited_.exchange(0, std::memory_order_relaxed));
+ }
+ 
+ void VulkanPipelineCache::CreationThread(size_t thread_index) {
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.h b/src/gpu/xenos/vulkan/pipeline_cache.h
+index e2f652f..2016000 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.h
++++ b/src/gpu/xenos/vulkan/pipeline_cache.h
+@@ -34,6 +34,7 @@
+ #include <thread>
+ #include <type_traits>
+ #include <unordered_map>
++#include <unordered_set>
+ #include <utility>
+ #include <vector>
+ 
+@@ -497,6 +498,11 @@ class VulkanPipelineCache {
+   std::mutex library_parts_lock_;
+   /** Keys are the bytes of the state a part depends on. */
+   std::unordered_map<std::string, VkPipeline> library_parts_[4];
++  /** Parts a thread is compiling now, so no second thread compiles the same one; under
++   * library_parts_lock_, with library_parts_made_ signalled whenever one leaves. */
++  std::unordered_set<std::string> library_parts_in_progress_[4];
++  std::condition_variable library_parts_made_;
++  std::atomic<u64> library_parts_waited_{0};
+   std::atomic<u64> library_parts_created_[4] = {};
+   std::atomic<u64> library_part_us_[4] = {};
+   std::atomic<u64> library_links_at_draw_{0};

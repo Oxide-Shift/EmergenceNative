@@ -1,0 +1,66 @@
+Subject: Vulkan pipeline cache: start-up progress also covers shader translation; log its time
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-28. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Before the stored pipelines are created, every stored shader variant is translated on
+ one thread, and the progress file of patch 0024 stayed at 0 during that time. The step count
+ is now translations plus pipelines, and the file is rewritten every 64 translations as well.
+ The time the translation took is logged.
+
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index 74abea8..5b0b84b 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -377,11 +377,19 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+       std::fclose(progress);
+     }
+   };
++  // Both start-up phases count towards the progress: translating the stored shaders (one step
++  // each) and creating the pipelines (one step each).
++  const size_t startup_translation_count = shader_translations_needed.size();
++  const size_t startup_step_count = startup_translation_count + pipeline_stored_descriptions.size();
+   if (!pipeline_stored_descriptions.empty()) {
+-    write_startup_progress(0, pipeline_stored_descriptions.size());
++    write_startup_progress(0, startup_step_count);
+   }
+ 
++  size_t startup_translation_index = 0;
+   for (const std::pair<u64, u64>& translation_needed : shader_translations_needed) {
++    if ((++startup_translation_index & 63) == 0) {
++      write_startup_progress(startup_translation_index, startup_step_count);
++    }
+     auto shader_it = shaders_.find(translation_needed.first);
+     if (shader_it == shaders_.end()) {
+       continue;
+@@ -402,6 +410,11 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+     }
+   }
+ 
++  REXGPU_INFO("Translated {} stored shader variants in {} ms", startup_translation_count,
++              std::chrono::duration_cast<std::chrono::milliseconds>(
++                  std::chrono::steady_clock::now() - startup_begin)
++                  .count());
++
+   std::vector<PipelineCreationArguments> pipeline_creations;
+   pipeline_creations.reserve(pipeline_stored_descriptions.size());
+   for (const PipelineStoredDescription& pipeline_stored_description :
+@@ -466,7 +479,8 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+     std::atomic<size_t> created_pipeline_count(0);
+     std::mutex startup_progress_mutex;
+     auto creation_worker = [this, &pipeline_creations, &next_creation_index, &created_pipeline_count,
+-                            &startup_progress_mutex, &write_startup_progress]() {
++                            &startup_progress_mutex, &write_startup_progress,
++                            startup_translation_count]() {
+       while (true) {
+         size_t creation_index = next_creation_index.fetch_add(1);
+         if (creation_index >= pipeline_creations.size()) {
+@@ -475,7 +489,8 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+         if ((creation_index & 31) == 0) {
+           std::unique_lock<std::mutex> progress_lock(startup_progress_mutex, std::try_to_lock);
+           if (progress_lock.owns_lock()) {
+-            write_startup_progress(creation_index, pipeline_creations.size());
++            write_startup_progress(startup_translation_count + creation_index,
++                                   startup_translation_count + pipeline_creations.size());
+           }
+         }
+         if (CreatePipeline(pipeline_creations[creation_index])) {

@@ -1,0 +1,196 @@
+Subject: Vulkan: the driver's pipeline cache is saved during play and on request
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-01. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The driver's pipeline cache file was written only after the start-up load and at a clean
+ shutdown. The Android host ends a session by ending the process (the engine's shutdown crashed),
+ and Android kills games in the background, so what a session compiled was never saved and the
+ next start compiled it all again (Thor, Gears 3: about 1,060 shader parts, 68 s of thread time).
+ gpu.vulkan.driver_cache_save_seconds (default 60; 0: as before): creation thread 0, when it
+ has nothing to create, writes the cache if pipelines were made since the last time, at most
+ that often. GraphicsDriver::SaveCachesNow (any thread) writes it at once; on Android the host
+ calls it through EnSurface.nativeSaveCaches before it ends the process. PC, Gears 3, saving
+ every 20 s: ten saves in a three-minute run, and the next start made its 779 stored pipelines
+ in 0.8 s.
+diff --git a/include/rex/gpu/graphics_driver.h b/include/rex/gpu/graphics_driver.h
+index 6b200b0..cc03da9 100644
+--- a/include/rex/gpu/graphics_driver.h
++++ b/include/rex/gpu/graphics_driver.h
+@@ -100,6 +100,12 @@ class IGraphicsDriver : public IDriver, public IOverlayRenderer {
+    */
+   virtual void SuspendSurface() {}
+ 
++  /**
++   * Writes what the driver has compiled (its pipeline cache) to its file now. For a host that
++   * ends the process without the engine's shutdown (Android: End session). Any thread.
++   */
++  virtual void SaveCachesNow() {}
++
+   /**
+    * The window has a surface again (Android: a new ANativeWindow after the app came back).
+    * The next present connects to it. Any thread.
+diff --git a/src/gpu/graphics_module.cpp b/src/gpu/graphics_module.cpp
+index 3247feb..dde28b7 100644
+--- a/src/gpu/graphics_module.cpp
++++ b/src/gpu/graphics_module.cpp
+@@ -160,6 +160,15 @@ extern "C" JNIEXPORT void JNICALL Java_org_emergencenative_host_EnSurface_native
+   }
+ }
+ 
++// The host is about to end the process without the engine's shutdown (End session).
++extern "C" JNIEXPORT void JNICALL Java_org_emergencenative_host_EnSurface_nativeSaveCaches(JNIEnv*,
++                                                                                        jclass) {
++  std::lock_guard lock(rex::gpu::g_android_surface_mutex);
++  if (rex::gpu::g_android_driver) {
++    rex::gpu::g_android_driver->SaveCachesNow();
++  }
++}
++
+ extern "C" JNIEXPORT void JNICALL Java_org_emergencenative_host_EnSurface_nativeSurfaceReady(
+     JNIEnv* env, jclass, jobject surface) {
+   if (!surface) {
+diff --git a/src/gpu/xenos/command_processor.h b/src/gpu/xenos/command_processor.h
+index 9a741c6..54cba0d 100644
+--- a/src/gpu/xenos/command_processor.h
++++ b/src/gpu/xenos/command_processor.h
+@@ -114,6 +114,8 @@ class REX_GPU_XENOS_API CommandProcessor : public rex::NonCopyable {
+   void CallInThreadAndWait(rex::MoveOnlyFunction<void()> fn);
+ 
+   virtual void ClearCaches();
++  /** The driver's pipeline cache to its file, now; any thread. */
++  virtual void SaveCachesNow() {}
+   virtual void InvalidateGPUMemory();
+ 
+   // "Desired" is for the external thread managing the post processing effect.
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_settings.h b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+index 1728115..21db255 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_settings.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+@@ -76,6 +76,12 @@ class VulkanSettings : public SettingOwner {
+               "pipelines still being created before leaving their draws out. Pipelines that "
+               "finish within it are drawn in the frame they were first needed in; 0: never wait",
+               Range{0, 33000});
++  REX_SETTING(i32, driver_cache_save_seconds, 60,
++              "The driver's pipeline cache file is also written during play, at most this "
++              "often and only when pipelines were made since, by a creation thread with "
++              "nothing to do; a game that is killed then keeps what it compiled. 0: only "
++              "after the start-up load and at a clean shutdown",
++              Range{0, 3600});
+   REX_SETTING(bool, pipeline_libraries, false,
+               "With VK_EXT_graphics_pipeline_library and dynamic rendering: every vertex and "
+               "pixel shader is compiled once as a pipeline library, and a pipeline is a fast "
+diff --git a/src/gpu/xenos/vulkan/command_processor.h b/src/gpu/xenos/vulkan/command_processor.h
+index 9f55272..00d0a41 100644
+--- a/src/gpu/xenos/vulkan/command_processor.h
++++ b/src/gpu/xenos/vulkan/command_processor.h
+@@ -128,6 +128,11 @@ class VulkanCommandProcessor : public CommandProcessor {
+   ~VulkanCommandProcessor();
+ 
+   void ClearCaches() override;
++  void SaveCachesNow() override {
++    if (pipeline_cache_) {
++      pipeline_cache_->SaveDriverPipelineCacheNow();
++    }
++  }
+   void InvalidateGPUMemory() override;
+   void InitializeShaderStorage(const std::filesystem::path& cache_root, u32 title_id,
+                                bool blocking) override;
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index 5660292..a5d1ae4 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -641,6 +641,10 @@ void VulkanPipelineCache::LoadDriverPipelineCache(const std::filesystem::path& p
+ }
+ 
+ void VulkanPipelineCache::SaveDriverPipelineCache() {
++  std::lock_guard<std::mutex> save_lock(driver_pipeline_cache_save_lock_);
++  // First, so the creation thread that saves during play never asks again at once.
++  driver_pipeline_cache_new_.store(0, std::memory_order_relaxed);
++  driver_pipeline_cache_saved_at_ = std::chrono::steady_clock::now();
+   if (driver_pipeline_cache_ == VK_NULL_HANDLE || driver_pipeline_cache_path_.empty()) {
+     return;
+   }
+@@ -3508,6 +3512,9 @@ bool VulkanPipelineCache::CreatePipeline(const PipelineCreationArguments& creati
+       BenchPipelineLibrary(pipeline_create_info);
+     }
+   }
++  if (create_result == VK_SUCCESS && !creating_placeholder) {
++    driver_pipeline_cache_new_.fetch_add(1, std::memory_order_relaxed);
++  }
+   if (create_result != VK_SUCCESS) {
+     u64 ps_hash = creation_arguments.pixel_shader
+                       ? creation_arguments.pixel_shader->GetShader().GetUcodeDataHash()
+@@ -3864,6 +3871,18 @@ void VulkanPipelineCache::CreationThread(size_t thread_index) {
+         if (thread_index >= creation_threads_shutdown_from_) {
+           return;
+         }
++        // gpu.vulkan.driver_cache_save_seconds: with nothing to create, thread 0 writes the
++        // driver's pipeline cache when pipelines were made since the last time.
++        static const i32 save_seconds =
++            command_processor_.GetVulkanSettings().driver_cache_save_seconds.Get();
++        if (thread_index == 0 && save_seconds > 0 && !startup_loading_ &&
++            driver_pipeline_cache_new_.load(std::memory_order_relaxed) != 0 &&
++            std::chrono::steady_clock::now() - driver_pipeline_cache_saved_at_ >=
++                std::chrono::seconds(save_seconds)) {
++          lock.unlock();
++          SaveDriverPipelineCache();
++          continue;
++        }
+         creation_request_cond_.wait(lock);
+         continue;
+       }
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.h b/src/gpu/xenos/vulkan/pipeline_cache.h
+index 827cef4..8df02d0 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.h
++++ b/src/gpu/xenos/vulkan/pipeline_cache.h
+@@ -118,6 +118,9 @@ class VulkanPipelineCache {
+    * application's start-up picture leaves on it. */
+   void MarkFirstFramePresented();
+   bool IsCreatingPipelines() const;
++  /** The driver's pipeline cache to its file, now; any thread (a host about to end the process
++   * without Shutdown). */
++  void SaveDriverPipelineCacheNow() { SaveDriverPipelineCache(); }
+   void GetPipelineAndLayoutByHandle(void* handle, VkPipeline& pipeline_out,
+                                     const IPipelineLayoutProvider*& pipeline_layout_out,
+                                     bool* is_placeholder_out = nullptr) const;
+@@ -500,6 +503,11 @@ class VulkanPipelineCache {
+   VkPipelineCache driver_pipeline_cache_ = VK_NULL_HANDLE;
+   std::filesystem::path driver_pipeline_cache_path_;
+   size_t driver_pipeline_cache_saved_size_ = 0;
++  // gpu.vulkan.driver_cache_save_seconds: also saved during play, by creation thread 0 when it
++  // has nothing to do, so a game that is killed keeps what it compiled.
++  std::mutex driver_pipeline_cache_save_lock_;
++  std::atomic<u64> driver_pipeline_cache_new_{0};
++  std::chrono::steady_clock::time_point driver_pipeline_cache_saved_at_{};
+ 
+   mutable std::mutex creation_request_lock_;
+   std::condition_variable creation_request_cond_;
+diff --git a/src/gpu/xenos/xenos_graphics_driver_base.cpp b/src/gpu/xenos/xenos_graphics_driver_base.cpp
+index c4f2c1f..3ddcf2d 100644
+--- a/src/gpu/xenos/xenos_graphics_driver_base.cpp
++++ b/src/gpu/xenos/xenos_graphics_driver_base.cpp
+@@ -116,6 +116,12 @@ void XenosGraphicsDriverBase::SuspendSurface() {
+   REXGPU_INFO("Presentation suspended: the window's surface is gone");
+ }
+ 
++void XenosGraphicsDriverBase::SaveCachesNow() {
++  if (command_processor_) {
++    command_processor_->SaveCachesNow();
++  }
++}
++
+ void XenosGraphicsDriverBase::ResumeSurface(const NativeWindow& window) {
+   std::lock_guard lock(present_mutex_);
+   if (presentation_) {
+diff --git a/src/gpu/xenos/xenos_graphics_driver_base.h b/src/gpu/xenos/xenos_graphics_driver_base.h
+index 276c025..05b3cfa 100644
+--- a/src/gpu/xenos/xenos_graphics_driver_base.h
++++ b/src/gpu/xenos/xenos_graphics_driver_base.h
+@@ -80,6 +80,7 @@ class REX_GPU_XENOS_API XenosGraphicsDriverBase : public IXenosGraphicsDriver,
+   [[nodiscard]] bool BeginPresent() override;
+   void EndPresent() override;
+   void SuspendSurface() override;
++  void SaveCachesNow() override;
+   void ResumeSurface(const NativeWindow& window) override;
+   void RenderOverlays(ImDrawData& draw_data) override;
+   void InitializeRingBuffer(u32 address, u32 size_log2) override;

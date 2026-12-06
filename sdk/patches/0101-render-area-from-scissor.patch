@@ -1,0 +1,279 @@
+Subject: Render passes begin with the union of their draws' scissors as the render area
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04 (Gears 2 session, for review by Gears 3). No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: every render pass was begun with the whole framebuffer as its render area and LOAD/STORE on
+ every attachment, so a tile-based GPU loads and stores every bin for each of the several hundred
+ passes of a frame (Gears 2's hospital on the Thor: 400 to 1,000 passes a frame, the command thread
+ blocked in the driver, no thread near 100% CPU). gpu.vulkan.render_area_from_scissor (default off):
+ the begin arguments stay in the deferred command buffer until the submission is executed, so when a
+ pass ends its render area is rewritten to the union of the scissor rectangles its draws were
+ recorded under, clamped to the area it was begun with. Nothing is drawn outside a scissor, and
+ outside the render area the attachments keep their contents. A pass keeps the whole framebuffer
+ when it had no draw, when a draw was recorded with no scissor known to the buffer (none since
+ Reset, or not one rectangle at index 0), when it contains vkCmdClearAttachments, or when the union
+ is the whole area or empty. Both begin paths (render pass with framebuffer, dynamic rendering).
+ Logged every 5 s while on: passes narrowed and passes left whole.
+Reference build (NVIDIA, not a tiler, so no speed to measure), Gears 2, the owner's hospital
+ checkpoint with EN_PRELOAD_UPLOADS=1: 5,600 to 6,800 passes narrowed and 4,700 to 5,300 left whole
+ per 5 s (63 passes a frame); ten pictures through the power cut and the courtyard look the same as
+ without it. NOT YET MEASURED on the Thor.
+Review (Gears 3): every pipeline creation site lists VK_DYNAMIC_STATE_SCISSOR, so no static scissor
+ can override the tracked one. Added: on the dynamic-rendering path a pass with any attachment whose
+ loadOp is not LOAD keeps its area (the area would decide what is cleared or discarded). Reference
+ build, Gears 3 "Anchored": about 8,500 passes narrowed and 6,150 whole per 5 s, picture unchanged.
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_settings.h b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+index 3180dff..93043fc 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_settings.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+@@ -46,6 +46,10 @@ class VulkanSettings : public SettingOwner {
+   REX_SETTING(bool, hoist_memory_uploads, true,
+               "Run shared memory uploads to pages the open submission has not touched before "
+               "everything else of the submission, so they do not end the render pass");
++  REX_SETTING(bool, render_area_from_scissor, false,
++              "Begin every render pass with the union of the scissor rectangles of the draws "
++              "recorded in it as its render area instead of the whole framebuffer, so a tile-based "
++              "GPU loads and stores only the bins the pass can touch");
+   REX_SETTING(bool, hoist_memory_uploads_in_cinematics, true,
+               "With hoist_memory_uploads: also while a title says a cinematic plays; false keeps "
+               "cutscenes on in-order uploads");
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 6115293..dc48cec 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -5818,6 +5818,24 @@ bool VulkanCommandProcessor::BeginSubmission(bool is_guest_command) {
+ 
+     // The deferred command buffer submits to the real one at the end, after async pipelines finish.
+     deferred_command_buffer_.Reset();
++    {
++      // SDK 0101, gpu.vulkan.render_area_from_scissor.
++      const bool area_from_scissor = GetVulkanSettings().render_area_from_scissor.Get();
++      deferred_command_buffer_.EnSetRenderAreaFromScissor(area_from_scissor);
++      static auto area_logged = std::chrono::steady_clock::now();
++      static u32 area_narrowed = 0, area_whole = 0;
++      u32 narrowed = 0, whole = 0;
++      deferred_command_buffer_.EnAreaCounts(&narrowed, &whole);
++      area_narrowed += narrowed;
++      area_whole += whole;
++      const auto area_now = std::chrono::steady_clock::now();
++      if (area_from_scissor && area_now - area_logged > std::chrono::seconds(5)) {
++        REXGPU_INFO("EN render area 5 s: {} passes begun with the union of their scissors, {} with the "
++                    "whole framebuffer", area_narrowed, area_whole);
++        area_logged = area_now;
++        area_narrowed = area_whole = 0;
++      }
++    }
+     deferred_upload_command_buffer_.Reset();
+     deferred_uploads_pending_ = false;
+     // gpu.vulkan.hoist_memory_uploads moves an upload ahead of the submission only if nothing in
+diff --git a/src/gpu/xenos/vulkan/deferred_command_buffer.cpp b/src/gpu/xenos/vulkan/deferred_command_buffer.cpp
+index 0bd3613..69f396d 100644
+--- a/src/gpu/xenos/vulkan/deferred_command_buffer.cpp
++++ b/src/gpu/xenos/vulkan/deferred_command_buffer.cpp
+@@ -28,6 +28,9 @@ DeferredCommandBuffer::DeferredCommandBuffer(const VulkanCommandProcessor& comma
+ }
+ 
+ void DeferredCommandBuffer::Reset() {
++  // SDK 0101: a new command buffer has no scissor set, and no pass is open.
++  en_scissor_known_ = false;
++  en_area_offset_ = SIZE_MAX;
+   command_stream_.Clear();
+ }
+ 
+@@ -404,6 +407,7 @@ void DeferredCommandBuffer::CmdVkBeginRendering(const VkRenderingInfo* rendering
+   auto& args = *reinterpret_cast<ArgsVkBeginRendering*>(args_ptr);
+   args.flags = rendering_info->flags;
+   args.render_area = rendering_info->renderArea;
++  EnAreaBegin(&args.render_area);
+   args.layer_count = rendering_info->layerCount;
+   args.view_mask = rendering_info->viewMask;
+   args.color_attachment_count = rendering_info->colorAttachmentCount;
+@@ -422,6 +426,24 @@ void DeferredCommandBuffer::CmdVkBeginRendering(const VkRenderingInfo* rendering
+     std::memcpy(args_ptr + stencil_attachment_offset, rendering_info->pStencilAttachment,
+                 sizeof(VkRenderingAttachmentInfo));
+   }
++  // SDK 0101: a smaller render area gives the same picture only when every attachment is loaded.
++  // With CLEAR or DONT_CARE the area decides what is cleared or thrown away, so such a pass
++  // keeps the area it was begun with.
++  bool all_loaded = true;
++  for (u32 i = 0; i < rendering_info->colorAttachmentCount; ++i) {
++    all_loaded = all_loaded && (rendering_info->pColorAttachments[i].imageView == VK_NULL_HANDLE ||
++                                rendering_info->pColorAttachments[i].loadOp == VK_ATTACHMENT_LOAD_OP_LOAD);
++  }
++  if (rendering_info->pDepthAttachment && rendering_info->pDepthAttachment->imageView != VK_NULL_HANDLE) {
++    all_loaded = all_loaded && rendering_info->pDepthAttachment->loadOp == VK_ATTACHMENT_LOAD_OP_LOAD;
++  }
++  if (rendering_info->pStencilAttachment &&
++      rendering_info->pStencilAttachment->imageView != VK_NULL_HANDLE) {
++    all_loaded = all_loaded && rendering_info->pStencilAttachment->loadOp == VK_ATTACHMENT_LOAD_OP_LOAD;
++  }
++  if (!all_loaded) {
++    EnAreaUntracked();
++  }
+ }
+ 
+ void* DeferredCommandBuffer::WriteCommand(Command command, size_t arguments_size_bytes) {
+diff --git a/src/gpu/xenos/vulkan/deferred_command_buffer.h b/src/gpu/xenos/vulkan/deferred_command_buffer.h
+index cb0ccbb..fe75956 100644
+--- a/src/gpu/xenos/vulkan/deferred_command_buffer.h
++++ b/src/gpu/xenos/vulkan/deferred_command_buffer.h
+@@ -11,6 +11,7 @@
+ 
+ #pragma once
+ 
++#include <algorithm>
+ #include <cstddef>
+ #include <cstdint>
+ #include <cstring>
+@@ -50,6 +51,7 @@ class DeferredCommandBuffer {
+     args.render_pass = render_pass_begin->renderPass;
+     args.framebuffer = render_pass_begin->framebuffer;
+     args.render_area = render_pass_begin->renderArea;
++    EnAreaBegin(&args.render_area);
+     args.clear_value_count = clear_value_count;
+     args.contents = contents;
+     if (clear_value_count) {
+@@ -133,6 +135,7 @@ class DeferredCommandBuffer {
+     u8* args_ptr =
+         reinterpret_cast<u8*>(WriteCommand(Command::kVkClearAttachments, arguments_size));
+     auto& args = *reinterpret_cast<ArgsVkClearAttachments*>(args_ptr);
++    EnAreaUntracked();  // SDK 0101: its rectangles are its own, not the scissor
+     args.attachment_count = attachment_count;
+     args.rect_count = rect_count;
+     attachments_out = reinterpret_cast<VkClearAttachment*>(args_ptr + attachments_offset);
+@@ -237,6 +240,7 @@ class DeferredCommandBuffer {
+   }
+ 
+   void CmdVkDraw(u32 vertex_count, u32 instance_count, u32 first_vertex, u32 first_instance) {
++    EnAreaDraw();
+     auto& args = *reinterpret_cast<ArgsVkDraw*>(WriteCommand(Command::kVkDraw, sizeof(ArgsVkDraw)));
+     args.vertex_count = vertex_count;
+     args.instance_count = instance_count;
+@@ -246,6 +250,7 @@ class DeferredCommandBuffer {
+ 
+   void CmdVkDrawIndexed(u32 index_count, u32 instance_count, u32 first_index, i32 vertex_offset,
+                         u32 first_instance) {
++    EnAreaDraw();
+     auto& args = *reinterpret_cast<ArgsVkDrawIndexed*>(
+         WriteCommand(Command::kVkDrawIndexed, sizeof(ArgsVkDrawIndexed)));
+     args.index_count = index_count;
+@@ -262,11 +267,37 @@ class DeferredCommandBuffer {
+     args.query = query;
+   }
+ 
+-  void CmdVkEndRenderPass() { WriteCommand(Command::kVkEndRenderPass, 0); }
++  void CmdVkEndRenderPass() {
++    EnAreaEnd();
++    WriteCommand(Command::kVkEndRenderPass, 0);
++  }
+ 
+   // Requires VK_KHR_dynamic_rendering or Vulkan 1.3.
+   void CmdVkBeginRendering(const VkRenderingInfo* rendering_info);
+-  void CmdVkEndRendering() { WriteCommand(Command::kVkEndRendering, 0); }
++  void CmdVkEndRendering() {
++    EnAreaEnd();
++    WriteCommand(Command::kVkEndRendering, 0);
++  }
++
++  // gpu.vulkan.render_area_from_scissor (SDK 0101). Every pass was begun with the whole
++  // framebuffer as its render area, so a tile-based GPU loaded and stored every bin of every
++  // attachment for each of the several hundred passes of a frame. The begin arguments stay in
++  // this buffer until the submission is executed, so when a pass ends its render area is
++  // rewritten to the union of the scissor rectangles its draws were recorded under: nothing is
++  // drawn outside a scissor, and outside the render area the attachments keep their contents.
++  // A pass keeps the whole framebuffer when it had no draw, when any of its draws was recorded
++  // without a scissor known to this buffer (not set since Reset, or not one rectangle at index
++  // 0), or when something other than a draw may have written to it (EnAreaUntracked).
++  void EnSetRenderAreaFromScissor(bool enabled) { en_area_enabled_ = enabled; }
++  // For anything recorded inside a pass that writes attachments and is not a draw under the
++  // current scissor (vkCmdClearAttachments, executed secondary buffers).
++  void EnAreaUntracked() { en_area_untracked_ = true; }
++  // Passes narrowed and left at the whole framebuffer since the last call (for the frame log).
++  void EnAreaCounts(u32* narrowed, u32* full) {
++    *narrowed = en_area_narrowed_;
++    *full = en_area_full_;
++    en_area_narrowed_ = en_area_full_ = 0;
++  }
+ 
+   void CmdVkResetQueryPool(VkQueryPool query_pool, u32 first_query, u32 query_count) {
+     auto& args = *reinterpret_cast<ArgsVkResetQueryPool*>(
+@@ -334,6 +365,10 @@ class DeferredCommandBuffer {
+   }
+ 
+   void CmdVkSetScissor(u32 first_scissor, u32 scissor_count, const VkRect2D* scissors) {
++    en_scissor_known_ = first_scissor == 0 && scissor_count == 1;
++    if (en_scissor_known_) {
++      en_scissor_ = scissors[0];
++    }
+     const size_t header_size = rex::RoundUpPow2(sizeof(ArgsVkSetScissor), alignof(VkRect2D));
+     u8* args_ptr = reinterpret_cast<u8*>(
+         WriteCommand(Command::kVkSetScissor, header_size + sizeof(VkRect2D) * scissor_count));
+@@ -407,6 +442,68 @@ class DeferredCommandBuffer {
+     kVkSetViewport,
+   };
+ 
++  // SDK 0101, see EnSetRenderAreaFromScissor.
++  void EnAreaBegin(const VkRect2D* render_area_in_stream) {
++    // The stream is a vector that moves when it grows: keep the offset, not the pointer.
++    en_area_offset_ = static_cast<size_t>(reinterpret_cast<const u8*>(render_area_in_stream) -
++                                          reinterpret_cast<const u8*>(command_stream_.Data()));
++    en_area_any_ = false;
++    en_area_untracked_ = false;
++  }
++  void EnAreaDraw() {
++    if (en_area_offset_ == SIZE_MAX) {
++      return;
++    }
++    if (!en_scissor_known_) {
++      en_area_untracked_ = true;
++      return;
++    }
++    const i64 x0 = en_scissor_.offset.x, y0 = en_scissor_.offset.y;
++    const i64 x1 = x0 + en_scissor_.extent.width, y1 = y0 + en_scissor_.extent.height;
++    if (!en_area_any_) {
++      en_area_x0_ = x0, en_area_y0_ = y0, en_area_x1_ = x1, en_area_y1_ = y1;
++      en_area_any_ = true;
++    } else {
++      en_area_x0_ = std::min(en_area_x0_, x0), en_area_y0_ = std::min(en_area_y0_, y0);
++      en_area_x1_ = std::max(en_area_x1_, x1), en_area_y1_ = std::max(en_area_y1_, y1);
++    }
++  }
++  void EnAreaEnd() {
++    if (en_area_offset_ == SIZE_MAX) {
++      return;
++    }
++    const size_t offset = en_area_offset_;
++    en_area_offset_ = SIZE_MAX;
++    if (!en_area_enabled_ || !en_area_any_ || en_area_untracked_) {
++      ++en_area_full_;
++      return;
++    }
++    VkRect2D& area = *reinterpret_cast<VkRect2D*>(
++        reinterpret_cast<u8*>(const_cast<uintmax_t*>(command_stream_.Data())) + offset);
++    // Clamped to what the pass was begun with; an empty result keeps the whole framebuffer.
++    const i64 fx0 = area.offset.x, fy0 = area.offset.y;
++    const i64 fx1 = fx0 + area.extent.width, fy1 = fy0 + area.extent.height;
++    const i64 x0 = std::max(en_area_x0_, fx0), y0 = std::max(en_area_y0_, fy0);
++    const i64 x1 = std::min(en_area_x1_, fx1), y1 = std::min(en_area_y1_, fy1);
++    if (x1 <= x0 || y1 <= y0 || (x0 == fx0 && y0 == fy0 && x1 == fx1 && y1 == fy1)) {
++      ++en_area_full_;
++      return;
++    }
++    area.offset.x = static_cast<i32>(x0);
++    area.offset.y = static_cast<i32>(y0);
++    area.extent.width = static_cast<u32>(x1 - x0);
++    area.extent.height = static_cast<u32>(y1 - y0);
++    ++en_area_narrowed_;
++  }
++  bool en_area_enabled_ = false;
++  size_t en_area_offset_ = SIZE_MAX;  // of the open pass's render area in the stream
++  bool en_area_any_ = false;
++  bool en_area_untracked_ = false;
++  i64 en_area_x0_ = 0, en_area_y0_ = 0, en_area_x1_ = 0, en_area_y1_ = 0;
++  bool en_scissor_known_ = false;
++  VkRect2D en_scissor_{};
++  u32 en_area_narrowed_ = 0, en_area_full_ = 0;
++
+   using Stream = gpu::DeferredStream<Command>;
+   using CommandHeader = Stream::Header;
+   static constexpr size_t kCommandHeaderSizeElements = Stream::kHeaderSizeElements;

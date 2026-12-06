@@ -1,0 +1,26 @@
+Subject: Make the binary output root configurable (REXGLUE_OUTPUT_ROOT)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-27. No third-party source.
+License: GPL-3.0-only (project original); the upstream file remains BSD-3-Clause.
+Reason: upstream always writes libraries to <source>/out/<platform>, i.e. inside the pinned
+ submodule. The project keeps exactly one build tree per configuration under build/, so the
+ build runner passes -DREXGLUE_OUTPUT_ROOT=<build tree>/out. The default is unchanged.
+Validation: Android configure and build place every archive and .so under build/sdk-android/out.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 91e30bf..50c1d48 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -259,7 +259,11 @@ configure_file(
+ )
+ 
+ # Output directories (multi-config appends /<Config>/ automatically)
+-set(REX_OUTPUT_DIR "${REXGLUE_ROOT}/out/${REX_PLATFORM}")
++set(REXGLUE_OUTPUT_ROOT
++    "${REXGLUE_ROOT}/out"
++    CACHE PATH "Directory that receives the per-platform binary output folders"
++)
++set(REX_OUTPUT_DIR "${REXGLUE_OUTPUT_ROOT}/${REX_PLATFORM}")
+ if (REXGLUE_ENABLE_TSAN)
+   string(APPEND REX_OUTPUT_DIR "-tsan")
+ endif ()

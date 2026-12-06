@@ -1,0 +1,35 @@
+Subject: Android: UI event wait sleeps instead of spinning
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-27. No third-party source.
+License: edits to the upstream file stay under its BSD-3-Clause terms.
+Reason: SDL_WaitEventTimeout does not block on Android. The app's main loop (SDLThread) called
+ it every frame and it pumped events and read the clock for the whole timeout: on the AYN Thor
+ that thread used a full CPU core (31.6% of all CPU samples of the process in a Gears of War 3
+ cutscene, two thirds of them in clock_gettime). On Android the driver now polls and sleeps 2 ms
+ between polls until the timeout; the thread dropped to 2.5% of the samples. Other platforms are
+ unchanged. Events and posted work are picked up at most 2 ms later than before.
+
+diff --git a/src/ui/sdl3/sdl3_ui_driver.cpp b/src/ui/sdl3/sdl3_ui_driver.cpp
+index 3196d87..ae190d6 100644
+--- a/src/ui/sdl3/sdl3_ui_driver.cpp
++++ b/src/ui/sdl3/sdl3_ui_driver.cpp
+@@ -743,8 +743,19 @@ bool SDL3UIDriver::WaitEvents(IUIEventListener& listener, u32 timeout_ms) {
+   State& s = *state_;
+   s.listener = &listener;
+   SDL_Event event;
++#if REX_PLATFORM_ANDROID
++  // SDL_WaitEventTimeout does not block on Android: it re-pumps and re-reads the clock for the
++  // whole timeout, which kept this thread at 100% of a core (two thirds of its samples in
++  // clock_gettime). Poll, and sleep in short steps while there is nothing to do.
++  bool got = SDL_PollEvent(&event);
++  for (u32 waited_ms = 0; !got && waited_ms < timeout_ms; waited_ms += 2) {
++    std::this_thread::sleep_for(std::chrono::milliseconds(2));
++    got = SDL_PollEvent(&event);
++  }
++#else
+   const bool got = timeout_ms > 0 ? SDL_WaitEventTimeout(&event, static_cast<Sint32>(timeout_ms))
+                                   : SDL_PollEvent(&event);
++#endif
+   if (got) {
+     s.Process(event);
+     while (SDL_PollEvent(&event)) {

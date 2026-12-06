@@ -1,0 +1,42 @@
+Subject: EN_OCCLUSION_STAMP_REACH: how far the completed fence may trail a query use at its end
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-05. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 1's per-use fence trace (PC, ch54, key-only tag, about 100k uses): of the uses
+ never matched, the completed fence at the end was stamp - 2 for 15,464 and stamp - 4 for 20,897
+ (stamp - 6: 1,026); a record's next use comes 6 or more fences later, mostly 12. StampMatches
+ accepted 1-2 below the stamp, so uses ending at stamp - 3 / - 4 were dropped as lost (15-25% of
+ uses on PC, about 20,000 per 5 s on the Thor). EN_OCCLUSION_STAMP_REACH=<n> (default 2, 1-8)
+ sets the reach; Gears 1 tests 4, which no other use of a record falls within. Default unchanged.
+diff --git a/src/base/frame_events.cpp b/src/base/frame_events.cpp
+index f58e15d..54b462f 100644
+--- a/src/base/frame_events.cpp
++++ b/src/base/frame_events.cpp
+@@ -10,6 +10,7 @@
+ 
+ #include <chrono>
+ #include <cstdio>
++#include <cstdlib>
+ #include <deque>
+ #include <mutex>
+ #include <string>
+@@ -323,9 +324,18 @@ constexpr size_t kPendingKept = 64;
+ 
+ // The use stamped S ends while the completed fence is just below S (Gears 3: S - 2, its fences
+ // going up by two); a fence of S or more means the use has ended already.
++// SDK 0132, EN_OCCLUSION_STAMP_REACH=<n> (default 2, at most 8): how far below the stamp the
++// completed fence may be at the end. Gears 1's device fence often trails a use by two submissions
++// (stamp - 3 or - 4 at its end), and a record's next use comes 6 or more fences later (mostly 12),
++// so a reach of 4 matches no other use of the record there.
+ bool StampMatches(u32 fence_at_end, u32 stamp) {
++  static const u32 reach = [] {
++    const char* v = std::getenv("EN_OCCLUSION_STAMP_REACH");
++    const int n = v ? std::atoi(v) : 2;
++    return static_cast<u32>(n < 1 ? 2 : n > 8 ? 8 : n);
++  }();
+   const u32 below = stamp - fence_at_end;
+-  return below >= 1 && below <= 2;
++  return below >= 1 && below <= reach;
+ }
+ 
+ u32 ReadFence() {

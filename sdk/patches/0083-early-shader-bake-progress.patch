@@ -1,0 +1,169 @@
+Subject: Early shader bake: counted in the start-up progress
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-01. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The front end's preparing screen reads startup_progress.txt ("<done> <total>"), and takes
+ the file's disappearance as "done". The bake (0081) ran after the file was removed and
+ reported nothing.
+ - Whether a bake is due is decided before the first write, and its steps (one per listed
+   shader and pair) are part of the total from the start.
+ - The file stays until the bake is over and is rewritten every 32 steps during it; a step
+   counts as done when its libraries are compiled.
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index 5cf1ec7..adf6523 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -476,12 +476,51 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+ 
+   // Both start-up phases count towards the progress: translating the stored shaders (one step
+   // each) and creating the pipelines (one step each).
++  // gpu.vulkan.early_shaders_bake: whether the list of handed-over shaders beside the stored
++  // ones is to be baked in this start (once per list: a marker file holds the size of the list
++  // that was baked), and how many steps that adds, so the progress never runs backwards.
++  const std::filesystem::path early_list_path =
++      shader_storage_shareable_root / std::format("{:08X}.early.list", title_id);
++  std::filesystem::path early_marker_path = early_list_path;
++  early_marker_path += ".baked";
++  std::uintmax_t early_list_size = 0;
++  size_t early_bake_steps = 0;
++  if (early_shaders_ && command_processor_.GetVulkanSettings().early_shaders_bake.Get()) {
++    std::error_code list_error;
++    early_list_size = std::filesystem::file_size(early_list_path, list_error);
++    std::uintmax_t baked_size = 0;
++    {
++      std::ifstream marker(early_marker_path);
++      marker >> baked_size;
++    }
++    if (!list_error && early_list_size && baked_size != early_list_size) {
++      // One step for each shader and each pair, as the early thread counts them.
++      std::ifstream list(early_list_path, std::ios::binary);
++      u32 kind;
++      while (list.read(reinterpret_cast<char*>(&kind), sizeof(kind))) {
++        if (kind == 3) {
++          list.seekg(2 * sizeof(u64), std::ios::cur);
++        } else if (kind == 1 || kind == 2) {
++          u32 header[2];
++          if (!list.read(reinterpret_cast<char*>(header), sizeof(header)) || header[1] == 0 ||
++              header[1] > (1u << 20)) {
++            break;
++          }
++          list.seekg(std::streamoff(header[1]) * sizeof(u32), std::ios::cur);
++        } else {
++          break;
++        }
++        ++early_bake_steps;
++      }
++    }
++  }
+   const size_t startup_translation_count = shader_translations_needed.size();
+-  const size_t startup_step_count = startup_translation_count + pipeline_stored_descriptions.size();
+-  if (!pipeline_stored_descriptions.empty()) {
++  const size_t startup_stored_step_count =
++      startup_translation_count + pipeline_stored_descriptions.size();
++  const size_t startup_step_count = startup_stored_step_count + early_bake_steps;
++  if (startup_step_count) {
+     write_startup_progress(0, startup_step_count);
+   }
+-
+   size_t startup_translation_index = 0;
+   for (const std::pair<u64, u64>& translation_needed : shader_translations_needed) {
+     if ((++startup_translation_index & 63) == 0) {
+@@ -630,7 +669,7 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+     }
+   }
+ 
+-  {
++  if (!early_bake_steps) {
+     std::error_code progress_error;
+     std::filesystem::remove(startup_progress_path, progress_error);
+   }
+@@ -649,38 +688,39 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+   }
+ 
+   if (early_shaders_) {
+-    // The list of handed-over shaders lives beside the stored ones; with early_shaders_bake its
+-    // libraries are compiled into the driver's cache here, once per list (a marker file holds
+-    // the size of the list that was baked).
+-    const std::filesystem::path list_path =
+-        shader_storage_shareable_root / std::format("{:08X}.early.list", title_id);
++    // The list of handed-over shaders lives beside the stored ones (the recorder appends to
++    // it; a front end may put a whole game's list there).
+     {
+       std::lock_guard<std::mutex> lock(early_list_lock_);
+-      early_list_path_ = list_path;
+-    }
+-    std::error_code list_error;
+-    const std::uintmax_t list_size = std::filesystem::file_size(list_path, list_error);
+-    // (On the command processor's thread, whether or not the caller waits: no draw is
+-    // processed before this returns.)
+-    if (!list_error && list_size &&
+-        command_processor_.GetVulkanSettings().early_shaders_bake.Get()) {
+-      std::filesystem::path marker_path = list_path;
+-      marker_path += ".baked";
+-      std::uintmax_t baked_size = 0;
+-      {
+-        std::ifstream marker(marker_path);
+-        marker >> baked_size;
+-      }
+-      if (baked_size != list_size) {
+-        early_bake_state_.store(1, std::memory_order_release);
+-        while (early_bake_state_.load(std::memory_order_acquire) != 2) {
+-          std::this_thread::sleep_for(std::chrono::milliseconds(20));
++      early_list_path_ = early_list_path;
++    }
++    if (early_bake_steps) {
++      // On the command processor's thread, whether or not the caller waits: no draw is
++      // processed before this returns. The early thread does the work and counts its steps.
++      early_bake_handled_.store(0, std::memory_order_relaxed);
++      early_bake_state_.store(1, std::memory_order_release);
++      size_t reported = 0;
++      while (early_bake_state_.load(std::memory_order_acquire) != 2) {
++        std::this_thread::sleep_for(std::chrono::milliseconds(20));
++        // A step is shown as done when its libraries are: the steps handed to the creation
++        // threads less what those still have to make.
++        const u64 handled = early_bake_handled_.load(std::memory_order_relaxed);
++        const u64 waiting = early_bake_jobs_.load(std::memory_order_relaxed);
++        const size_t done =
++            std::min(early_bake_steps, static_cast<size_t>(handled > waiting ? handled - waiting : 0));
++        if (done >= reported + 32) {
++          reported = done;
++          write_startup_progress(startup_stored_step_count + done, startup_step_count);
+         }
+-        early_bake_state_.store(0, std::memory_order_release);
+-        SaveDriverPipelineCache();
+-        std::ofstream marker(marker_path, std::ios::trunc);
+-        marker << list_size;
+       }
++      early_bake_state_.store(0, std::memory_order_release);
++      SaveDriverPipelineCache();
++      {
++        std::ofstream marker(early_marker_path, std::ios::trunc);
++        marker << early_list_size;
++      }
++      std::error_code progress_error;
++      std::filesystem::remove(startup_progress_path, progress_error);
+     }
+   }
+   storage_.cache_root = cache_root;
+@@ -4430,7 +4470,8 @@ void VulkanPipelineCache::EarlyThread() {
+       shaders.pixel = pixel_shader ? pixel_shader->dwords : none;
+       shaders.pixel_param_gen_register = pixel_shader ? pixel_shader->param_gen_register : -1;
+       handle(shaders);
+-      if (!(++handled & 255)) {
++      early_bake_handled_.store(++handled, std::memory_order_relaxed);
++      if (!(handled & 255)) {
+         drain();
+       }
+     };
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.h b/src/gpu/xenos/vulkan/pipeline_cache.h
+index 3397e47..d7df822 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.h
++++ b/src/gpu/xenos/vulkan/pipeline_cache.h
+@@ -487,6 +487,7 @@ class VulkanPipelineCache {
+   std::filesystem::path early_list_path_;
+   std::atomic<int> early_bake_state_{0};
+   std::atomic<u64> early_bake_jobs_{0};
++  std::atomic<u64> early_bake_handled_{0};  // steps the early thread has taken, for the progress
+   std::atomic<u64> early_taken_[2] = {};
+   std::atomic<u64> early_queued_[2] = {};
+   std::atomic<u64> early_skipped_{0};

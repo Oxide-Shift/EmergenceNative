@@ -1,0 +1,87 @@
+Subject: Render area: the passes left whole are counted by reason
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04, asked for by the Gears 2 session. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: with gpu.vulkan.render_area_from_scissor on, about half of Gears 2's Sinkhole passes still
+ keep the whole framebuffer. The 5 s line now says why: no draw in the pass (such a pass could be
+ dropped), a draw without a tracked scissor or a clear or an attachment not loaded, or draws over
+ the whole area (only those gain from a store-op change). No change in behaviour.
+Reference build, Gears 3 "Anchored": 8,516 narrowed; 6,150 whole = 0 without a draw, 1,050
+ untracked or cleared, 5,100 over the whole area.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 52e6820..39f6d2c 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -5824,17 +5824,23 @@ bool VulkanCommandProcessor::BeginSubmission(bool is_guest_command) {
+       const bool area_from_scissor = GetVulkanSettings().render_area_from_scissor.Get();
+       deferred_command_buffer_.EnSetRenderAreaFromScissor(area_from_scissor);
+       static auto area_logged = std::chrono::steady_clock::now();
+-      static u32 area_narrowed = 0, area_whole = 0;
+-      u32 narrowed = 0, whole = 0;
+-      deferred_command_buffer_.EnAreaCounts(&narrowed, &whole);
++      static u32 area_narrowed = 0, area_whole = 0, area_why[3] = {};
++      u32 narrowed = 0, whole = 0, why[3] = {};
++      deferred_command_buffer_.EnAreaCounts(&narrowed, &whole, why);
+       area_narrowed += narrowed;
+       area_whole += whole;
++      for (u32 i = 0; i < 3; ++i) {
++        area_why[i] += why[i];
++      }
+       const auto area_now = std::chrono::steady_clock::now();
+       if (area_from_scissor && area_now - area_logged > std::chrono::seconds(5)) {
+         REXGPU_INFO("EN render area 5 s: {} passes begun with the union of their scissors, {} with the "
+-                    "whole framebuffer", area_narrowed, area_whole);
++                    "whole framebuffer ({} had no draw, {} an untracked scissor, a clear or an attachment "
++                    "not loaded, {} drew over the whole area)",
++                    area_narrowed, area_whole, area_why[0], area_why[1], area_why[2]);
+         area_logged = area_now;
+         area_narrowed = area_whole = 0;
++        area_why[0] = area_why[1] = area_why[2] = 0;
+       }
+     }
+     deferred_upload_command_buffer_.Reset();
+diff --git a/src/gpu/xenos/vulkan/deferred_command_buffer.h b/src/gpu/xenos/vulkan/deferred_command_buffer.h
+index fe75956..84d658d 100644
+--- a/src/gpu/xenos/vulkan/deferred_command_buffer.h
++++ b/src/gpu/xenos/vulkan/deferred_command_buffer.h
+@@ -293,9 +293,15 @@ class DeferredCommandBuffer {
+   // current scissor (vkCmdClearAttachments, executed secondary buffers).
+   void EnAreaUntracked() { en_area_untracked_ = true; }
+   // Passes narrowed and left at the whole framebuffer since the last call (for the frame log).
+-  void EnAreaCounts(u32* narrowed, u32* full) {
++  // why[0] no draw in the pass, why[1] a draw without a tracked scissor, a clear of attachments or
++  // an attachment not loaded, why[2] the union was the whole area (or empty).
++  void EnAreaCounts(u32* narrowed, u32* full, u32 why[3]) {
+     *narrowed = en_area_narrowed_;
+     *full = en_area_full_;
++    for (u32 i = 0; i < 3; ++i) {
++      why[i] = en_area_why_[i];
++      en_area_why_[i] = 0;
++    }
+     en_area_narrowed_ = en_area_full_ = 0;
+   }
+ 
+@@ -476,6 +482,7 @@ class DeferredCommandBuffer {
+     en_area_offset_ = SIZE_MAX;
+     if (!en_area_enabled_ || !en_area_any_ || en_area_untracked_) {
+       ++en_area_full_;
++      ++en_area_why_[en_area_untracked_ ? 1 : 0];
+       return;
+     }
+     VkRect2D& area = *reinterpret_cast<VkRect2D*>(
+@@ -487,6 +494,7 @@ class DeferredCommandBuffer {
+     const i64 x1 = std::min(en_area_x1_, fx1), y1 = std::min(en_area_y1_, fy1);
+     if (x1 <= x0 || y1 <= y0 || (x0 == fx0 && y0 == fy0 && x1 == fx1 && y1 == fy1)) {
+       ++en_area_full_;
++      ++en_area_why_[2];
+       return;
+     }
+     area.offset.x = static_cast<i32>(x0);
+@@ -503,6 +511,7 @@ class DeferredCommandBuffer {
+   bool en_scissor_known_ = false;
+   VkRect2D en_scissor_{};
+   u32 en_area_narrowed_ = 0, en_area_full_ = 0;
++  u32 en_area_why_[3] = {};
+ 
+   using Stream = gpu::DeferredStream<Command>;
+   using CommandHeader = Stream::Header;

@@ -1,0 +1,713 @@
+# English text, tab, translation. Made with tools/frontend_strings.py; \n is a line break.
+Placeholder. The real achievement appears here once this game provides its list.	Пока здесь образец. Достижение появится, когда игра передаст свой список.
+Achievements	Достижения
+Stand-in lists for now. Each game's own achievements, with their pictures, take their place once that game is part of Emergence Native and has been played.	Пока здесь образцы. Когда игра появится в Emergence Native, запусти её. На месте образцов появятся её достижения с иллюстрациями.
+, placeholder list	, временный список
+Placeholder list	Временный список
+Complete	Завершено
+ to go	 осталось
+These are stand-ins. This game's own achievements, with their pictures, replace them once it is part of Emergence Native and has been played.	Пока здесь образцы. Когда игра появится в Emergence Native, запусти её, чтобы увидеть её достижения с иллюстрациями.
+Nothing yet	Пока ничего
+The game's own achievements show up here, with their pictures, after it has been played once. 	Достижения с иллюстрациями появятся после первого запуска. 
+They come from your copy of the game.	Их список берётся из твоей копии игры.
+Back	Назад
+Press a card to turn it over.	Нажми на карточку, чтобы её перевернуть.
+Secret achievement	Секретное достижение
+Secret	Секрет
+Keep playing to find it.	Играй дальше, чтобы открыть его.
+Unlocked	Открыто
+Locked	Закрыто
+The device's storage is not available right now. Try again in a moment.	Хранилище устройства сейчас недоступно. Повтори попытку чуть позже.
+It stopped unexpectedly. Your file is unchanged and the game is as it was.	Установка прервалась. Файл и игра остались без изменений.
+Optional. The game is complete without any of this, and you can add or remove it at any time. Each one is installed from your own copy of the add-on.	Дополнения необязательны. Игру можно пройти и без них. Добавлять и удалять их можно в любое время. Для каждого дополнения выбери свой файл.
+Installing 	Установка: 
+Stop	Остановить
+Stopping. Nothing half-installed is kept.	Останавливаем установку и удаляем незавершённую копию.
+On this device	На этом устройстве
+Not installed	Не установлено
+Not installed, about 	Не установлено, около 
+Installed	Установлено
+Add	Добавить
+This game has no extra content in this version.	Для этой версии игры пока нет дополнений.
+No add-on is included with Emergence Native. Your own files are only read, never changed.	В Emergence Native нет дополнений. Приложение только читает твои файлы.
+ is installed.	 — установлено.
+Close the game first, then add this.	Сначала закрой игру, затем добавь дополнение.
+Install the game first. Extra content is added to an installed game.	Сначала установи игру. Затем можно будет добавить свой файл дополнения.
+Choose your own copy of this add-on: one package file, as it comes off the console or from an Xbox 360 emulator's content folder. Emergence Native checks that it is the right one and makes its own copy.	Выбери свой файл дополнения для Xbox 360. Emergence Native проверит его и создаст копию.
+ It needs about 	 Потребуется около 
+Choose file	Выбрать файл
+Not now	Не сейчас
+Close the game first, then remove this.	Сначала закрой игру, затем удали дополнение.
+Remove 	Удалить: 
+Its files are deleted from this device. The game and your saves are not touched, and it can be added again from your own copy at any time.	Файлы дополнения будут удалены с устройства. Игра и сохранения останутся. Чтобы вернуть дополнение, выбери свой файл ещё раз.
+Keep it	Оставить
+Remove	Удалить
+ was removed	 — удалено
+Ready to download	Можно скачать
+Ready to open	Готово к запуску
+Running	Запущена
+Needs your game files	Нужны файлы игры
+Installing · 	Установка · 
+Installing	Установка
+Needs attention	Требует внимания
+Available	Доступна
+Turned off in Android	Отключена в Android
+Not in this version yet	Пока нет в этой версии
+Download	Скачать
+Play now	Играть
+Return to game	Вернуться в игру
+Set up	Настроить
+View progress	Ход установки
+Fix problem	Исправить
+App settings	Настройки приложения
+Learn more	Подробнее
+It arrives in an update to Emergence Native. There is nothing else to install.	Появится в обновлении Emergence Native. Больше ничего устанавливать не нужно.
+Installing. You can look around; keep Emergence Native open.	Идёт установка. Пока можешь посмотреть другие разделы. Оставь Emergence Native открытым.
+In play. Progress is kept at each checkpoint.	В игре. Прогресс сохраняется на каждой контрольной точке.
+Ready to play. Campaign performance is still being improved.	Готова к игре. Производительность кампании ещё улучшается.
+Point Emergence Native at your own copy of the game to continue.	Выбери свою копию игры, чтобы продолжить настройку в Emergence Native.
+Part of this version. It will report its setup state here once it can.	Игра входит в эту версию. Статус установки появится здесь позже.
+The development build of this game is turned off in Android settings.	Тестовая версия игры отключена в настройках Android.
+This game cannot be opened in this version.	Эту игру нельзя запустить в этой версии.
+Update Emergence Native.	Обнови Emergence Native.
+Development build. It does not report its setup state here yet.	Тестовая версия. Статус установки пока недоступен.
+Emergence Native fetches this game's code first (	Сначала Emergence Native скачивает код этой игры (
+). After that you point it at your own copy of the game.	). Затем выбери свою копию игры.
+Act I · Anchored. Saved at the last checkpoint.	Акт I · На якоре. Сохранено на последней контрольной точке.
+Checking and copying your game files. You can leave this screen.	Проверяем и копируем файлы игры. Можно перейти на другой экран.
+Title Update 6 is missing	Нужно обновление игры 6
+This build needs the matching Title Update 6. Add it in Set up.	Этой версии нужно обновление игры 6. В разделе «Настроить» выбери свой файл.
+Your files are checked. Campaign performance is still being improved.	Файлы проверены. Работа над производительностью кампании продолжается.
+Not reported	Нет данных
+Inspecting your files	Проверка файлов
+Looking at the folder you chose	Просмотр выбранной папки
+Copying game files	Копирование файлов игры
+Your originals are not changed	Твои оригиналы не изменяются
+Applying the title update	Применение обновления игры
+Matching the game to this version	Подготовка нужной версии игры
+Checking every file	Проверка каждого файла
+Making sure the copy is complete	Проверка целостности копии
+Finishing	Завершение
+Putting everything in place	Завершаем установку файлов
+The install stopped unexpectedly. Your original files are unchanged.	Установка неожиданно остановилась. Твои исходные файлы не изменены.
+The file could not be opened.	Не удалось открыть файл.
+This is a different file. 	Это другой файл. 
+ bytes; this one is 	 байт; в этом 
+. Updates for another region or an older update will not work.	. Выбери свой файл обновления игры нужной версии и региона.
+The size is right but the contents differ, so the file is damaged or has been changed. Copy it from the console again.	Размер совпадает, но содержимое отличается. Выбери свой целый файл обновления игры без изменений.
+The file could not be read.	Не удалось прочитать файл.
+Preview	Просмотр
+No install is running.	Установка не выполняется.
+Time passed	Прошло
+Time left	Осталось
+Speed	Скорость
+This is a preview. Nothing is being read or copied.	Это пример установки. Файлы не читаются и не копируются.
+Keep Emergence Native open until this is done. Your original files are not changed.	Не закрывай Emergence Native до конца. Твои исходные файлы не изменяются.
+Stop install	Остановить установку
+Stop installing	Остановить установку
+What has been copied so far is removed. Your original files and your saves stay as they are.	Уже скопированные файлы будут удалены. Исходные файлы и сохранения останутся.
+Keep installing	Продолжить установку
+Done	Готово
+Stopped	Остановлено
+Took 	Заняло 
+Stopped after 	Остановлено через 
+ passed   ·   	 прошло   ·   
+working out the time left	считаем, сколько осталось
+%,d of %,d files   ·   %s of %s   ·   %s	%,d из %,d файлов   ·   %s из %s   ·   %s
+Everything is in place.	Всё на месте.
+The install was stopped.	Установка остановлена.
+Keep Emergence Native open until this is done.	Не закрывай Emergence Native до конца.
+Install stopped	Установка остановлена
+Stopped here	Остановлено здесь
+Waiting	Ожидание
+Working it out	Вычисляется
+Under a minute	Меньше минуты
+About 	Около 
+, on	, включено
+, off	, выключено
+Session controls	Управление сеансом
+This game's achievements show up here, with their pictures, once it has been played.	Достижения этой игры появятся здесь вместе с картинками после её запуска.
+Library	Библиотека
+Storage	Хранилище
+Settings	Настройки
+Your library	Твоя библиотека
+Experimental build	Экспериментальная сборка
+This device has no file picker.	На устройстве нет приложения для выбора файлов.
+The game could not be opened. Its status was refreshed.	Не удалось запустить игру. Её состояние обновлено.
+Your name	Твоё имя
+Player name	Имя игрока
+A name starts with a letter and uses letters, digits and spaces.	Имя начинается с буквы и состоит из букв, цифр и пробелов.
+Save	Сохранить
+Your name in every game. 1 to 15 letters, digits or spaces, starting with a letter. Back closes this without saving.	Имя для всех игр. От 1 до 15 символов: буквы, цифры и пробелы. Начни с буквы. Нажми «Назад», чтобы выйти без сохранения.
+Menu music, on	Музыка меню включена
+Menu music, off	Музыка меню выключена
+Music off	Музыка выключена
+Starting	Запуск
+Language	Язык
+Close the game first, then change the language.	Сначала закрой игру, затем смени язык.
+Welcome to Emergence Native	Добро пожаловать в Emergence Native
+A home for four games you already own, running natively on this device. This takes about a minute and shows you where everything is.	Здесь можно запускать свои копии четырёх игр прямо на этом устройстве. За минуту освоишься в меню.
+Who is playing	Кто играет
+Set your name once. Every game uses it for your profile and in its menus. Press it here whenever you want to change it.	Выбери имя для профиля и меню всех игр. Чтобы его изменить, нажми сюда.
+Set my name now	Задать имя сейчас
+Your four games	Твои четыре игры
+Emergence Native ships with no game data. Each game is installed from your own copy, in any order you like. There is never a second app to install.	Устанавливай игры из своих файлов в любом порядке. В Emergence Native нет игровых файлов. Все четыре игры работают в одном приложении.
+Installing a game	Установка игры
+Press the red button on a game and pick the folder that holds your game files. You see the stage it is at, the time passed and the time left. Gears of War 3 also needs Title Update 6: you are walked through finding the file, and it is checked before anything is changed.	Нажми красную кнопку на карточке игры и выбери папку со своими файлами. На экране появятся этап установки, прошедшее и оставшееся время. Для Gears of War 3 выбери свой файл обновления игры 6. Приложение проверит его перед установкой.
+Every game's original achievements with their pictures and your progress, all four games in one place. They fill in from your own game the first time it runs.	Здесь собраны достижения всех четырёх игр с иллюстрациями и твоим прогрессом. Список каждой игры появится после её первого запуска.
+Saves and backups	Сохранения и резервные копии
+Bring saves in from another Xbox 360 emulator, take them back out, and pick one folder where every save and autosave is copied by itself. Your name, settings and achievement progress are backed up beside them.	Импортируй сохранения из другого эмулятора Xbox 360 или экспортируй их обратно. Выбери папку для резервных копий, и туда будут автоматически попадать все сохранения, включая автосохранения. Там же хранится копия профиля с именем, настройками и достижениями.
+Choose my backup folder	Выбрать папку для копий
+That folder cannot be written to. Pick another in Saves.	В эту папку нельзя записывать. Выбери другую в разделе «Сохранения».
+Backups are on.	Резервное копирование включено.
+While you play	Во время игры
+The Guide button on your controller, or Back, swings in the Emergence Native panel: return to the game, achievements, settings, end session. On a two-screen handheld the lower screen rests dimmed beside the game. Touch it to wake it.	Нажми Guide на контроллере или «Назад», чтобы открыть панель Emergence Native. Здесь можно вернуться в игру, посмотреть достижения, открыть настройки или завершить сеанс. Если экранов два, нижний во время игры затемняется. Коснись его, чтобы вернуть яркость.
+Music and settings	Музыка и настройки
+Menu music is one press away here, or Y on a controller. Settings has motion, animation rate, the lower screen and this walkthrough, whenever you want it again.	Нажми сюда или нажми Y на контроллере, чтобы включить или выключить музыку меню. В настройках можно изменить параметры анимации и нижнего экрана или снова открыть этот обзор.
+You are set	Всё готово
+Pick a game and press the red button. Everything else can wait until you want it.	Выбери игру и нажми красную кнопку. Всё остальное может подождать.
+Select	Выбрать
+Updates are not switched on in this build yet.	Обновления в этой сборке пока не включены.
+No connection. Updates are checked again later.	Нет соединения. Обновления будут проверены позже.
+the update could not be finished	не удалось завершить обновление
+Downloading	Скачивание:
+Checking	Проверка:
+Unpacking	Распаковка:
+Saves	Сохранения
+Backups	Резервные копии
+Backup folder	Папка резервных копий
+Pick a folder once. Every save and autosave is copied there, on this device or a card	Выбери папку в памяти устройства или на карте. В неё будут автоматически копироваться все сохранения, включая автосохранения
+Every save and autosave is copied here a few seconds after the game writes it	Каждое сохранение и автосохранение копируется сюда через несколько секунд после записи игрой
+Choose	Выбрать
+Back up automatically	Копировать автоматически
+Off: only when you press Back up now	Выключено. Для ручной копии нажми «Создать копию сейчас»
+Back up now	Создать копию сейчас
+Nothing has been backed up yet	Копий пока нет
+Last backup 	Последняя копия: 
+Backing up...	Создание копии...
+The backup folder could not be written. Choose it again.	Не удалось записать в папку копий. Выбери её снова.
+Everything was already backed up.	Все данные уже есть в резервной копии.
+Backed up 	Скопировано: 
+In that folder: 	В этой папке: 
+ > Saves holds each game's newest saves and one copy a day for the last week, laid out the way Xbox 360 emulators keep them. Profile sits beside it.	 > Saves хранит свежие сохранения каждой игры и по одной копии за каждый день последней недели. Структура папок подходит для эмуляторов Xbox 360. Профиль хранится рядом, в папке Profile.
+Profile	Профиль
+Back up my profile	Создать копию профиля
+Your name, settings and achievement progress. Kept apart from saves so saves stay emulator-ready	Имя, настройки и прогресс достижений хранятся отдельно. Сами сохранения остаются в формате эмулятора
+The backup folder could not be written.	Не удалось записать в папку копий.
+Profile and saves backed up.	Копия профиля и сохранений создана.
+Restore my profile	Восстановить мой профиль
+Reads it back from the backup folder: a new device is yours again in one press	Возвращает профиль из резервной копии. Удобно при переходе на новое устройство
+Your games	Твои игры
+, newest 	, самое новое: 
+No saves handed over yet. They appear after the game has been played	Сохранений пока нет. Они появятся после запуска игры
+Not in this version yet. Saves can already be brought in and wait for it	Игра пока недоступна. Сохранения уже можно импортировать
+ save is	 сохранение
+ saves are	 сохр.
+ waiting to go in at the next start	 для импорта при следующем запуске
+Bring in: point at another emulator's content folder, or any folder holding the game's saves (save files copied off a console count too), and they are found for you. Take out: a folder you can drop into another emulator's content > profile folder. It is made for emulators; a real console will not accept it. Your current saves are never deleted by either. Android does not let any app use the very top of storage or the Download folder itself: pick or make a folder inside.	Для импорта выбери папку с сохранениями игры или папку контента другого эмулятора. Подойдут и сохранения с консоли. При экспорте появится папка, которую можно перенести в content > профиль другого эмулятора. Такой экспорт подходит только для эмуляторов. Текущие сохранения останутся на месте. В Android нельзя выбрать корень хранилища или саму папку Download. Выбери или создай вложенную папку.
+Choose a backup folder first.	Сначала выбери папку резервных копий.
+Backup folder set. Backing up...	Папка копий задана. Создание копии...
+That folder cannot be written to. Pick another.	В эту папку нельзя записывать. Выбери другую.
+No profile there	Профиля там нет
+The backup folder has no profile in it yet. Back up from the device that has your name and progress, then choose the same folder here.	В папке копий пока нет профиля. Создай копию на устройстве, где есть твоё имя и прогресс, затем выбери ту же папку здесь.
+The profile could not be read.	Не удалось прочитать профиль.
+Profile restored.	Профиль восстановлен.
+Bring saves in from another Xbox 360 emulator or a backup, or take this game's saves out to use elsewhere.	Импортируй сохранения из другого эмулятора Xbox 360 или резервной копии. Чтобы использовать их на другом устройстве, выбери экспорт.
+Bring saves in	Импортировать сохранения
+Take saves out	Экспортировать сохранения
+Take saves out (none yet)	Экспортировать сохранения (пока недоступно)
+This game has not handed over any saves yet.	Эта игра ещё не передала ни одного сохранения.
+Close	Закрыть
+Looking for saves...	Поиск сохранений...
+Could not read that folder	Не удалось прочитать эту папку
+Nothing was changed. Try again, or copy the saves to this device's own storage first.	Ничего не изменилось. Попробуй ещё раз или сначала скопируй сохранения в память устройства.
+No saves found	Сохранения не найдены
+That folder has no 	В этой папке нет сохранений для 
+ saves in it. Look for the emulator's content folder: inside it is a folder per profile, and inside that one named 	 — выбери папку контента эмулятора. Внутри неё есть папка профиля, а в ней — 
+. Any of those three works.	. Подойдёт любая из трёх.
+ save found	 сохранение найдено
+ saves found	 сохр. найдено
+They go into 	Они попадут в игру 
+ the next time it starts. The saves already in the game are kept beside them, and today's backup has them too.	 при следующем запуске. Прежние сохранения останутся в игре и в сегодняшней резервной копии.
+That folder cannot be written to.	В эту папку нельзя записывать.
+Saves taken out	Сохранения экспортированы
+A folder named "	Папка с именем «
+ saves" is in the place you chose. In another emulator, copy the 	 saves» лежит в выбранном месте. В другом эмуляторе скопируй папку 
+ folder inside it into content > your profile.	 в папку content > профиль.
+Demo data	Демонстрационные данные
+Sections	Разделы
+One app. Your own game files.	Одно приложение для твоих копий игр.
+Details	Подробнее
+Set your name	Задай имя
+Player name, 	Имя игрока, 
+. Press to change	. Нажми, чтобы изменить
+Set your player name	Задай имя игрока
+ is still being built. 	 ещё в разработке. 
+ When it is here you only point it at your own copy of the game.	 Когда она появится, останется только указать свою копию игры.
+Game options	Настройки игры
+It opens inside the game	Открывается внутри игры
+Controls	Управление
+Layout, sticks and vibration	Раскладка, стики и вибрация
+Controller settings belong to each game. This page opens here once the game shares its controller options with Emergence Native. Until then, 	У каждой игры свои настройки контроллера. Этот раздел появится, когда игра передаст их в Emergence Native. Пока что 
+Display and performance	Изображение и производительность
+Graphics driver, resolution, frame rate	Графический драйвер, разрешение, частота кадров
+Only options the game really supports will be listed, and changes that need a restart will say so. This page is waiting on the game's status interface.	Здесь появятся настройки, которые поддерживает игра. Если для изменения понадобится перезапуск, рядом будет пометка.
+Files and saves	Файлы и сохранения
+ game files · saves 	 файлов игры · сохранения 
+After the game has been played	После запуска игры
+Extra content	Дополнения
+ and more	 и другое
+. Optional	. Необязательно
+Help	Справка
+Emergence Native runs your own copy of the game. No game files are included. Every game lives inside this one app and keeps its own saves and settings.	Emergence Native запускает игры из твоих файлов. Игровых файлов в комплекте нет. У каждой игры свои сохранения и настройки.
+Remove game	Удалить игру
+Frees its space on this device. Your own game files are not touched	Освобождает место на устройстве. Твои исходные файлы останутся на месте
+Original game menus remain inside the game.	Оригинальные меню игры остаются внутри игры.
+Your files   Your game	Твои файлы   Твоя игра
+One step at a time	Шаг за шагом
+Emergence Native checks your files and makes its own copy. Your originals stay unchanged.	Emergence Native проверяет твои файлы и делает свою копию. Оригиналы остаются без изменений.
+This version needs 	Для этой версии нужен файл: 
+What it is, how to get it, and a check for your file	Выбор и проверка своего файла обновления игры
+No game files are included with Emergence Native.	Файлы игр не входят в Emergence Native.
+Choose game files	Выбрать файлы игры
+Folder accepted	Папка принята
+Select your extracted game folder	Укажи папку с распакованной игрой
+Check title update	Проверить обновление игры
+Copying and checking · 	Копирование и проверка · 
+Matches this build	Соответствует этой сборке
+Waiting for files	Ожидание файлов
+Everything is in place	Всё на месте
+After validation	После проверки
+Choose folder	Выбрать папку
+free of 	свободно из 
+ on this device	 на этом устройстве
+Bring saves in from another emulator, take them out, back everything up	Импорт и экспорт сохранений, резервное копирование
+Backups off	Копии выключены
+Backups on	Копии включены
+Game files	Файлы игры
+Shader cache	Кэш шейдеров
+Each game keeps its own files. Clearing a shader cache never removes saves; the cache is rebuilt the next time you play.	Файлы каждой игры хранятся отдельно. После очистки кэш шейдеров будет создан заново при следующем запуске. Сохранения останутся на месте.
+Interface	Интерфейс
+Reduce motion	Меньше анимации
+Still artwork and instant transitions	Неподвижные изображения и мгновенные переходы
+Simplified artwork	Упрощённое оформление
+No dust or film grain, fewer embers	Без пыли и зерна, меньше искр
+Menu music	Музыка меню
+, kept quiet. Y on a controller switches it from anywhere	, негромко. Кнопка Y на контроллере переключает её из любого места
+Background animation	Анимация фона
+How often the embers and the hover are drawn. Lower is easier on the battery; big moments always run smooth	Частота фоновой анимации. Чем она ниже, тем меньше расход заряда. Основные анимации сохраняют плавность
+While playing	Во время игры
+Preview the in-game overlay	Просмотр панели в игре
+Swings in over a game on the Home button or Back	Выдвигается поверх игры по кнопке Home или «Назад»
+Overlay on the right	Панель справа
+The in-game overlay swings in from the right edge instead of the left	Панель в игре выдвигается с правого края, а не с левого
+Lower screen goes black	Нижний экран чёрный
+Instead of the dimmed Emergence mark	Вместо затемнённого знака Emergence
+Always show session controls	Всегда показывать управление сеансом
+Keep Return, Controller and End session visible	«Вернуться», «Контроллер» и «Завершить сеанс» остаются на виду
+Preview an achievement unlock	Посмотреть уведомление о достижении
+The card and its sound, as they appear when you earn one	Показывает карточку достижения и воспроизводит её звук
+Preview an install	Просмотр установки
+A pretend install. Nothing is read or copied	Пример установки. Файлы не читаются и не копируются
+Preview the lower screen	Просмотр нижнего экрана
+Shows on the second display when there is one	Показывается на втором экране, если он есть
+Player	Игрок
+Your name in every game's profile and menus	Твоё имя в профиле и меню каждой игры
+Not set	Не задано
+Emergence Native, and the text in every game that has this language	Язык Emergence Native и игр, в которых он доступен
+Privacy	Конфиденциальность
+Anonymous player count	Анонимный подсчёт игроков
+A random install ID, app version, Android version, language, device type, chip and graphics chip, and which games are set up. No account, no maker or model, no location, no saves.	Случайный идентификатор установки, версия приложения, версия Android, язык, тип устройства, чип и графический чип, а также настроенные игры. Без учётной записи, без производителя и модели, без местоположения, без сохранений.
+Crash reports	Отчёты о сбоях
+You are asked every time. Nothing is sent without Send.	Каждый раз приложение спросит разрешение. Для отправки нажми «Отправить».
+Ask	Спрашивать
+Other launchers	Другие лаунчеры
+Artwork for other launchers	Оформление для других лаунчеров
+hero.png, icon.png and logo.png, in Pictures > 	hero.png, icon.png и logo.png, в Pictures > 
+The pictures could not be saved. Shared storage may be unavailable right now.	Не удалось сохранить изображения. Возможно, общее хранилище сейчас недоступно.
+hero.png (background), logo.png and icon.png are in Pictures > 	hero.png (фон), logo.png и icon.png лежат в Pictures > 
+ saved just now).	 сохранено только что).
+ Point your launcher at that folder, or pick them from the gallery. They are Emergence Native's own artwork, free to use.	 Укажи эту папку своему лаунчеру или выбери файлы в галерее. Это собственное оформление Emergence Native, его можно свободно использовать.
+Updates	Обновления
+Emergence Native and your games, kept current from inside the app	Emergence Native и твои игры обновляются прямо из приложения
+Show the walkthrough	Показать обзор
+The one-minute tour of names, installs, saves and achievements	Минутный обзор: имена, установка, сохранения и достижения
+Bring saves in, take them out, choose a backup folder	Импорт и экспорт сохранений, выбор папки для копий
+About	О приложении
+A home for native Android ports of four games you already own	Твои копии четырёх игр в одном приложении для Android
+Licences and credits	Лицензии и благодарности
+GPL-3.0. Built on the rexglue SDK.	GPL-3.0. Создано на основе SDK rexglue.
+Emergence Native is free software under the GNU General Public License v3. It is built on the rexglue static recompilation SDK and Mesa's Turnip driver. It is an independent project and is not affiliated with or endorsed by the games' publisher. No game files are included.	Emergence Native — свободное программное обеспечение под лицензией GNU General Public License v3. Оно создано на основе SDK статической рекомпиляции rexglue и драйвера Turnip из проекта Mesa. Это независимый проект, он не связан с издателем игр и не одобрен им. Файлы игр не входят в комплект.
+Crash report	Отчёт о сбое
+Report sent. Thank you.	Отчёт отправлен. Спасибо.
+Send crash report	Отправить отчёт о сбое
+ closed unexpectedly. You can send these technical details to the Emergence Native project. Nothing else is included, and nothing is sent unless you choose Send.	 — работа прервалась. Можно отправить команде Emergence Native эти технические сведения. Отчёт будет отправлен только по нажатию «Отправить», и в него войдут только показанные данные.
+Copy details	Скопировать сведения
+Emergence Native diagnostics	Диагностика Emergence Native
+Skip	Пропустить
+Send	Отправить
+End this session	Завершить этот сеанс
+The game closes after it finishes saving. Progress since the last checkpoint is not kept.	Игра закроется после завершения сохранения. Прогресс после последней контрольной точки не сохранится.
+End session	Завершить сеанс
+Keep playing	Продолжить игру
+Emergence Native restarts to change it. A game uses it the next time it starts, when its copy has that language.	Для смены языка Emergence Native перезапустится. Игра использует его при следующем запуске, если в её копии есть этот язык.
+Games only. Emergence Native stays in English	Только игры. Emergence Native остаётся на английском
+In use	Используется
+Remove this game	Удалить эту игру
+This game still runs from its separate development build. Android will ask you to confirm; uninstalling it removes its copy of the game files, its saves and its settings.	У этой игры пока отдельная тестовая версия. Android попросит подтвердить удаление. Оно сотрёт установленные файлы игры, её сохранения и настройки.
+Its copy of the game files, the title update and its caches are deleted from this device	С устройства будут удалены установленные файлы игры, обновление игры и кэш
+, and so is the extra content you added	, а также твои дополнения
+. The files you installed it from are yours and are not touched.	. Исходные файлы, выбранные для установки, останутся на месте.
+Keep the game	Оставить игру
+Uninstall	Удалить приложение
+Android could not open the uninstall screen.	Android не смог открыть экран удаления.
+Remove and keep my saves	Удалить, сохранения оставить
+Remove everything	Удалить всё
+. Your saves were kept	. Твои сохранения оставлены
+The download was damaged. Try again.	Скачанный файл повреждён. Попробуй ещё раз.
+That file is not Emergence Native from the same maker. Nothing was installed.	Подпись файла не совпадает с подписью Emergence Native. Ничего не установлено.
+The update could not be started.	Не удалось начать обновление.
+Achievements    	Достижения    
+Controller settings	Настройки контроллера
+Controller settings open here once the game shares its mapping.	Настройки контроллера откроются здесь, когда игра передаст свою раскладку.
+More settings	Другие настройки
+Display and performance, audio and lower-screen appearance.	Изображение и производительность, звук и вид нижнего экрана.
+Progress is saved at the game's checkpoints.	Прогресс сохраняется на контрольных точках игры.
+Next	Далее
+Start	Начать
+Achievement unlocked, 	Достижение открыто, 
+This game needs no title update in this version.	В этой версии можно играть без обновления игры.
+Version 	Версия 
+The last patch	Последнее обновление игры
+The final update the game received on Xbox Live. Emergence Native is built for exactly this version of the game, so it needs this file and no other.	Для этой версии Emergence Native выбери свой файл обновления игры.
+It is not included and Emergence Native does not download it. It comes from your own console.	Выбери свой файл обновления игры для Emergence Native.
+The file	Файл
+%.1f MB   ·   fingerprint %s…%s	%.1f МБ   ·   отпечаток %s…%s
+Update the game on your Xbox 360	Выбери своё обновление игры для Xbox 360
+Start it while signed in to Xbox Live and accept the update. If it starts without asking, you already have it	Укажи свой файл нужной версии
+Copy the update off the console	Выбери свой файл обновления игры
+It is kept in the Cache folder of the console's hard drive. Reading that drive on a PC needs a tool for Xbox 360 drives	Укажи свой файл обновления игры для Xbox 360
+Put it with your game files	Укажи свой файл
+Same folder as your extracted game, with the file name unchanged	Выбери свой файл обновления игры нужной версии
+Choose that folder in Set up	Выбери свою копию при настройке
+The file is checked before anything is copied	Файл проверяется до начала копирования
+Check my file	Проверить мой файл
+That is the one	Файл подходит
+This file is 	Этот файл — 
+, complete and unchanged. Keep it in the folder with your game files and choose that folder in Set up.	, файл прошёл проверку. Выбери свой файл при настройке игры.
+Not this file	Не тот файл
+Looking for updates...	Поиск обновлений...
+Checked 	Проверено: 
+Check again	Проверить снова
+Update now	Обновить сейчас
+Update everything	Обновить всё
+This app	Это приложение
+ is ready. Android asks once, then the app restarts	 готова. Android спросит один раз, затем приложение перезапустится
+You have the newest version	У тебя самая новая версия
+Update  	Обновить  
+Games	Игры
+ needs a newer Emergence Native. Update the app first	 требует более нового Emergence Native. Сначала обнови приложение
+Not on this device yet. Fetch it, then point it at your own copy of the game	Порт ещё не установлен. Скачай код порта, затем укажи свою копию игры
+Get  	Получить  
+Up to date	Актуальная версия
+. Press to go back to the version before	. Нажми, чтобы вернуться к предыдущей версии
+Games update inside the app: nothing else to install, and nothing to close but the game itself. Every download is checked against Emergence Native's own signature before it is used.	Игры обновляются в приложении. Перед обновлением закрой только саму игру. Каждый скачанный файл проверяется по цифровой подписи Emergence Native.
+ was not updated	 — не обновлено
+ The version you had is untouched.	 Прежняя версия осталась нетронутой.
+Downloading Emergence Native	Скачивание Emergence Native
+Downloading Emergence Native  	Скачивание Emergence Native  
+Emergence Native was not updated	Не удалось обновить Emergence Native
+Android is finishing the update. The app restarts by itself.	Android завершает обновление. Приложение перезапустится само.
+Everything is up to date.	Всё обновлено.
+Go back a version	Вернуться к предыдущей версии
+Puts back the version that was in use before the last update. Saves are not touched. The newer version can be fetched again here at any time.	Возвращает версию, которая использовалась до последнего обновления. Сохранения не затрагиваются. Более новую версию можно снова скачать здесь в любой момент.
+Keep this version	Оставить эту версию
+Go back	Вернуться
+The earlier version is back.	Предыдущая версия восстановлена.
+There is no earlier version to go back to.	Более ранней версии для возврата нет.
+Hope Runs Deep	Надежда живёт в глубине
+Rendezvous with Death	Свидание со смертью
+Brothers to the End	Братья до конца
+Orders Be Damned	К чёрту приказы
+Finish what was started	Закончи начатое
+Found here instead: {0}.	Вместо него здесь найдено: {0}.
+Choose a folder, not a single file: the folder that contains default.xex.	Выбери папку, а не отдельный файл: папку, в которой лежит default.xex.
+This folder holds a disc image. Extract the disc image to a folder first, then choose the folder that contains default.xex.	В этой папке лежит образ диска. Сначала распакуй образ в папку, затем выбери папку, в которой лежит default.xex.
+No Gears of War 3 files were found here. Choose the folder that contains default.xex and the GearGame folder.	Файлы Gears of War 3 здесь не найдены. Выбери папку, в которой лежат default.xex и папка GearGame.
+default.xex is here but the GearGame folder beside it is missing. Choose the folder of the complete extracted disc.	default.xex здесь есть, но рядом нет папки GearGame. Выбери папку с полностью распакованным диском.
+This copy of Gears of War 3 is a different pressing or version than this build was made for, and cannot be installed yet. If you report it, include: media ID {0}, {1} bytes, fingerprint {2}.	Это другое издание или версия Gears of War 3. Установить её в этой сборке пока нельзя. Для отчёта понадобятся ID носителя {0}, размер {1} байт и отпечаток {2}.
+Title Update 6 was not found. Put the file {0} (3,399,680 bytes, from your console) in the folder you chose and try again.	Нужно обновление игры 6. Выбери свой файл {0} (3,399,680 байт).
+The title update file is not Title Update 6 for this game, or it is damaged. Copy {0} from the console again.	Файл не подходит или повреждён. Для обновления игры 6 выбери свою неизменённую копию {0}.
+The title update could not be unpacked correctly. Copy {0} from the console again.	Не удалось распаковать обновление игры. Выбери свой неповреждённый файл {0}.
+Not enough free space: the game needs {0} GB and {1} GB is free.	Недостаточно свободного места: игре нужно {0} ГБ, свободно {1} ГБ.
+A file changed or could not be read completely while copying: {0}	Файл изменился или не был прочитан полностью при копировании: {0}
+A copied file did not read back correctly ({0}). The device's storage may be failing or full. Your original files are unchanged.	Скопированный файл не прочитался правильно ({0}). Возможно, память устройства неисправна или заполнена. Твои исходные файлы не изменены.
+Unknown extra content.	Неизвестное дополнение.
+Install Gears of War 3 first; extra content is added to the installed game.	Сначала установи Gears of War 3, затем выбери свой файл дополнения.
+That file can no longer be read. Pick it again.	Этот файл больше не читается. Выбери его снова.
+That file could not be opened. Pick it again.	Не удалось открыть этот файл. Выбери его снова.
+This is not an Xbox 360 content package. Pick the {0} file as it was copied from the console, not a .zip or a folder.	Нужен пакет дополнения для Xbox 360. Выбери свой файл {0}, а не архив .zip или папку.
+This package belongs to another game, not Gears of War 3.	Это дополнение для другой игры. Выбери свой файл для Gears of War 3.
+This file is "{0}". Install it from its own entry.	Это файл дополнения «{0}». Выбери его в разделе этого дополнения.
+This is Gears of War 3 content ("{0}"), but not {1}.	Это дополнение «{0}» для Gears of War 3. Выбери свой файл для {1}.
+The package is damaged ({0}). Copy it again and retry.	Пакет повреждён ({0}). Выбери свой неповреждённый файл и попробуй снова.
+The game's storage cannot be written.	В хранилище игры нельзя записывать.
+Not enough free space: {0} needs {1} MB, {2} MB are free.	Недостаточно свободного места: для {0} нужно {1} МБ, свободно {2} МБ.
+The install stopped: {0}. Check free space and that the file is complete, then try again.	Установка остановилась: {0}. Проверь свободное место и целостность файла, затем повтори попытку.
+The unpacked content could not be put in place.	Не удалось установить распакованные файлы дополнения.
+A story campaign set before the first game, with its own arcade mode	Сюжетная кампания, события которой происходят до первой игры, со своим аркадным режимом
+Set up 	Настройка: 
+Title update	Обновление игры
+ of 	 из 
+of 	из 
+ across 	 в 
+ games	 играх
+ gamerscore	 очков
+ gamerscore. 	 очков. 
+ freed.	 освобождено.
+ freed	 освобождено
+ is 	: 
+ bytes	 байт
+ left	 осталось
+ h 	 ч 
+ min	 мин
+ for 	 для 
+Sample report	Пример отчёта
+This title update file is for a different pressing of the disc (media ID {0}). Your disc is media ID {1} and needs the file {2}.	Файл обновления игры подходит для другого издания (ID носителя {0}). Для твоего диска с ID {1} выбери свой файл {2}.
+This device is tested	Это устройство проверено
+This device should work	Это устройство должно подойти
+This device may be too slow	На этом устройстве игры могут работать медленно
+This device is not supported	Это устройство не поддерживается
+an unknown graphics chip	неизвестный графический чип
+The games have been run on this graphics chip ({0}).	Игры запускались на этом графическом чипе ({0}).
+{0} is in the family the games are built for, but nobody has tried it yet. If you play, tell us how it runs.	{0} относится к семейству графических чипов, на которое рассчитаны игры. Эту модель ещё не проверяли. Если попробуешь, расскажи, как идут игры.
+{0} is older or smaller than the chips the games were tried on. They may start, and will probably run slowly.	{0} старше или слабее чипов, на которых проверялись игры. Они могут запуститься, но, скорее всего, будут работать медленно.
+The games need about 8 GB of memory. This device has {0} GB.	Играм нужно около 8 ГБ памяти. На этом устройстве {0} ГБ.
+The games need a Snapdragon chip with an Adreno graphics chip. This device has {0}; there the picture stays black or the game stops at start.	Играм нужен чип Snapdragon с графикой Adreno. На этом устройстве {0}; на нём экран остаётся чёрным или игра закрывается при запуске.
+No controller found	Контроллер не найден
+The games are played with a controller and have no touch controls. Connect one, then play.	Для игры нужен контроллер. Подключи его, чтобы начать. Сенсорного управления в играх нет.
+Play anyway	Всё равно играть
+Try anyway	Всё равно попробовать
+The graphics driver that comes with the games does not know {0} yet. A newer driver pack may add it.	Встроенный графический драйвер пока не поддерживает {0}. Поддержка может появиться в новой версии драйвера.
+Its achievements appear here after you first play it	Достижения появятся после первого запуска
+Game settings	Настройки игры
+Gameplay options are in the game	Игровые настройки — в самой игре
+Use the game's own Options menu for controls and graphics in this build. They will appear here once the game shares them.	Пока управление и графику можно настроить в меню самой игры. Когда игра передаст эти настройки в приложение, они появятся и здесь.
+Your files	Твои файлы
+Bring saves in, take them out, see backup status	Перенос сохранений и состояние резервных копий
+Game files and storage	Файлы игры и память
+Game files, title update and cache	Файлы игры, обновление игры и кэш
+Progress and content	Прогресс и контент
+They appear after you first play it	Появятся после первого запуска
+Version and help	Версия и помощь
+Version and updates	Версия и обновления
+This build	Эта сборка
+Help for this game	Помощь по этой игре
+Setup, save safety and common problems	Установка, сохранения и решение частых проблем
+Emergence Native runs your own copy of the game; no game files are included.	Emergence Native запускает игру из твоей копии. Игровых файлов в приложении нет.
+This version needs {0}, from your console. Set up checks the file before anything is changed.	Для этой версии укажи свой файл {0}. Перед установкой приложение его проверит.
+Saves are kept per game and survive removing the game when you choose to keep them. Turn on a backup folder in Saves to copy every save by itself.	Сохранения хранятся отдельно для каждой игры. При удалении игры их можно оставить. Для автоматического резервного копирования выбери папку в разделе «Сохранения».
+If it does not start, check the device line on its Set up screen, and send the crash report when Emergence Native offers one.	Если игра не запускается, проверь сведения об устройстве на экране установки. Когда Emergence Native предложит отправить отчёт о сбое, нажми «Отправить».
+Paste your API key	Вставь ключ API
+Game artwork	Обложки игр
+Artwork needs a free key	Для обложек нужен бесплатный ключ
+IGDB could not provide the game pictures. A free SteamGridDB key brings them in instead. It takes about a minute:	Не удалось загрузить обложки с IGDB. Можно использовать бесплатный ключ SteamGridDB. Это займёт около минуты:
+1. On another device, open steamgriddb.com and sign in with your Steam account.	1. На другом устройстве открой steamgriddb.com и войди через Steam.
+2. Open your profile, then Preferences, then API, and generate a key.	2. Открой профиль и перейди в Preferences > API. Создай ключ.
+3. Type or paste the 32 letters and digits here.	3. Введи или вставь ключ из 32 символов.
+A key is 32 letters and digits.	В ключе должно быть 32 символа: буквы и цифры.
+Checking...	Проверка...
+SteamGridDB did not accept this key.	SteamGridDB не принял этот ключ.
+Key saved. The artwork arrives in a moment.	Ключ сохранён. Обложки появятся через мгновение.
+Game artwork from IGDB	Обложки игр из IGDB
+One picture per game is downloaded once from IGDB.com and kept on this device. Off: the art from your own game files.	Одно изображение на игру загружается один раз с IGDB.com и хранится на устройстве. Выключено: изображения из твоих собственных файлов.
+SteamGridDB key	Ключ SteamGridDB
+Used only when IGDB cannot provide a picture	Используется, только если IGDB не может предоставить изображение
+Set	Задан
+Music volume	Громкость музыки
+Drag the dial, or press left and right	Поверни регулятор или нажимай влево и вправо
+Prepared for this device. Clearing it makes the next start longer	Подготовлен для этого устройства. После очистки следующий запуск будет дольше
+Clear shader cache	Очистить кэш шейдеров
+All games	Все игры
+The shaders prepared for this device are deleted	Шейдеры, подготовленные для этого устройства, будут удалены
+). The next start prepares them again, which takes longer once. Saves, settings and the game's list of shaders are kept.	). При следующем запуске игра заново подготовит шейдеры. Этот запуск займёт больше времени. Сохранения, настройки и список шейдеров останутся на месте.
+End the game's session first, then clear its shaders.	Сначала заверши сеанс игры, затем очисти кэш шейдеров.
+ cleared. The next start prepares shaders again.	 очищено. При следующем запуске шейдеры будут подготовлены заново.
+For every game: the next start of each prepares its shaders again	После очистки каждая игра подготовит шейдеры при следующем запуске
+A newer version replaced it while this page was open. The list is fresh again: press Update once more.	Пока эта страница была открыта, вышла новая версия. Список уже обновился. Нажми «Обновить» ещё раз.
+Preparing shaders	Подготовка шейдеров
+Loading	Загрузка
+Elapsed	Прошло
+Shaders	Шейдеры
+Only on the first start after an install or update. Next time it takes about 10 seconds.	Только при первом запуске после установки или обновления. В следующий раз это займёт около 10 секунд.
+About %d min	Около %d мин
+Starting game	Запуск игры
+Estimated time left	Осталось примерно
+%s elapsed	Прошло %s
+Prepared	Подготовлено
+Preparing graphics for this device. Future launches may be quicker while the cache remains valid.	Готовим графику для этого устройства. Пока кэш актуален, следующие запуски могут быть быстрее.
+About %d min	Около %d мин
+About %d sec	Около %d с
+Estimating time	Расчёт времени
+Still preparing	Подготовка продолжается
+Achievement unlocked	Достижение открыто
+Brightness	Яркость
+Welcome	Добро пожаловать
+You	Игрок
+Playing	Игра
+Where things are	Как всё устроено
+Welcome to the squad, fresh meat	Добро пожаловать в отряд, новобранец
+Emergence Native is a home for four Gears of War games that run natively on this device, from copies you provide. This walkthrough shows you how to set them up and where everything lives. A to go on, B to go back, Skip whenever you like: it is always in Settings > Help.	В Emergence Native можно запускать свои копии четырёх игр Gears of War прямо на этом устройстве. Здесь ты узнаешь, как их настроить. A — дальше, B — назад. Обзор можно пропустить и снова открыть в разделе «Настройки > Справка».
+Your language	Твой язык
+Emergence Native, and the text in every game that has your language. Change it here at any time.	Выбирает язык меню Emergence Native и игр, которые его поддерживают. Сменить язык можно в любое время.
+Choose a language	Выбрать язык
+Four games, any order	Четыре игры в любом порядке
+Gears of War, Gears of War 2, Gears of War 3 and Gears of War: Judgment. Emergence Native includes none of their game data: each one is set up from files you provide, in any order, whenever you want. There is never a second app to install.	Gears of War, Gears of War 2, Gears of War 3 и Gears of War: Judgment. Выбирай, во что играть и в каком порядке. Для каждой игры нужны твои файлы. Всё работает в одном приложении Emergence Native.
+What each game needs	Что нужно каждой игре
+Two things, both yours to locate and provide: the game's own files, and the title update the game expects. A title update is the official patch that brought a game to its final version. Each game here was built from one exact update, so that is the one it checks for:	Для каждой игры выбери свои файлы игры и свой файл обновления игры. Нужная версия указана ниже:
+Gears of War: Title Update 5	Gears of War — обновление игры 5
+Gears of War 2: Title Update 6	Gears of War 2 — обновление игры 6
+Gears of War 3: Title Update 6	Gears of War 3 — обновление игры 6
+Gears of War: Judgment: Title Update 4	Gears of War: Judgment — обновление игры 4
+RAAM's Shadow for Gears of War 3 is optional: the game is complete without it. If you want it, locate and provide your own and add it from the game's Details page.	Дополнение RAAM's Shadow для Gears of War 3 необязательно. Чтобы добавить его, выбери свой файл в разделе «Подробнее».
+Setting up a game	Настройка игры
+Press the red button on a game. First its code downloads by itself. Then you point it at the folder with your game files, and at your title update file. Both are checked before anything is copied, and your originals are never changed. You see each stage, the time passed and the time left.	Нажми красную кнопку на карточке игры. Сначала загрузится код игры. Затем выбери папку с игрой и свой файл обновления игры. Приложение проверит всё до копирования и покажет ход установки. Исходные файлы останутся без изменений.
+The first start	Первый запуск
+The first time a game starts, it prepares its graphics for this device: a few minutes, with a bar, the time left and a count. After that a start takes about ten seconds. It happens again only after an update.	При первом запуске игра готовит графику для устройства. Это займёт несколько минут. На экране видны ход подготовки и оставшееся время. Потом запуск занимает около десяти секунд. Подготовка повторится после обновления.
+Screen brightness	Яркость экрана
+The in-game panel has a brightness slider for your screen. Android asks for one permission for that, called Modify system settings. Press below, switch it on for Emergence Native, then come back here.	На игровой панели есть ползунок яркости экрана. Для этого Android запрашивает одно разрешение — «Изменение системных настроек». Нажми ниже, включи его для Emergence Native и вернись сюда.
+Allow brightness control	Разрешить регулировку яркости
+The Guide button on your controller, or Back, swings in the Emergence Native panel: return to the game, brightness, achievements, settings and End session. On a two-screen handheld the lower screen rests dimmed beside the game; touch it to wake it.	Нажми Guide или «Назад», чтобы открыть панель Emergence Native. Здесь можно вернуться в игру, настроить яркость, посмотреть достижения, открыть настройки или завершить сеанс. Если экранов два, во время игры нижний затемняется. Коснись его, чтобы вернуть яркость.
+Every game's achievements with their pictures and your progress, all four games in one place. When you earn one in a game, it lands on screen with its medal and gamerscore.	Здесь собраны достижения и прогресс всех четырёх игр. Когда откроешь достижение, на экране появится медаль и количество очков.
+Menu music is one press away here, or Y on a controller. Settings holds motion, the lower screen, privacy and this walkthrough.	Музыка меню включается здесь одним нажатием или кнопкой Y. В «Настройках» — анимация, нижний экран, конфиденциальность и это руководство.
+Staying up to date	Обновления
+Settings > Updates keeps Emergence Native and every game current from inside the app. When something new is ready, it says so here. Only the parts that changed are downloaded, everything is checked against Emergence Native's own signature, and if an update misbehaves you can go back to the version before.	Открой «Настройки > Обновления», чтобы проверить обновления Emergence Native и игр. Загружаются только изменившиеся файлы. Приложение проверяет их по подписи Emergence Native. Если возникнут проблемы, можно вернуться к предыдущей версии.
+You are ready	Всё готово
+Pick a game and press the red button. Everything else can wait until you want it. This walkthrough is in Settings > Help as Fresh Meat.	Выбери игру и нажми красную кнопку. Остальное подождёт. Чтобы снова пройти обзор, открой «Настройки > Справка > Новобранец».
+Fresh Meat	Новобранец
+The walkthrough again: installing your games and their title updates, where everything is, updates	Пройти обзор ещё раз: выбор своих файлов игры и обновления игры, знакомство с меню и обновление приложения
+You only need the games you want to play: one is enough. The next steps show you how to set one up.	Установи только те игры, в которые хочешь играть. Начать можно с одной. Дальше разберёмся с установкой.
+Emergence Native runs four Gears of War games natively on this device. This walkthrough shows you how to set them up and where everything is.\n\nA: next.  B: back.  Skip any time. It's also in Settings > Help.	Emergence Native запускает четыре игры Gears of War прямо на этом устройстве. Этот обзор поможет освоиться и настроить игры.\n\nA — дальше.  B — назад.  Обзор можно пропустить и снова открыть в разделе «Настройки > Справка».
+Who's playing?	Кто играет?
+Set your name once. Every game uses it for your profile. Press it here to change it any time.	Выбери имя для профиля. Оно будет общим для всех игр. Чтобы его изменить, нажми сюда.
+Set my name	Указать имя
+Sets the language for Emergence Native and for every game that supports it.	Задаёт язык Emergence Native и каждой игры, которая его поддерживает.
+Pick your fight	Выбери свою игру
+Gears of War, Gears of War 2, Gears of War 3 and Judgment. Install only the ones you want to play, in any order. One is enough.\n\nEmergence Native doesn't include any game data.	Gears of War, Gears of War 2, Gears of War 3 и Judgment. Устанавливай только те, в которые хочешь играть, в любом порядке. Достаточно одной.\n\nEmergence Native не содержит данных игр.
+What you'll need	Что понадобится
+To install a game, provide your own:\n•  the game's files\n•  its title update\n\nA title update is the official patch that took the game to its final version. Each game expects one:	Для установки выбери свои файлы:\n•  файлы игры\n•  файл обновления игры\n\nНужная версия обновления игры указана ниже:
+RAAM's Shadow for Gears of War 3 is optional. To add it, provide your own copy on the game's Details page.	Дополнение RAAM's Shadow для Gears of War 3 необязательно. Чтобы добавить его, выбери свой файл в разделе «Подробнее».
+Gear up	К бою
+Press the red button on a game:\n1.  The game's code downloads.\n2.  Choose the folder with your game files.\n3.  Choose your title update file.\n\nEverything is checked before it's copied. Your files are never changed.	Нажми красную кнопку на карточке игры:\n1.  Загрузится код игры.\n2.  Выбери папку со своими файлами игры.\n3.  Выбери свой файл обновления игры.\n\nПриложение проверит файлы перед копированием. Оригиналы останутся без изменений.
+The first time you play, the game prepares its graphics for this device. That takes a few minutes, once. After that it starts in about 10 seconds.	При первом запуске игра подготовит графику для этого устройства. Это займёт несколько минут. При следующих запусках игра загрузится примерно за 10 секунд.
+You can change screen brightness without leaving a game. Android needs one permission for this. Press below, turn it on for Emergence Native, then come back.	Яркость можно менять, не выходя из игры. Для этого Android нужно одно разрешение. Нажми ниже, включи его для Emergence Native и вернись.
+Mid-mission	На задании
+Press Guide or Back in a game to open the Emergence Native panel: brightness, achievements, settings and End session.\n\nOn two-screen handhelds, the lower screen dims while you play. Touch it to wake it.	Нажми Guide или «Назад» в игре. На панели Emergence Native можно изменить яркость, посмотреть достижения, открыть настройки или завершить сеанс.\n\nЕсли экранов два, во время игры нижний затемняется. Коснись его, чтобы вернуть яркость.
+Every game's achievements and your progress, in one place. Earn one in a game and it lands on screen with its medal.	Здесь собраны достижения всех игр и твой прогресс. Когда откроешь достижение, на экране появится его медаль.
+Bring saves in from other Xbox 360 emulators, or take them out. Choose a backup folder and every save is copied there automatically.	Импортируй и экспортируй сохранения для эмуляторов Xbox 360. Выбери папку для резервных копий, и туда автоматически будет попадать каждое сохранение.
+Choose backup folder	Выбрать папку
+Turn menu music on or off here, or press Y. Everything else is in Settings, including this walkthrough.	Включай и выключай музыку меню здесь или кнопкой Y. Всё остальное — в «Настройках», включая это руководство.
+Settings > Updates keeps the app and your games current. Only what changed is downloaded. If an update causes trouble, you can roll back.	Проверить обновления приложения и игр можно в разделе «Настройки > Обновления». Загружаются только изменившиеся файлы. Если что-то пойдёт не так, можно вернуться к предыдущей версии.
+Squad's ready	Отряд готов
+Pick a game and press the red button. Replay this any time from Settings > Help > Fresh Meat.	Выбери игру и нажми красную кнопку. Чтобы снова пройти обзор, открой «Настройки > Справка > Новобранец».
+Achievements unlocked	Достижения открыты
+ more	 получено
+Test achievement card	Проверить карточку достижения
+Choose your own copy of this add-on: one package file. Emergence Native checks that it is the right one and makes its own copy.	Выбери свой файл дополнения. Emergence Native проверит его и создаст копию.
+Your Gears games, together in one place. Let's get you set up.\n\nA: next.  B: back.  Skip any time.	Твои игры Gears в одном месте. Начнём с настройки.\n\nA — дальше.  B — назад.  Обзор можно пропустить в любой момент.
+Each card is one game. Add only the ones you want, in any order. You can add the rest later.	Каждая карточка — одна игра. Добавь только те, что хочешь, в любом порядке. Остальные можно добавить позже.
+Each game needs two things you provide yourself:\n•  the game's files\n•  its title update, the game's final official patch\n\nEach game expects this one:	Для каждой игры выбери свои файлы:\n•  файлы самой игры\n•  файл обновления игры\n\nНужная версия указана ниже:
+RAAM's Shadow for Gears of War 3 is optional.	RAAM's Shadow для Gears of War 3 — по желанию.
+Put the title update in the same folder as your game files. Then press the game's main button and choose that folder when asked.\n\nEverything is checked before it's copied. Your files are never changed.	Нажми основную кнопку игры. Выбери папку со своими файлами игры и укажи свой файл обновления игры.\n\nПриложение проверит файлы до копирования. Оригиналы останутся без изменений.
+Change brightness from inside a game, without leaving it. Android asks once: press below, switch it on for Emergence Native, then come back. You can skip this and still play.	Яркость можно менять прямо в игре. Для этого Android один раз попросит разрешение. Нажми ниже, включи его для Emergence Native и вернись сюда. Можно пропустить и сразу играть.
+Control, this is Delta.	Центр, на связи «Дельта».
+Squad's ready to move. Choose a game to set up or play, and open Details for its options. In a game, press Guide or Back for your controls.\n\nReplay this from Settings > Help > Quick start.	Отряд готов. Выбери игру, чтобы установить или запустить её. В разделе «Подробнее» найдёшь её настройки. Во время игры нажми Guide или «Назад», чтобы открыть панель управления.\n\nПройти обзор ещё раз можно в разделе «Настройки > Справка > Быстрый старт».
+Quick start	Быстрый старт
+Fresh Meat: a short tour of your library and game setup	Новобранец: короткий обзор библиотеки и настройки игр
+The game's final official update. Emergence Native is built for exactly this version of the game, so it needs this file and no other. Provide your own copy.	Для этой версии Emergence Native выбери свой файл обновления игры.
+Provide your own copy	Выбрать свой файл
+This exact file, complete and unchanged. Check my file confirms it is the right one	Выбери свой файл без изменений. Нажми «Проверить мой файл», чтобы убедиться, что он подходит
+Needs its title update	Нужно обновление игры
+Add title update	Добавить обновление игры
+The game is installed. Add its title update to play.	Игра установлена. Чтобы играть, выбери свой файл обновления игры.
+The size is right but the contents differ, so the file is damaged or has been changed. Provide a complete, unchanged copy.	Размер совпадает, но содержимое отличается. Выбери свою полную копию файла без изменений.
+The game is installed. Add its title update to play: choose a folder that holds it from the game's Set up.	Игра установлена. Чтобы начать играть, в разделе «Настроить» выбери свою папку с файлом обновления игры.
+Put the title update in the same folder as your game files. Then press the game's main button and choose that folder when asked.\n\nNo title update yet? Install the game now and add it later.\n\nEverything is checked first. Your files are never changed.	Нажми основную кнопку игры. Выбери папку со своими файлами и укажи свой файл обновления игры.\n\nЕсли файла обновления игры пока нет, установи игру и добавь его позже.\n\nПриложение сначала проверит файлы. Оригиналы останутся без изменений.
+Title Update 6 was not found. Put the file {0} (3,399,680 bytes) in the folder you choose.	Нужен файл Title Update 6. Выбери свою копию {0} (3,399,680 байт).
+The title update file is not Title Update 6 for this game, or it is damaged. Provide a complete, unchanged copy of {0}.	Файл не подходит для Title Update 6 или повреждён. Выбери свою полную копию {0} без изменений.
+The title update could not be unpacked correctly. Provide a complete, unchanged copy of {0}.	Не удалось распаковать обновление игры. Выбери свою полную копию {0} без изменений.
+This is not an Xbox 360 content package. Pick the {0} file itself, not a .zip or a folder.	Нужен пакет дополнения для Xbox 360. Выбери свой файл {0}, а не архив .zip или папку.
+This version needs {0}. Set up checks the file before anything is changed.	Для этой версии выбери свой файл {0}. При настройке приложение проверит его до копирования.
+What it is, and a check for your file	Выбор и проверка своего файла
+Choose the folder that holds 	Выбери папку, где лежит 
+Move out	Вперёд
+It is not included, and Emergence Native does not download it.	Выбери свой файл обновления игры для Emergence Native.
+The installed game files are not the ones this build expects. Set the game up again from your game folder, with the title update in it.	Установленные файлы не подходят для этой версии. Снова выбери папку со своими файлами игры и укажи свой файл обновления игры.
+Installed and ready. Add 	Игра установлена. Добавь 
+ to play.	, чтобы играть.
+its title update	обновление игры
+Your game is installed and ready to go. To play, it needs 	Игра установлена. Для запуска нужен файл: 
+. Locate and provide your own copy, then choose Add title update on the game.	. Выбери свой файл, нажав «Добавить обновление игры» на карточке игры.
+Press the game's main button. Choose your game folder, then your title update file.\n\nNo title update yet? Install the game now and add it later. The game tells you which one it needs.\n\nEverything is checked first. Your files are never changed.	Нажми основную кнопку игры. Выбери папку со своими файлами, затем свой файл обновления игры.\n\nЕсли файла обновления игры пока нет, установи игру сейчас и добавь его позже. Нужная версия указана на карточке игры.\n\nПриложение сначала проверит файлы. Оригиналы останутся без изменений.
+Choose your 	Выбери свой файл: 
+ file	
+Then your 	Затем выбери свой файл: 
+Step 2 of 2	Шаг 2 из 2
+Now the title update	Теперь выбери обновление игры
+ needs this exact title update to play. Choose your copy of the file.	 для запуска требуется именно эта версия обновления игры. Выбери свой файл.
+What is it?	Что это?
+I don't have it yet	Пока нет
+Add 	Добавить 
+Your game is installed and ready. Choose your copy of this file to play.	Игра установлена. Чтобы начать играть, выбери свой файл.
+Install the game now	Установить игру сейчас
+We'll install your game and keep it ready to go. To play, you'll need 	Игра будет установлена. Для запуска понадобится файл: 
+Install game	Установить игру
+The file could not be copied. Check free space and try again.	Не удалось скопировать файл. Проверь свободное место и попробуй снова.
+Cancel	Отмена
+Choose again	Выбрать снова
+What's a title update?	Что такое обновление игры?
+And a check for your file	Проверка своего файла
+Controls, display and audio for this game open here in a coming version.	Настройки управления, изображения и звука для этой игры появятся здесь в одной из следующих версий.
+Achievements  	Достижения  
+Xbox 360 shaders are rebuilt for this device's graphics chip. It happens once; later starts are quick.	При первом запуске шейдеры Xbox 360 компилируются для графического чипа устройства. Следующие запуски будут быстрее.
+This takes a few minutes the first time	В первый раз это займёт несколько минут
+Did you know	Знаешь ли ты?
+Every game here was translated from Xbox 360 code into code this device runs directly.	Код Xbox 360 для каждой игры заранее преобразован в код, который устройство выполняет напрямую.
+A shader is a small program that tells the graphics chip how a surface looks. One chapter can use thousands.	Шейдер — небольшая программа для графического чипа. Она определяет, как выглядит поверхность. В одной главе таких программ могут быть тысячи.
+The Xbox 360's graphics chip spoke its own shader language. Each shader is rebuilt for this device, once.	У графического чипа Xbox 360 был свой язык шейдеров. Каждый шейдер пересобирается для этого устройства один раз.
+The Xbox 360 drew each frame in two halves to fit its 10 MB of fast video memory.	Xbox 360 рисовала каждый кадр двумя половинами, чтобы уместиться в 10 МБ быстрой видеопамяти.
+The 360 placed its anti-aliasing samples in its own pattern. Matching it exactly keeps faces and armour lit correctly.	У 360 был свой порядок выборок для сглаживания. Когда он в точности совпадает с оригиналом, свет на лица и броню ложится правильно.
+New areas get their shaders built while the level loads, before you walk in.	Шейдеры для новых локаций готовятся при загрузке уровня, ещё до того, как ты туда попадёшь.
+Press Home during play to pause, change brightness, or end your session.	Нажми Home во время игры, чтобы поставить её на паузу, изменить яркость или завершить сеанс.
+Your achievements from all four games live together in Emergence Native.	Твои достижения из всех четырёх игр собраны вместе в Emergence Native.
+The menu music, Year Zero, was made for Emergence Native.	Музыка меню, Year Zero, создана для Emergence Native.
+Graphics	Графика
+Graphics quality	Качество графики
+High is the full picture. Medium and Low ease the load on the graphics chip. Recommended picks for this device. Used from the next game start	На высоком качестве видны все детали. Среднее и низкое снижают нагрузку на графический чип. Рекомендуемое качество подбирается под устройство. Изменение вступит в силу при следующем запуске
+Resolution	Разрешение
+Every game draws at its own 720p, as on the console	Все игры выводят изображение в исходном разрешении 720p, как на консоли
+Native	Исходное
+Low	Низкое
+Medium	Среднее
+High	Высокое
+Recommended: 	Рекомендуемое: 
+Close game	Закрыть игру
+Close this game	Закрыть эту игру
+The game closes now. Progress since the last checkpoint is not kept.	Игра закроется сейчас. Прогресс после последней контрольной точки не сохранится.
+Keep it open	Оставить открытой
+Interface sounds	Звуки интерфейса
+Soft sounds for moving, selecting and going back with a controller	Мягкие звуки при перемещении, выборе и возврате с геймпадом
+Controller rumble	Вибрация геймпада
+A light rumble as you move and select in the menus	Лёгкая вибрация при перемещении и выборе в меню
+Title Update 6	Обновление игры 6
+updates ready	к обновлению
+Performance reports	Отчёты о производительности
+After you play, Emergence Native sends a short performance summary to the project: frame rates, slow moments and their causes, which map you were on, shaders that were missing, and your device's chip. No account, no saves, no names. It helps us fix slowdowns in later updates. You can turn it off in Settings, under Privacy.	После игры Emergence Native отправляет команде проекта краткий отчёт о производительности. В нём указаны частота кадров, моменты, когда игра замедлялась, и их причины, карта, на которой шла игра, недостающие шейдеры и модель чипа устройства. В отчёте нет данных учётной записи, сохранений и имён. Это помогает нам устранять замедления в следующих обновлениях. Отправку можно отключить в разделе «Настройки > Конфиденциальность».
+1 update ready	Доступно 1 обновление
+ready	к установке
+After you play: frame rates, slow moments and their causes, which map, missing shaders and your chip. No account, no saves, no names. Helps fix slowdowns in later updates.	После игры в отчёт попадают частота кадров, моменты замедления и их причины, карта, недостающие шейдеры и модель чипа устройства. В отчёте нет данных учётной записи, сохранений и имён. Он помогает устранять замедления в следующих обновлениях.
+Show a performance report	Показать отчёт о производительности
+Exactly what would be sent for your last session of the selected game	Какие данные были бы отправлены за последний сеанс в выбранной игре
+No session of a minute or more to report yet.	Пока нет сеансов для отчёта. Сеанс должен длиться хотя бы минуту.
+The report could not be made: 	Не удалось создать отчёт: 
+Performance report	Отчёт о производительности

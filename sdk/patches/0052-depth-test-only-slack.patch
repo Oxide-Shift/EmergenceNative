@@ -1,0 +1,62 @@
+Subject: Vulkan: optional depth slack for draws that test depth without writing it
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-30. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Diagnosis for the black triangles on Gears of War 1 and 2 characters (docs/SHADOWS.md).
+ Their lit passes test GEQUAL, without writing, against depth an earlier pass wrote with another
+ vertex shader; the console produced bit-identical positions, the host may differ by an ulp,
+ failing whole triangles. gpu.vulkan.depth_test_only_slack=N (default 0, off) moves such draws N
+ units of the depth format's resolution towards passing (added to the constant depth bias:
+ up for GREATER/GEQUAL, down for LESS/LEQUAL). If a few units clear the faults, the mechanism is
+ confirmed and the slack (or an exact fix) becomes the title's setting.
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_settings.h b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+index b8ca803..d802638 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_settings.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+@@ -57,6 +57,14 @@ class VulkanSettings : public SettingOwner {
+               "to create at start and during play). Host render target path only. Stored "
+               "pipeline lists keep the full state and stay usable with this off",
+               kStartupOnly);
++  REX_SETTING(i32, depth_test_only_slack, 0,
++              "Draws that test depth without writing it (lighting passes over depth an earlier "
++              "pass wrote with another vertex shader) are moved this many units of the depth "
++              "format's resolution towards passing (GREATER/GEQUAL up, LESS/LEQUAL down). The "
++              "console computed bit-identical positions in both shaders, the host may differ by "
++              "an ulp, which fails whole triangles (black triangles on Gears of War 1/2 "
++              "characters). 0: off",
++              Range{0, 1000000});
+   REX_SETTING(bool, async_withhold_depth_writes, true,
+               "With async_skip_draws: a left-out draw that writes depth (walls and other opaque "
+               "geometry, depth pre-passes) withholds the frame like a missing full screen pass, "
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index f9dacc5..270df07 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -6127,6 +6127,27 @@ void VulkanCommandProcessor::UpdateDynamicState(
+     depth_bias_slope_factor *=
+         xenos::kPolygonOffsetScaleSubpixelUnit *
+         static_cast<f32>(std::max(draw_resolution_scale_x, draw_resolution_scale_y));
++    // gpu.vulkan.depth_test_only_slack: a draw that tests depth without writing it (a lighting
++    // pass over depth an earlier pass wrote) is moved that many units of the depth format's
++    // resolution towards passing. Titles draw such passes with another vertex shader than the
++    // one that wrote the depth; the console produced bit-identical positions, the host may not.
++    const f32 depth_test_only_slack =
++        static_cast<f32>(GetVulkanSettings().depth_test_only_slack.Get());
++    if (depth_test_only_slack != 0.0f && normalized_depth_control.z_enable &&
++        !normalized_depth_control.z_write_enable) {
++      switch (normalized_depth_control.zfunc) {
++        case xenos::CompareFunction::kGreater:
++        case xenos::CompareFunction::kGreaterEqual:
++          depth_bias_constant_factor += depth_test_only_slack;
++          break;
++        case xenos::CompareFunction::kLess:
++        case xenos::CompareFunction::kLessEqual:
++          depth_bias_constant_factor -= depth_test_only_slack;
++          break;
++        default:
++          break;
++      }
++    }
+     // Compares the bit patterns so NaN does not invalidate on every draw.
+     dynamic_depth_bias_update_needed_ |= std::bit_cast<u32>(dynamic_depth_bias_constant_factor_) !=
+                                          std::bit_cast<u32>(depth_bias_constant_factor);

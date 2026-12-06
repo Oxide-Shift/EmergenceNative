@@ -1,0 +1,160 @@
+Subject: EN_CLEAR_QUAD_AS_CLEAR for single sample clear rectangles too
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-05. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Judgment's plaza (PC, 0139): about 19 clear rectangles a frame become clears, but its
+ frame trace has 19 more on the main depth buffer drawn on the 1x view (stencil-only and
+ depth+stencil), which only 4x-view rectangles could take. With EN_CLEAR_QUAD_AS_CLEAR=1 a
+ single sample depth/stencil rectangle passing the same checks (rectangle list of 3 indices on
+ pixel boundaries, depth test always, stencil always with zero or replace and a full write mask,
+ no colour, no clipping or culling) is drawn as before up to the point of recording, and then
+ recorded as a clear of its rectangle. PC, Gears 3 Abandon Ship: picture right (Gears 3 has few
+ of these).
+diff --git a/src/gpu/xenos/pipeline/render_target/cache.cpp b/src/gpu/xenos/pipeline/render_target/cache.cpp
+index 934baee..1fb0b94 100644
+--- a/src/gpu/xenos/pipeline/render_target/cache.cpp
++++ b/src/gpu/xenos/pipeline/render_target/cache.cpp
+@@ -1193,7 +1193,10 @@ bool RenderTargetCache::IsMsaaClearQuadForSingleSample(
+   }
+   const xenos::RegisterFile& regs = GetRegisterFile();
+   auto rb_surface_info = regs.Get<xenos::reg::RB_SURFACE_INFO>();
+-  if (rb_surface_info.msaa_samples != xenos::MSAASamples::k4X || !rb_surface_info.surface_pitch) {
++  const bool en_1x =
++      en_single_sample_quad_ && rb_surface_info.msaa_samples == xenos::MSAASamples::k1X;
++  if ((rb_surface_info.msaa_samples != xenos::MSAASamples::k4X && !en_1x) ||
++      !rb_surface_info.surface_pitch) {
+     return EnQuadRefuse(2);
+   }
+   auto vgt_draw_initiator = regs.Get<xenos::reg::VGT_DRAW_INITIATOR>();
+@@ -1279,17 +1282,20 @@ bool RenderTargetCache::IsMsaaClearQuadForSingleSample(
+        pa_su_sc_mode_cntl.poly_offset_para_enable)) {
+     return EnQuadRefuse(13);
+   }
+-  if ((regs[std::to_underlying(xenos::Register::PA_SC_AA_MASK)] & 0b1111) != 0b1111) {
++  if (!en_1x && (regs[std::to_underlying(xenos::Register::PA_SC_AA_MASK)] & 0b1111) != 0b1111) {
+     return EnQuadRefuse(14);
+   }
+ 
++  const u32 en_scale = en_1x ? 1 : 2;
+   u32 pitch_tiles_at_32bpp =
+-      ((rb_surface_info.surface_pitch << 1) + (xenos::kEDRAMTileWidthSamples - 1)) /
++      ((rb_surface_info.surface_pitch * en_scale) + (xenos::kEDRAMTileWidthSamples - 1)) /
+       xenos::kEDRAMTileWidthSamples;
+   i32 x0, y0, x1, y1;
+   if (!GetAlignedDrawRectangle(vertex_shader, rb_surface_info.surface_pitch,
+-                               GetRenderTargetHeight(pitch_tiles_at_32bpp, xenos::MSAASamples::k4X),
+-                               true, x0, y0, x1, y1)) {
++                               GetRenderTargetHeight(pitch_tiles_at_32bpp,
++                                                     en_1x ? xenos::MSAASamples::k1X
++                                                           : xenos::MSAASamples::k4X),
++                               !en_1x, x0, y0, x1, y1)) {
+     return EnQuadRefuse(15);
+   }
+ 
+@@ -1316,10 +1322,10 @@ bool RenderTargetCache::IsMsaaClearQuadForSingleSample(
+ 
+   // Each pixel of the 4x surface is 2x2 pixels of the single sample render target.
+   Transfer::Rectangle rectangle;
+-  rectangle.x_pixels = static_cast<u32>(x0) * 2;
+-  rectangle.y_pixels = static_cast<u32>(y0) * 2;
+-  rectangle.width_pixels = static_cast<u32>(x1 - x0) * 2;
+-  rectangle.height_pixels = static_cast<u32>(y1 - y0) * 2;
++  rectangle.x_pixels = static_cast<u32>(x0) * en_scale;
++  rectangle.y_pixels = static_cast<u32>(y0) * en_scale;
++  rectangle.width_pixels = static_cast<u32>(x1 - x0) * en_scale;
++  rectangle.height_pixels = static_cast<u32>(y1 - y0) * en_scale;
+   if (rectangle.x_pixels + rectangle.width_pixels >
+           pitch_tiles_at_32bpp * xenos::kEDRAMTileWidthSamples ||
+       rectangle.y_pixels + rectangle.height_pixels >
+@@ -1342,7 +1348,7 @@ bool RenderTargetCache::IsMsaaClearQuadForSingleSample(
+     return EnQuadRefuse(17);
+   }
+   // Where the title really renders with 4x MSAA, its clear stays an ordinary draw.
+-  {
++  if (!en_1x) {
+     u32 extent_start = key.base_tiles + start_tiles;
+     u32 extent_end = key.base_tiles + end_tiles;
+     auto it = ownership_ranges_.upper_bound(extent_start);
+diff --git a/src/gpu/xenos/pipeline/render_target/cache.h b/src/gpu/xenos/pipeline/render_target/cache.h
+index 6b3de86..ffecd84 100644
+--- a/src/gpu/xenos/pipeline/render_target/cache.h
++++ b/src/gpu/xenos/pipeline/render_target/cache.h
+@@ -501,6 +501,10 @@ class REX_GPU_XENOS_API RenderTargetCache : public rex::NonCopyable {
+     bool depth_float24 = false;  // SDK 0139
+   };
+   const EnQuadClear& GetEnQuadClear() const { return en_quad_clear_; }
++  /** SDK 0141: lets IsMsaaClearQuadForSingleSample also accept a single sample rectangle (no
++   * redraw then: the caller replaces the draw itself with a clear). */
++  void SetEnSingleSampleQuad(bool allow) { en_single_sample_quad_ = allow; }
++  bool en_single_sample_quad_ = false;
+   EnQuadClear en_quad_clear_;
+   f32 en_aligned_rectangle_z_ = 0.0f;
+ 
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 08c5f1e..2c3e480 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -4902,8 +4902,28 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+       en_unchecked_logged = now;
+     }
+   }
+-  if (!msaa_clear_quad_redraw_ && is_rasterization_done && !memexport_used_vertex &&
+-      !memexport_used_pixel && prim_type == xenos::PrimitiveType::kRectangleList &&
++  // SDK 0141, with EN_CLEAR_QUAD_AS_CLEAR: a single sample clear rectangle (the same kind of
++  // draw on the 1x view) is replaced by a clear where the draw would be recorded.
++  en_single_clear_pending_ = false;
++  {
++    static const bool en_single_clears = [] {
++      const char* v = std::getenv("EN_CLEAR_QUAD_AS_CLEAR");
++      return v && v[0] == '1';
++    }();
++    if (en_single_clears && !msaa_clear_quad_redraw_ && is_rasterization_done &&
++        !memexport_used_vertex && !memexport_used_pixel && normalized_color_mask == 0 &&
++        prim_type == xenos::PrimitiveType::kRectangleList &&
++        regs.Get<xenos::reg::RB_SURFACE_INFO>().msaa_samples == xenos::MSAASamples::k1X) {
++      render_target_cache_->SetEnSingleSampleQuad(true);
++      en_single_clear_pending_ = render_target_cache_->IsMsaaClearQuadForSingleSample(
++          normalized_depth_control, normalized_color_mask, *vertex_shader,
++          ps_param_gen_pos == UINT32_MAX);
++      render_target_cache_->SetEnSingleSampleQuad(false);
++    }
++  }
++  if (!msaa_clear_quad_redraw_ && !en_single_clear_pending_ && is_rasterization_done &&
++      !memexport_used_vertex && !memexport_used_pixel &&
++      prim_type == xenos::PrimitiveType::kRectangleList &&
+       (pixel_shader == nullptr) == (normalized_color_mask == 0)) {
+     if (render_target_cache_->IsMsaaClearQuadForSingleSample(
+             normalized_depth_control, normalized_color_mask, *vertex_shader,
+@@ -5693,7 +5713,7 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     const char* v = std::getenv("EN_CLEAR_QUAD_AS_CLEAR");
+     return v && (v[0] == '1' || std::string_view(v) == "unorm");
+   }();
+-  if (en_clear_as_clear && msaa_clear_quad_redraw_) {
++  if (en_clear_as_clear && (msaa_clear_quad_redraw_ || en_single_clear_pending_)) {
+     const auto& q = render_target_cache_->GetEnQuadClear();
+     // SDK 0139: also 20e4 float depth, stored on the host as half the window depth (the
+     // runtime maps float24's 0-2 range to 0-1), rounded to float24 first where the pixel shader
+diff --git a/src/gpu/xenos/vulkan/command_processor.h b/src/gpu/xenos/vulkan/command_processor.h
+index 43f1fe6..e746e55 100644
+--- a/src/gpu/xenos/vulkan/command_processor.h
++++ b/src/gpu/xenos/vulkan/command_processor.h
+@@ -891,6 +891,7 @@ class VulkanCommandProcessor : public CommandProcessor {
+   const VulkanRenderTargetCache::Framebuffer* current_framebuffer_;
+   bool in_render_pass_ = false;
+   /** Set while IssueDraw redraws a 4x MSAA clearing rectangle as a single sample draw. */
++  bool en_single_clear_pending_ = false;  // SDK 0141
+   bool msaa_clear_quad_redraw_ = false;
+ 
+   /** Exactly one of the title and external graphics pipelines is bound, the other is null. */
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.h b/src/gpu/xenos/vulkan/render_target_cache.h
+index 329850d..e46292f 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.h
++++ b/src/gpu/xenos/vulkan/render_target_cache.h
+@@ -127,6 +127,7 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
+               u32 normalized_color_mask, const Shader& vertex_shader) override;
+   using RenderTargetCache::IsMsaaClearQuadForSingleSample;
+   using RenderTargetCache::GetEnQuadClear;  // SDK 0138
++  using RenderTargetCache::SetEnSingleSampleQuad;  // SDK 0141
+   using RenderTargetCache::SetDrawPixelShaderOpaque;
+   RenderPassKey GetLastUpdateRenderPassKey() const { return last_update_render_pass_key_; }
+   VkRenderPass GetLastUpdateRenderPass() const { return last_update_render_pass_; }

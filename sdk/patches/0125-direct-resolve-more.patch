@@ -1,0 +1,120 @@
+Subject: direct resolve: 2_10_10_10 and 16_16_FLOAT colour
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Judgment's census (PC, Convoy plaza, 15.3 Mpx resolved a frame): 42% 8888 -> k_8_8_8_8
+ (0124), 30% 2_10_10_10 as 10_10_10_10 -> k_2_10_10_10, 12% float depth (0124), 6% 16_16_FLOAT ->
+ k_16_16_FLOAT; its title cinematic: 37% 2_10_10_10 -> k_2_10_10_10. Both are also in Gears 2
+ (13.5% 16_16_FLOAT) and Gears 3 (18% the two 2_10_10_10 sources). Two more kinds for
+ EN_DIRECT_RESOLVE=1, both written as the 32 packed bits the dump already has, without
+ exponent bias or swap: 2_10_10_10 and 2_10_10_10_AS_10_10_10_10 -> k_2_10_10_10 (texture
+ A2B10G10R10, red in the low ten bits on both sides) and 16_16_FLOAT -> k_16_16_FLOAT (texture
+ R16G16_SFLOAT, red in the low half on both sides). EnDirectResolvePrepare now takes the host
+ format the texel is written for. EN_DIRECT_RESOLVE_FORMATS=1 keeps to the 0124 kinds, for
+ narrowing a fault.
+ PC, Gears 3, Abandon Ship: picture right; 70% of resolved pixels direct (1,009 of 1,447 Mpx per
+ 5 s) and 3.65 Mpx of textures loaded a frame against about 10 without and 6 with 0124 alone.
+ Gears 2's PC check of 0124 at its hospital cutscene: 17 stills clean (shadows, depth of field,
+ bottom rows), textures loaded 17.0 -> 7.9 Mpx a frame.
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.cpp b/src/gpu/xenos/vulkan/render_target_cache.cpp
+index 2c42399..481fc2d 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.cpp
++++ b/src/gpu/xenos/vulkan/render_target_cache.cpp
+@@ -1242,6 +1242,11 @@ bool VulkanRenderTargetCache::Resolve(IPhysicalMemory& memory, VulkanSharedMemor
+         const char* value = std::getenv("EN_DIRECT_RESOLVE_8888");
+         return value && value[0] == '1';
+       }();
++      // EN_DIRECT_RESOLVE_FORMATS: 1 = only the 0124 kinds (R32F and RGBA8 textures), for narrowing.
++      static const bool en_direct_0124_only = [] {
++        const char* value = std::getenv("EN_DIRECT_RESOLVE_FORMATS");
++        return value && value[0] == '1';
++      }();
+       static u64 en_direct_done = 0, en_direct_pixels = 0, en_direct_all = 0, en_direct_all_pixels = 0;
+       static u64 en_direct_no_kind = 0, en_direct_no_texture = 0;
+       if (en_direct_mode == 1 && GetPath() == Path::kHostRenderTargets && !draw_resolution_scaled) {
+@@ -1256,6 +1261,8 @@ bool VulkanRenderTargetCache::Resolve(IPhysicalMemory& memory, VulkanSharedMemor
+         ++en_direct_all;
+         en_direct_all_pixels += u64(width) * height;
+         u32 texel = 0;
++        // What the texture must be for the texel written: the kinds copy bits, they do not convert.
++        VkFormat host_format = VK_FORMAT_R32_SFLOAT;
+         if (depth) {
+           if (source.format == static_cast<u32>(xenos::DepthRenderTargetFormat::kD24S8) &&
+               dest_format == static_cast<u32>(xenos::TextureFormat::k_24_8)) {
+@@ -1272,6 +1279,23 @@ bool VulkanRenderTargetCache::Resolve(IPhysicalMemory& memory, VulkanSharedMemor
+           texel = (static_cast<bool>(resolve_info.copy_dest_info.copy_dest_swap) != en_direct_8888_flip)
+                       ? 4
+                       : 3;
++          host_format = VK_FORMAT_R8G8B8A8_UNORM;
++        } else if ((source.format == static_cast<u32>(xenos::ColorRenderTargetFormat::k_2_10_10_10) ||
++                    source.format == static_cast<u32>(
++                                         xenos::ColorRenderTargetFormat::k_2_10_10_10_AS_10_10_10_10)) &&
++                   dest_format == static_cast<u32>(xenos::TextureFormat::k_2_10_10_10) &&
++                   resolve_info.copy_dest_info.copy_dest_exp_bias == 0 &&
++                   !resolve_info.copy_dest_info.copy_dest_swap) {
++          // SDK 0125: red in the low ten bits on both sides.
++          texel = 3;
++          host_format = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
++        } else if (source.format == static_cast<u32>(xenos::ColorRenderTargetFormat::k_16_16_FLOAT) &&
++                   dest_format == static_cast<u32>(xenos::TextureFormat::k_16_16_FLOAT) &&
++                   resolve_info.copy_dest_info.copy_dest_exp_bias == 0 &&
++                   !resolve_info.copy_dest_info.copy_dest_swap) {
++          // SDK 0125: two half floats, red in the low sixteen bits on both sides.
++          texel = 3;
++          host_format = VK_FORMAT_R16G16_SFLOAT;
+         }
+         const bool single_sample =
+             source.msaa_samples == xenos::MSAASamples::k1X ||
+@@ -1279,12 +1303,16 @@ bool VulkanRenderTargetCache::Resolve(IPhysicalMemory& memory, VulkanSharedMemor
+         const bool at_origin = !resolve_info.copy_dest_coordinate_info.offset_x_div_8 &&
+                                !resolve_info.copy_dest_coordinate_info.offset_y_div_8 &&
+                                resolve_info.copy_dest_extent_start == resolve_info.copy_dest_base;
++        if (en_direct_0124_only && host_format != VK_FORMAT_R32_SFLOAT &&
++            host_format != VK_FORMAT_R8G8B8A8_UNORM) {
++          texel = 0;
++        }
+         if (!texel || !(en_direct_kinds & (1u << texel)) || !single_sample || !at_origin ||
+             source.format_is_64bpp || resolve_info.copy_dest_info.copy_dest_array || !width ||
+             !height || width > 0xFFFF || height > 0xFFFF) {
+           ++en_direct_no_kind;
+         } else if (!texture_cache.EnDirectResolvePrepare(resolve_info.copy_dest_base, dest_format,
+-                                                         width, height, texel)) {
++                                                         width, height, host_format)) {
+           ++en_direct_no_texture;
+         } else {
+           const VkDeviceSize staging_size = (VkDeviceSize(width) * height + 1) * sizeof(u32);
+diff --git a/src/gpu/xenos/vulkan/texture_cache.cpp b/src/gpu/xenos/vulkan/texture_cache.cpp
+index 49da479..c078498 100644
+--- a/src/gpu/xenos/vulkan/texture_cache.cpp
++++ b/src/gpu/xenos/vulkan/texture_cache.cpp
+@@ -1728,7 +1728,7 @@ bool VulkanTextureCache::LoadHostTextureDataFromResidentMemory(Texture& texture,
+ }
+ 
+ bool VulkanTextureCache::EnDirectResolvePrepare(u32 dest_base, u32 format, u32 width, u32 height,
+-                                                u32 texel_kind) {
++                                                VkFormat host_format) {
+   en_direct_texture_ = nullptr;
+   if (dest_base & 0xFFF) {
+     return false;
+@@ -1737,7 +1737,6 @@ bool VulkanTextureCache::EnDirectResolvePrepare(u32 dest_base, u32 format, u32 w
+   if (fed == en_resolve_textures_.end()) {
+     return false;
+   }
+-  const VkFormat host_format = texel_kind <= 2 ? VK_FORMAT_R32_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
+   for (const TextureKey& key : fed->second) {
+     if (static_cast<u32>(key.format) != format || key.scaled_resolve || key.signed_separate ||
+         key.mip_max_level != 0 || key.dimension != xenos::DataDimension::k2DOrStacked ||
+diff --git a/src/gpu/xenos/vulkan/texture_cache.h b/src/gpu/xenos/vulkan/texture_cache.h
+index 46a0966..207c647 100644
+--- a/src/gpu/xenos/vulkan/texture_cache.h
++++ b/src/gpu/xenos/vulkan/texture_cache.h
+@@ -168,7 +168,8 @@ class VulkanTextureCache final : public TextureCache {
+   // to dest_base feeds (same base, format, plain 2D, the host format the texel kind is written
+   // in; it must be up to date already unless the rectangle covers it whole). Finish copies the
+   // staging buffer (one uint per pixel, rows of width) into it and marks it loaded.
+-  bool EnDirectResolvePrepare(u32 dest_base, u32 format, u32 width, u32 height, u32 texel_kind);
++  bool EnDirectResolvePrepare(u32 dest_base, u32 format, u32 width, u32 height,
++                              VkFormat host_format);
+   void EnDirectResolveFinish(VkBuffer staging, u32 width, u32 height);
+   void EnDirectResolveCancel() { en_direct_texture_ = nullptr; }
+ 

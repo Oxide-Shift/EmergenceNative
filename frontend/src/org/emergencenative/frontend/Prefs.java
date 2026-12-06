@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package org.emergencenative.frontend;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+/** The frontend's own preferences. Games keep their own files, saves and settings. */
+final class Prefs {
+    static final String LAST_GAME = "lastGame";
+    /** The launcher version code the update prompt was last put off for, and when ("Later" waits a few days per version). */
+    static final String UPDATE_LATER_CODE = "updateLaterCode", UPDATE_LATER_AT = "updateLaterAt";
+    /** The last few game starts with their times, newest first ("<wall ms>:<game id>;..."), for crash reports. */
+    static final String GAME_STARTS = "gameStarts";
+    /** The language games are started in when their copy has it: a tag from Games.LANGUAGES. */
+    static final String GAME_LANGUAGE = "gameLanguage";
+    /** When the player last chose End session in the panel over a game (wall clock, ms). */
+    static final String SESSION_ENDED = "sessionEnded";
+    static final String REDUCE_MOTION = "reduceMotion";
+    static final String SIMPLE_ART = "simpleArt";
+    static final String LOWER_BLACK = "lowerBlack";
+    static final String LOWER_ALWAYS_CONTROLS = "lowerAlwaysControls";
+    /** Anonymous player count; same meaning and default as FightNight3OGX's "usageCount". */
+    static final String USAGE_COUNT = "usageCount";
+    /** Performance reports after each play session (SessionReports); on unless turned off. */
+    static final String PERF_REPORTS = "perfReports";
+    /** The one-time note telling the player that performance reports are sent has been shown. */
+    static final String PERF_NOTICE = "perfNotice";
+    /** Menu music on or off; on unless the player says otherwise. */
+    static final String MENU_MUSIC = "menuMusic";
+    /** How loud the menu music is, 0 to 100; MUSIC_DEFAULT unless the player changes it. */
+    static final String MUSIC_VOLUME = "musicVolume";
+    /**
+     * 75: at full level the music rattled the Thor's speakers (owner, 2026-12-04: "Set menu music to 75%").
+     * Installs still on the old default of 100 are moved down once (MUSIC_75); a level the player chose stays.
+     */
+    static final int MUSIC_DEFAULT = 75;
+    static final String MUSIC_75 = "music75";
+
+    static int musicVolume(Context c) {
+        SharedPreferences p = get(c);
+        if (!p.getBoolean(MUSIC_75, false)) {
+            SharedPreferences.Editor e = p.edit().putBoolean(MUSIC_75, true);
+            if (p.getInt(MUSIC_VOLUME, 100) == 100) e.putInt(MUSIC_VOLUME, MUSIC_DEFAULT);
+            e.apply();
+            return MUSIC_DEFAULT;
+        }
+        return Math.max(0, Math.min(100, p.getInt(MUSIC_VOLUME, MUSIC_DEFAULT)));
+    }
+    /** Interface sounds for controller presses (move, select, back); on unless switched off. */
+    static final String UI_SOUNDS = "uiSounds";
+    /** A light rumble for controller presses in the launcher; on unless switched off. */
+    static final String UI_RUMBLE = "uiRumble";
+    /** How often the background's ambient motion is drawn: 15, 30, 60 or 120 frames a second. */
+    static final String ANIM_FPS = "animFps";
+    /** The name the player goes by; handed to each game as its profile name. Empty until set. */
+    static final String PLAYER_NAME = "playerName";
+
+    /** Graphics quality for every game: "auto" (picked for the device), "low", "medium" or "high". See Graphics. */
+    static final String GRAPHICS = "graphics";
+
+    /** Gears of War 2 drawn at 70% and scaled up: faster in heavy scenes, softer picture. Off unless the player chooses it. */
+    static final String GOW2_FAST = "gow2Fast";
+    /** The games' own motion blur in cutscenes (never in play). Off unless the player turns it on (owner, 2026-12-04). */
+    static final String CINEMATIC_BLUR = "cinematicBlur";
+
+    /** The in-game overlay swings in from the right edge instead of the left. */
+    static final String OVERLAY_RIGHT = "overlayRight";
+
+    /** The folder the player chose for backups (a document-tree address), automatic backups on or off, and when the last one ran. */
+    static final String BACKUP_TREE = "backupTree", BACKUP_AUTO = "backupAuto", BACKUP_LAST = "backupLast";
+    /** The first-run walkthrough has been seen (or skipped). */
+    static final String TOUR_DONE = "tourDone";
+
+    /** Updates: where the signed list is read from (testing only; absent = the pack host this build carries) and when it was last read. */
+    static final String UPDATE_INDEX = "updateIndex", UPDATE_CHECKED = "updateChecked";
+
+    /** Key art fetched from IGDB (on unless turned off), IGDB having refused once, and the player's own SteamGridDB key. */
+    static final String ONLINE_ART = "onlineArt", ONLINE_ART_FAILED = "onlineArtFailed", SGDB_KEY = "sgdbKey";
+
+    /** 1 to 15 characters: letters, digits and single spaces, starting with a letter (the console's own rule). */
+    static String cleanName(String s) {
+        if (s == null) return "";
+        String t = s.replaceAll("[^A-Za-z0-9 ]", "").replaceAll(" +", " ").trim();
+        if (t.length() > 15) t = t.substring(0, 15).trim();
+        return t.isEmpty() || !Character.isLetter(t.charAt(0)) ? "" : t;
+    }
+
+    static SharedPreferences get(Context c) {
+        return c.getApplicationContext().getSharedPreferences("frontend", Context.MODE_PRIVATE);
+    }
+
+    private Prefs() {}
+}

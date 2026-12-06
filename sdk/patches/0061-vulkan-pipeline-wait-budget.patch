@@ -1,0 +1,102 @@
+Subject: Vulkan: a per-frame wait budget for pipelines still being created
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-01. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Since 0044 a draw whose pipeline is still being created by the creation threads is left
+ out, which shows as objects appearing late (owner: pop-in "all wild"). With
+ gpu.vulkan.async_wait_budget_us (default 4000) the command processor first waits for such a
+ pipeline, polling every 0.1 ms, but never longer than what is left of the frame's budget; the
+ budget is refilled when a frame opens. Pipelines that finish within it are drawn in the frame
+ they were first needed in; the rest are left out as before. Every 5 s the log counts how many
+ made it and how many were left out ("EN pipeline wait 5 s"). 0 turns waiting off.
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_settings.h b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+index 6b3b155..400a066 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_settings.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+@@ -71,6 +71,11 @@ class VulkanSettings : public SettingOwner {
+               "sub-pixel position offset between the pass that wrote the depth and the pass "
+               "testing it. 0: off",
+               Range{0, 100000});
++  REX_SETTING(i32, async_wait_budget_us, 4000,
++              "With async_skip_draws: microseconds per frame the command processor may wait for "
++              "pipelines still being created before leaving their draws out. Pipelines that "
++              "finish within it are drawn in the frame they were first needed in; 0: never wait",
++              Range{0, 33000});
+   REX_SETTING(bool, async_wait_offscreen, true,
+               "With async_skip_draws: a pipeline met for the first time in a draw into a render "
+               "target narrower than the widest one seen (an off-screen pass: a blurred backdrop, "
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 7db319e..15b48e5 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -32,6 +32,7 @@
+ #include <rex/platform/perf.h>
+ #include <rex/perf/frame_events.h>
+ #include <chrono>
++#include <thread>
+ #include <rex/bit.h>
+ #include <rex/logging/log_category.h>
+ #include <rex/math.h>
+@@ -4079,6 +4080,29 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+   // Reload the handle state to see async hot swaps completed since configuration.
+   pipeline_cache_->GetPipelineAndLayoutByHandle(pipeline_handle, pipeline, pipeline_layout_provider,
+                                                 &pipeline_is_placeholder);
++  // gpu.vulkan.async_wait_budget_us: before a draw is left out for a pipeline that is still
++  // being created, wait for it, but no longer than what is left of this frame's budget. Most
++  // pipelines that are almost done then make it into the frame they were first needed in.
++  if (GetXenosSettings().async_shader_compilation.Get() && pipeline_is_placeholder &&
++      GetVulkanSettings().async_skip_draws.Get() && en_wait_budget_left_us_ > 0) {
++    const auto wait_start = std::chrono::steady_clock::now();
++    const auto wait_end = wait_start + std::chrono::microseconds(en_wait_budget_left_us_);
++    while (pipeline_is_placeholder && std::chrono::steady_clock::now() < wait_end) {
++      std::this_thread::sleep_for(std::chrono::microseconds(100));
++      pipeline_cache_->GetPipelineAndLayoutByHandle(pipeline_handle, pipeline,
++                                                    pipeline_layout_provider,
++                                                    &pipeline_is_placeholder);
++    }
++    const i64 waited_us = std::chrono::duration_cast<std::chrono::microseconds>(
++                              std::chrono::steady_clock::now() - wait_start)
++                              .count();
++    en_wait_budget_left_us_ = std::max<i64>(0, en_wait_budget_left_us_ - waited_us);
++    if (pipeline_is_placeholder) {
++      ++en_wait_missed_;
++    } else {
++      ++en_wait_made_;
++    }
++  }
+   if (GetXenosSettings().async_shader_compilation.Get() && pipeline_is_placeholder) {
+     // The draw is left out. A missing full screen pass (they are rectangle lists) would show as
+     // a wrong picture, so that frame is not presented; a missing object of the scene only
+@@ -5577,6 +5601,17 @@ bool VulkanCommandProcessor::BeginSubmission(bool is_guest_command) {
+   if (is_opening_frame) {
+     frame_open_ = true;
+     frame_used_async_placeholder_pipeline_ = false;
++    en_wait_budget_left_us_ = GetVulkanSettings().async_wait_budget_us.Get();
++    {
++      static auto last_wait_log = std::chrono::steady_clock::now();
++      const auto now = std::chrono::steady_clock::now();
++      if (now - last_wait_log >= std::chrono::seconds(5) && (en_wait_made_ || en_wait_missed_)) {
++        REXGPU_INFO("EN pipeline wait 5 s: {} made it within the budget, {} left out",
++                    en_wait_made_, en_wait_missed_);
++        en_wait_made_ = en_wait_missed_ = 0;
++        last_wait_log = now;
++      }
++    }
+ 
+     std::memset(current_float_constant_map_vertex_, 0, sizeof(current_float_constant_map_vertex_));
+     std::memset(current_float_constant_map_pixel_, 0, sizeof(current_float_constant_map_pixel_));
+diff --git a/src/gpu/xenos/vulkan/command_processor.h b/src/gpu/xenos/vulkan/command_processor.h
+index 935c89d..85823c5 100644
+--- a/src/gpu/xenos/vulkan/command_processor.h
++++ b/src/gpu/xenos/vulkan/command_processor.h
+@@ -805,6 +805,10 @@ class VulkanCommandProcessor : public CommandProcessor {
+   bool dynamic_draw_state_update_needed_ = true;
+   /** gpu.vulkan.async_wait_offscreen: the widest render target pitch seen so far. */
+   u32 en_widest_surface_pitch_ = 0;
++  /** gpu.vulkan.async_wait_budget_us: what is left of this frame's wait, and counts for the log. */
++  i64 en_wait_budget_left_us_ = 0;
++  u64 en_wait_made_ = 0;
++  u64 en_wait_missed_ = 0;
+   bool dynamic_viewport_update_needed_;
+   bool dynamic_scissor_update_needed_;
+   bool dynamic_depth_bias_update_needed_;

@@ -1,0 +1,35 @@
+Subject: EN_NO_DEPTH_CLAMP: draws sent with clipping off are clipped on the host
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-05. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The owner's Gears 2 spike: pure black, from Marcus's gun tip or the left of his head to the
+ screen edge, on and off with the idle breathing as the gun dips (a threshold, near the camera).
+ A draw the title sends with PA_CL_CLIP_CNTL.clip_disable gets depthClampEnable on the host,
+ which in the driver also turns off near-plane clipping; a vertex that crosses behind the camera
+ on the dip may then project to the edge instead of being cut away. EN_NO_DEPTH_CLAMP=1 (default
+ off) never enables depth clamping, so such draws are clipped at the near and far planes; for a
+ Thor A/B at the spot. Test switch.
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index 8935f63..831dbb5 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -1881,8 +1881,17 @@ bool VulkanPipelineCache::GetCurrentStateDescription(
+   description_out.primitive_topology = primitive_topology;
+   description_out.primitive_restart = primitive_processing_result.host_primitive_reset_enabled;
+ 
+-  description_out.depth_clamp_enable =
+-      device_properties.depthClamp && regs.Get<xenos::reg::PA_CL_CLIP_CNTL>().clip_disable;
++  // SDK 0144, EN_NO_DEPTH_CLAMP=1 (default off): never turn on depth clamping, so draws the title
++  // sends with clipping off are clipped at the near and far planes on the host. Test switch for
++  // the Gears 2 spike from Marcus to the screen edge on the Thor (with depth clamp on, the
++  // driver also turns off its near-plane clip, and a vertex behind the camera may then project
++  // to the edge instead of being cut away).
++  static const bool en_no_depth_clamp = [] {
++    const char* v = std::getenv("EN_NO_DEPTH_CLAMP");
++    return v && v[0] == '1';
++  }();
++  description_out.depth_clamp_enable = !en_no_depth_clamp && device_properties.depthClamp &&
++                                       regs.Get<xenos::reg::PA_CL_CLIP_CNTL>().clip_disable;
+ 
+   // Tessellated patch draws are always polygonal, even when the major mode is not explicit.
+   bool primitive_polygonal = tessellated ? true : draw_state::IsPrimitivePolygonal(regs);

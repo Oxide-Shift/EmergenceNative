@@ -1,0 +1,369 @@
+Subject: Frame trace: occlusion query boxes, results, the objects they are matched to, a memory dump
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-30. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Diagnosis, all of it off unless EN_FRAME_TRACE_AT is set (patch 0042). A traced frame's
+ draw lines gain the raw depth and stencil control registers. For every draw inside an occlusion
+ query the box it draws is logged ("EN ftq draw": the vertices' bounds and raw data for boxes
+ with their own vertex buffer; "EN ftq inst": centre and extent for the batched boxes), with the
+ transform and the host query index; the result of each of those queries ("EN ftq result"),
+ whether it was written to the title's record or dropped, and what the occlusion registry of
+ patch 0036 did meanwhile (rex::perf::OcclusionDebug: a line per claim of a query by an object's
+ tag, per object's new result and per read). EN_FT_DUMP=<hex address>,<bytes> saves guest memory
+ at the end of each traced frame (EN_FT_DIR for where), for a resolved texture read back with
+ gpu.vulkan.readback_resolve; EN_OCCLUSION_FORCE=<n> gives the title that result for every
+ query. With these and tools outside the tree the Gears of War 3 frame was taken apart on the
+ PC: the host's results agree with a software rasterization of every box against the dumped
+ depth texture, and with answers by object (0036) the two headlight boxes go to hidden as soon
+ as a body covers them.
+diff --git a/include/rex/perf/frame_events.h b/include/rex/perf/frame_events.h
+index d200641..75b167d 100644
+--- a/include/rex/perf/frame_events.h
++++ b/include/rex/perf/frame_events.h
+@@ -16,6 +16,8 @@
+ 
+ #include <atomic>
+ #include <chrono>
++#include <string>
++#include <vector>
+ 
+ #include <rex/platform.h>
+ #include <rex/types.h>
+@@ -111,6 +113,10 @@ REX_API void OcclusionTagCountRead(int how);
+ REX_API void OcclusionTagCounts(u32* reads, u32* fresh, u32* earlier, u32* unknown);
+ /** For the log: uses matched to their end when read, when ended, by guess, and lost. */
+ REX_API void OcclusionMatchCounts(u32* at_read, u32* at_end, u32* guessed, u32* lost);
++/** Diagnosis: collect a line of text per claim, per object's result and per read (tags, host
++ *  queries, samples), taken away with OcclusionDebugTake. */
++REX_API void OcclusionDebug(bool on);
++REX_API std::vector<std::string> OcclusionDebugTake();
+ 
+ /** The one set of counts of the process (it lives in the base library). */
+ REX_API FrameEvents& GetFrameEvents();
+diff --git a/src/base/frame_events.cpp b/src/base/frame_events.cpp
+index 6000810..8f8d9bb 100644
+--- a/src/base/frame_events.cpp
++++ b/src/base/frame_events.cpp
+@@ -8,8 +8,11 @@
+ 
+ #include <rex/perf/frame_events.h>
+ 
++#include <cstdio>
+ #include <deque>
+ #include <mutex>
++#include <string>
++#include <vector>
+ #include <unordered_map>
+ 
+ namespace rex::perf {
+@@ -71,6 +74,8 @@ struct Registry {
+   u64 next_gen = 1;
+   u32 reads = 0, fresh = 0, earlier = 0, unknown = 0;
+   u32 matched_at_read = 0, matched_at_end = 0, guessed = 0, lost = 0;
++  bool debug = false;                    // OcclusionDebug: what follows is collected as text
++  std::vector<std::string> debug_lines;
+ 
+   void AddPart(u64 gen_id, u32 samples) {
+     auto it = generations.find(gen_id);
+@@ -87,12 +92,27 @@ struct Registry {
+       tag.newest_gen = gen_id;
+       tag.samples = gen.sum;
+     }
++    if (debug) {
++      char text[96];
++      std::snprintf(text, sizeof(text), "tagresult tag %016llX gen %llu samples %u",
++                    static_cast<unsigned long long>(gen.tag), static_cast<unsigned long long>(gen_id),
++                    gen.sum);
++      debug_lines.emplace_back(text);
++    }
+     generations.erase(it);
+   }
+ 
+   // A read and an end belong together.
+   void Claim(End& end, u64 gen_id) {
+     end.gen = gen_id;
++    if (debug) {
++      auto g = generations.find(gen_id);
++      char text[112];
++      std::snprintf(text, sizeof(text), "claim host %u tag %016llX gen %llu fence %u", end.host,
++                    static_cast<unsigned long long>(g == generations.end() ? 0 : g->second.tag),
++                    static_cast<unsigned long long>(gen_id), end.fence);
++      debug_lines.emplace_back(text);
++    }
+     if (end.resolved) {
+       AddPart(gen_id, end.samples);
+     } else if (end.host == UINT32_MAX) {
+@@ -273,6 +293,13 @@ bool OcclusionQueryLookup(u64 tag, u32* samples) {
+   Registry& r = GetRegistry();
+   std::lock_guard lock(r.mutex);
+   auto it = r.tags.find(tag);
++  if (r.debug) {
++    char text[96];
++    std::snprintf(text, sizeof(text), "read tag %016llX known %d samples %u",
++                  static_cast<unsigned long long>(tag), it != r.tags.end() ? 1 : 0,
++                  it != r.tags.end() ? it->second.samples : 0);
++    r.debug_lines.emplace_back(text);
++  }
+   if (it == r.tags.end()) {
+     return false;
+   }
+@@ -280,6 +307,21 @@ bool OcclusionQueryLookup(u64 tag, u32* samples) {
+   return true;
+ }
+ 
++void OcclusionDebug(bool on) {
++  Registry& r = GetRegistry();
++  std::lock_guard lock(r.mutex);
++  r.debug = on;
++  r.debug_lines.clear();
++}
++
++std::vector<std::string> OcclusionDebugTake() {
++  Registry& r = GetRegistry();
++  std::lock_guard lock(r.mutex);
++  std::vector<std::string> lines;
++  lines.swap(r.debug_lines);
++  return lines;
++}
++
+ bool OcclusionTagsInUse() {
+   return g_tags_in_use.load(std::memory_order_relaxed);
+ }
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 268e1a1..c6e6c3f 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -90,13 +90,42 @@ struct EnFrameTrace {
+       }
+     }
+   }
++  // EN_FT_DUMP=<hex physical address>,<bytes>: guest memory saved at the end of each traced frame
++  // as en_ft_<frame>_2.bin in the working directory (a resolved texture, with
++  // gpu.vulkan.readback_resolve=true).
++  u32 dump_address = 0, dump_length = 0;
++  int results_to_log = 0;  // occlusion results still to be logged after a traced frame's queries
++  int dumps_left = 0;
++  u32 dump_frame = 0;
++  void Dump(IPhysicalMemory& memory) {
++    if (!dump_length || dumps_left <= 0) return;
++    --dumps_left;
++    const u8* data = GetPhysicalForWrite<u8>(memory, dump_address, dump_length);
++    const char* dir = std::getenv("EN_FT_DIR");  // where to (a device has no usable working directory)
++    const std::string name = std::format("{}{}en_ft_{}_{}.bin", dir ? dir : "", dir ? "/" : "",
++                                         dump_frame, 2 - dumps_left);
++    if (std::FILE* f = data ? std::fopen(name.c_str(), "wb") : nullptr) {
++      std::fwrite(data, 1, dump_length, f);
++      std::fclose(f);
++      REXGPU_INFO("EN ft dump {}: {:08X}, {} bytes", name, dump_address, dump_length);
++    }
++  }
+   void Swap() {
+     if (at.empty() && !on) return;
+     const auto now = std::chrono::steady_clock::now();
+-    if (first_swap == std::chrono::steady_clock::time_point()) first_swap = now;
++    if (first_swap == std::chrono::steady_clock::time_point()) {
++      first_swap = now;
++      if (const char* v = std::getenv("EN_FT_DUMP")) {
++        char* end = nullptr;
++        dump_address = static_cast<u32>(std::strtoul(v, &end, 16));
++        dump_length = *end == ',' ? static_cast<u32>(std::strtoul(end + 1, nullptr, 10)) : 0;
++      }
++    }
+     if (on) {
+       REXGPU_INFO("EN ft frame {} end: {} lines", frame, n);
+       on = false;
++      dump_frame = frame;
++      dumps_left = 1;
+       ++frame;
+     }
+     const double t = std::chrono::duration<double>(now - first_swap).count();
+@@ -2200,7 +2229,24 @@ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32
+                                    rex::perf::GetFrameEvents().swaps);
+   vertex_buffers_in_sync_[0] = 0;
+   vertex_buffers_in_sync_[1] = 0;
++  {
++    // What the occlusion registry did since the last swap, kept only around a traced frame.
++    static bool debug_started = false;
++    if (!debug_started && !en_frame_trace_.at.empty()) {
++      debug_started = true;
++      rex::perf::OcclusionDebug(true);
++    }
++    if (debug_started) {
++      const std::vector<std::string> lines = rex::perf::OcclusionDebugTake();
++      if (en_frame_trace_.on || en_frame_trace_.results_to_log > 0) {
++        for (const std::string& line : lines) {
++          REXGPU_INFO("EN ftq {}", line);
++        }
++      }
++    }
++  }
+   en_frame_trace_.Swap();
++  en_frame_trace_.Dump(physical_memory_);
+ 
+   if (!graphics_system_)
+     return;
+@@ -3666,7 +3712,8 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     const u32 fetch0 = std::to_underlying(xenos::Register::SHADER_CONSTANT_FETCH_00_0);
+     REXGPU_INFO(
+         "EN ft {} draw q{} prim {} idx {} | depth base {} fmt {} | color0 base {} fmt {} | pitch {} "
+-        "msaa {} | z {} zw {} zf {} st {} cmask {:04X} | vs {:016X} ps {:016X} psdepth {} | vp "
++        "msaa {} | z {} zw {} zf {} st {} cmask {:04X} dc {:08X} srm {:08X} | vs {:016X} ps {:016X} "
++        "psdepth {} | vp "
+         "{:.1f}x{:.1f} zs {:g} zo {:g} | sc {:08X} {:08X} | tf0 {:08X} {:08X} {:08X} tf1 {:08X} "
+         "{:08X} {:08X}",
+         en_frame_trace_.n++, static_cast<u32>(active_occlusion_query_.valid),
+@@ -3679,7 +3726,8 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+         static_cast<u32>(normalized_depth_control.zfunc),
+         static_cast<u32>(normalized_depth_control.stencil_enable),
+         regs.Get<u32>(xenos::Register::RB_COLOR_MASK) & 0xFFFF,
+-        vertex_shader->GetUcodeDataHash(), pixel_shader ? pixel_shader->GetUcodeDataHash() : 0,
++        regs.Get<u32>(xenos::Register::RB_DEPTHCONTROL),
++        regs.Get<u32>(xenos::Register::RB_STENCILREFMASK), vertex_shader->GetUcodeDataHash(), pixel_shader ? pixel_shader->GetUcodeDataHash() : 0,
+         static_cast<u32>(pixel_shader && pixel_shader->IsDepthWritten()),
+         regs.Get<f32>(xenos::Register::PA_CL_VPORT_XSCALE) * 2.0f,
+         regs.Get<f32>(xenos::Register::PA_CL_VPORT_YSCALE) * -2.0f,
+@@ -3689,6 +3737,95 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+         regs.Get<u32>(xenos::Register::PA_SC_WINDOW_SCISSOR_BR), regs.Get<u32>(fetch0),
+         regs.Get<u32>(fetch0 + 1), regs.Get<u32>(fetch0 + 2), regs.Get<u32>(fetch0 + 6),
+         regs.Get<u32>(fetch0 + 7), regs.Get<u32>(fetch0 + 8));
++    if (active_occlusion_query_.valid && !index_buffer_info) {
++      // A query drawn without an index buffer: one box of a batch, given as a centre and an
++      // extent per instance in vertex fetch constant 94 ("vf1", six floats each); the instance is
++      // the first vertex index divided by the 36 vertices of a box.
++      const u32 vf_d0 = regs.Get<u32>(fetch0 + 188), vf_d1 = regs.Get<u32>(fetch0 + 189);
++      const u32 vb_address = vf_d0 & 0x1FFFFFFC, vb_bytes = ((vf_d1 >> 2) & 0xFFFFFF) * 4;
++      const u32 first = regs.Get<u32>(xenos::Register::VGT_INDX_OFFSET);
++      const u32 instance = first / 36;
++      f32 box[6] = {};
++      const u8* vb = vb_bytes ? GetPhysicalForWrite<u8>(physical_memory_, vb_address, vb_bytes)
++                              : nullptr;
++      const bool have = vb && u64(instance) * 24 + 24 <= vb_bytes;
++      if (have) {
++        for (u32 a = 0; a < 6; ++a) {
++          const u8* p = vb + instance * 24 + a * 4;
++          const u32 bits = (u32(p[0]) << 24) | (u32(p[1]) << 16) | (u32(p[2]) << 8) | p[3];
++          std::memcpy(&box[a], &bits, 4);
++        }
++      }
++      const u32 c0 = std::to_underlying(xenos::Register::SHADER_CONSTANT_000_X);
++      f32 m[16];
++      for (u32 k = 0; k < 16; ++k) m[k] = regs.Get<f32>(c0 + k);
++      REXGPU_INFO(
++          "EN ftq inst {} host {} | first {} instance {} have {} | centre {:g} {:g} {:g} extent {:g} "
++          "{:g} {:g} | c0 {:g} {:g} {:g} {:g} c1 {:g} {:g} {:g} {:g} c2 {:g} {:g} {:g} {:g} c3 {:g} "
++          "{:g} {:g} {:g} | c254 {:g} {:g} {:g} {:g} c255 {:g} {:g} {:g} {:g} | vf1 {:08X} {:08X} "
++          "minv {} maxv {}",
++          en_frame_trace_.n - 1, active_occlusion_query_.host_index, first, instance,
++          static_cast<u32>(have), box[0], box[1], box[2], box[3], box[4], box[5], m[0], m[1], m[2],
++          m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15],
++          regs.Get<f32>(c0 + 254 * 4), regs.Get<f32>(c0 + 254 * 4 + 1),
++          regs.Get<f32>(c0 + 254 * 4 + 2), regs.Get<f32>(c0 + 254 * 4 + 3),
++          regs.Get<f32>(c0 + 255 * 4), regs.Get<f32>(c0 + 255 * 4 + 1),
++          regs.Get<f32>(c0 + 255 * 4 + 2), regs.Get<f32>(c0 + 255 * 4 + 3), vf_d0, vf_d1,
++          regs.Get<u32>(xenos::Register::VGT_MIN_VTX_INDX),
++          regs.Get<u32>(xenos::Register::VGT_MAX_VTX_INDX));
++      en_frame_trace_.results_to_log = 400;
++    }
++    if (active_occlusion_query_.valid && index_buffer_info && index_buffer_info->count <= 64) {
++      // The query's box: bounds of its vertices (vertex fetch constant 95, "vf0": three floats
++      // each) and the transform c0...c3, with the host query index its result will carry.
++      const u32 vf_d0 = regs.Get<u32>(fetch0 + 190), vf_d1 = regs.Get<u32>(fetch0 + 191);
++      const u32 vb_address = vf_d0 & 0x1FFFFFFC, vb_bytes = ((vf_d1 >> 2) & 0xFFFFFF) * 4;
++      const bool index32 = index_buffer_info->format == xenos::IndexFormat::kInt32;
++      const u32 index_bytes = index_buffer_info->count * (index32 ? 4 : 2);
++      const u8* indices =
++          GetPhysicalForWrite<u8>(physical_memory_, index_buffer_info->guest_base, index_bytes);
++      const u8* vb = vb_bytes ? GetPhysicalForWrite<u8>(physical_memory_, vb_address, vb_bytes)
++                              : nullptr;
++      f32 lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
++      const i32 base_vertex = static_cast<i32>(regs.Get<u32>(xenos::Register::VGT_INDX_OFFSET));
++      if (indices && vb) {
++        for (u32 k = 0; k < index_buffer_info->count; ++k) {
++          u32 index = index32 ? (u32(indices[4 * k]) << 24) | (u32(indices[4 * k + 1]) << 16) |
++                                    (u32(indices[4 * k + 2]) << 8) | indices[4 * k + 3]
++                              : (u32(indices[2 * k]) << 8) | indices[2 * k + 1];
++          index = static_cast<u32>(static_cast<i32>(index) + base_vertex);
++          if (u64(index) * 12 + 12 > vb_bytes) continue;
++          for (u32 a = 0; a < 3; ++a) {
++            const u8* p = vb + index * 12 + a * 4;
++            const u32 bits = (u32(p[0]) << 24) | (u32(p[1]) << 16) | (u32(p[2]) << 8) | p[3];
++            f32 v;
++            std::memcpy(&v, &bits, 4);
++            lo[a] = std::min(lo[a], v);
++            hi[a] = std::max(hi[a], v);
++          }
++        }
++      }
++      const u32 c0 = std::to_underlying(xenos::Register::SHADER_CONSTANT_000_X);
++      f32 m[16];
++      for (u32 k = 0; k < 16; ++k) m[k] = regs.Get<f32>(c0 + k);
++      REXGPU_INFO(
++          "EN ftq draw {} host {} | box {:g} {:g} {:g} .. {:g} {:g} {:g} | c0 {:g} {:g} {:g} {:g} "
++          "c1 {:g} {:g} {:g} {:g} c2 {:g} {:g} {:g} {:g} c3 {:g} {:g} {:g} {:g} | vf {:08X} {:08X} "
++          "ib {:08X} fmt {} end {}",
++          en_frame_trace_.n - 1, active_occlusion_query_.host_index, lo[0], lo[1], lo[2], hi[0],
++          hi[1], hi[2], m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11],
++          m[12], m[13], m[14], m[15], vf_d0, vf_d1, index_buffer_info->guest_base,
++          static_cast<u32>(index_buffer_info->format),
++          static_cast<u32>(index_buffer_info->endianness));
++      en_frame_trace_.results_to_log = 400;
++      if (vb && indices && vb_bytes <= 256) {
++        std::string hex;
++        for (u32 k = 0; k < vb_bytes; ++k) hex += std::format("{:02X}", vb[k]);
++        hex += " ib ";
++        for (u32 k = 0; k < index_bytes; ++k) hex += std::format("{:02X}", indices[k]);
++        REXGPU_INFO("EN ftq raw {} vb {}", en_frame_trace_.n - 1, hex);
++      }
++    }
+   }
+ 
+   u32 ps_param_gen_pos = UINT32_MAX;
+@@ -5055,6 +5192,11 @@ void VulkanCommandProcessor::ResolveOcclusionQueries() {
+     const PendingOcclusionQuery query = pending_occlusion_queries_.front();
+     pending_occlusion_queries_.pop_front();
+     const u64 real_samples = NormalizeOcclusionSamples(results[query.host_index]);
++    if (en_frame_trace_.results_to_log > 0) {
++      --en_frame_trace_.results_to_log;
++      REXGPU_INFO("EN ftq result host {} samples {} (raw {})", query.host_index, real_samples,
++                  results[query.host_index]);
++    }
+     occlusion_last_result_[query.sample_count_address] =
+         real_samples > UINT32_MAX ? UINT32_MAX : static_cast<u32>(real_samples);
+     if (rex::perf::OcclusionTagsInUse()) {
+@@ -5080,9 +5222,20 @@ void VulkanCommandProcessor::ResolveOcclusionQueries() {
+     // A record the title has reused since for a newer query gets that query's result only.
+     auto latest = occlusion_query_latest_.find(query.sample_count_address);
+     if (latest == occlusion_query_latest_.end() || latest->second != query.host_index) {
++      if (en_frame_trace_.results_to_log > 0) {
++        REXGPU_INFO("EN ftq dropped host {} record {:08X}: {}", query.host_index,
++                    query.sample_count_address,
++                    latest == occlusion_query_latest_.end()
++                        ? std::string("no newer use known")
++                        : std::format("record reused by host {}", latest->second));
++      }
+       continue;
+     }
+     occlusion_query_latest_.erase(latest);
++    if (en_frame_trace_.results_to_log > 0) {
++      REXGPU_INFO("EN ftq written host {} record {:08X}", query.host_index,
++                  query.sample_count_address);
++    }
+     WriteGuestOcclusionResult(query.sample_count_address,
+                               NormalizeOcclusionSamples(results[query.host_index]));
+   }
+@@ -5167,6 +5320,15 @@ void VulkanCommandProcessor::WriteGuestOcclusionResult(u32 sample_count_address,
+     return;
+   }
+   u32 clamped = samples > static_cast<u64>(UINT32_MAX) ? UINT32_MAX : static_cast<u32>(samples);
++  // EN_OCCLUSION_FORCE=<n>: every result the title gets is n (an experiment: 0 hides everything
++  // that depends on a query).
++  static const i64 forced = [] {
++    const char* v = std::getenv("EN_OCCLUSION_FORCE");
++    return v ? static_cast<i64>(std::strtoll(v, nullptr, 10)) : i64(-1);
++  }();
++  if (forced >= 0) {
++    clamped = static_cast<u32>(forced);
++  }
+   WriteSampleCounts(*sample_counts, clamped);
+ }
+ 

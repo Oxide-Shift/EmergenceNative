@@ -1,0 +1,53 @@
+Subject: Vulkan: EN_LOG_DEPTH_BIAS, the depth bias each draw runs with
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-30. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Diagnosis for the shadow think tank (docs/SHADOWS.md): whether 0052's slack reaches the
+ draws in question. EN_LOG_DEPTH_BIAS=1 logs every 5 s the draws, the depth-test-only draws and
+ how many got the slack, with the last constant factor; in a traced frame (EN_FRAME_TRACE_AT)
+ one "EN ftz <draw>" line per draw with depth enable, write, function and the bias it ran with.
+ Gears of War 3, Act III opening, slack 4: about 940 depth-test-only draws per 5 s, all given it.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 270df07..1753ee7 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -6148,6 +6148,39 @@ void VulkanCommandProcessor::UpdateDynamicState(
+           break;
+       }
+     }
++    // EN_LOG_DEPTH_BIAS=1: every 5 s, how many draws tested depth without writing it, how many
++    // got the slack and the last constant factor set; in a traced frame (EN_FRAME_TRACE_AT) also
++    // one "EN ftz" line per draw with the bias it ran with.
++    {
++      static const bool log_bias = [] {
++        const char* v = std::getenv("EN_LOG_DEPTH_BIAS");
++        return v && v[0] == '1';
++      }();
++      if (log_bias) {
++        static u64 test_only = 0, slacked = 0, all_draws = 0;
++        static auto last_log = std::chrono::steady_clock::now();
++        ++all_draws;
++        const bool is_test_only =
++            normalized_depth_control.z_enable && !normalized_depth_control.z_write_enable;
++        test_only += is_test_only ? 1 : 0;
++        slacked += (is_test_only && depth_test_only_slack != 0.0f) ? 1 : 0;
++        if (en_frame_trace_.on) {
++          REXGPU_INFO("EN ftz {} z {} zw {} zfunc {} bias const {:g} slope {:g}",
++                      en_frame_trace_.n - 1, u32(normalized_depth_control.z_enable),
++                      u32(normalized_depth_control.z_write_enable),
++                      u32(normalized_depth_control.zfunc), depth_bias_constant_factor,
++                      depth_bias_slope_factor);
++        }
++        const auto now = std::chrono::steady_clock::now();
++        if (now - last_log >= std::chrono::seconds(5)) {
++          last_log = now;
++          REXGPU_INFO(
++              "EN depth bias 5 s: {} draws, {} test-only, {} given slack {:g}; last const {:g}",
++              all_draws, test_only, slacked, depth_test_only_slack, depth_bias_constant_factor);
++          all_draws = test_only = slacked = 0;
++        }
++      }
++    }
+     // Compares the bit patterns so NaN does not invalidate on every draw.
+     dynamic_depth_bias_update_needed_ |= std::bit_cast<u32>(dynamic_depth_bias_constant_factor_) !=
+                                          std::bit_cast<u32>(depth_bias_constant_factor);

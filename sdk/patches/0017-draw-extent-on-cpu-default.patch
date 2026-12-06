@@ -1,0 +1,26 @@
+Subject: Estimate draw height on the CPU by default (host render target path)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-27. No third-party source.
+License: edits to the upstream file stay under its BSD-3-Clause terms.
+Reason: gpu.xenos.execute_unclipped_draw_vs_on_cpu defaulted to false. With it off, the height of
+ a draw that has no clipping is taken from the scissor, so a render target is assumed to own far
+ more EDRAM tiles than it really draws to. On the host render target ("fbo") Vulkan path, which is
+ the only one available without VK_EXT_fragment_shader_interlock (Adreno), every such draw then
+ copies its contents over the neighbouring render targets. In Gears of War 3 on the Windows
+ reference build (RTX 4070 Ti SUPER, fbo path) this was the red, posterised picture: the same
+ campaign frame has mean colour R103 G61 B59 with the setting off and R42 G43 B40 with it on,
+ against R43 G43 B40 on the accurate fsi path. Default is now true.
+
+diff --git a/src/gpu/xenos/xenos_settings.h b/src/gpu/xenos/xenos_settings.h
+index d8f88a2..3301018 100644
+--- a/src/gpu/xenos/xenos_settings.h
++++ b/src/gpu/xenos/xenos_settings.h
+@@ -65,7 +65,7 @@ class XenosSettings : public SettingOwner {
+   REX_SETTING(bool, half_pixel_offset, true, "Enable half pixel offset");
+   REX_SETTING(bool, resolve_resolution_scale_fill_half_pixel_offset, true,
+               "Fill half pixel offset during resolution scale resolve");
+-  REX_SETTING(bool, execute_unclipped_draw_vs_on_cpu, false,
++  REX_SETTING(bool, execute_unclipped_draw_vs_on_cpu, true,
+               "Execute the unclipped draw vertex shader on the CPU");
+   REX_SETTING(bool, execute_unclipped_draw_vs_on_cpu_with_scissor, false,
+               "Execute the unclipped draw vertex shader on the CPU with scissor");

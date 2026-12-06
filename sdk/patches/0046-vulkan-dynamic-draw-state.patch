@@ -1,0 +1,541 @@
+Subject: Vulkan: cull mode, front face and depth/stencil test state set at draw time
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-30. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Fewer pipelines to create at start and during play. Draws that differ only in cull mode,
+ front face, depth test/write/compare or stencil test and operations needed a pipeline each;
+ with gpu.vulkan.dynamic_draw_state (default on, host render target path, needs
+ VK_EXT_extended_dynamic_state or Vulkan 1.3) that state is dynamic: the pipeline cache looks
+ pipelines up by a reduced description (those fields cleared, a bit kept for whether depth was
+ used, which picks the float24 depth fragment shader) and hands the full values to the command
+ processor, which sets them per draw through one deferred command when they change, and again
+ after an external pipeline or a new submission. Storage keeps the full descriptions, so lists
+ stay valid with the setting off; at start they are reduced, and duplicates are created once
+ (Gears 3 master list 11,005 -> 8,675; Judgment 5,954 -> 4,691; Gears 2 3,568 -> 2,966;
+ Gears 1 3,734 -> 3,182). A new state combination of an existing reduced pipeline is not
+ written to storage. The device loads vkCmdSet{CullMode,FrontFace,DepthTestEnable,
+ DepthWriteEnable,DepthCompareOp,StencilTestEnable,StencilOp} (core or EXT) and records
+ extendedDynamicState in its properties.
+diff --git a/src/gpu/xenos/host/vulkan/functions/device_1_3_ext_extended_dynamic_state.inc b/src/gpu/xenos/host/vulkan/functions/device_1_3_ext_extended_dynamic_state.inc
+new file mode 100644
+index 0000000..550d798
+--- /dev/null
++++ b/src/gpu/xenos/host/vulkan/functions/device_1_3_ext_extended_dynamic_state.inc
+@@ -0,0 +1,17 @@
++/**
++ * @file        gpu/xenos/host/vulkan/functions/device_1_3_ext_extended_dynamic_state.inc
++ *
++ * The draw-time state setters of VK_EXT_extended_dynamic_state used by the pipeline cache
++ * (Emergence Native: cull mode, front face, depth and stencil state set at draw time).
++ *
++ * @license     BSD 3-Clause License
++ *              See LICENSE file in the project root for full license text.
++ */
++
++REX_VK_FUNCTION_PROMOTED(vkCmdSetCullModeEXT, vkCmdSetCullMode)
++REX_VK_FUNCTION_PROMOTED(vkCmdSetFrontFaceEXT, vkCmdSetFrontFace)
++REX_VK_FUNCTION_PROMOTED(vkCmdSetDepthTestEnableEXT, vkCmdSetDepthTestEnable)
++REX_VK_FUNCTION_PROMOTED(vkCmdSetDepthWriteEnableEXT, vkCmdSetDepthWriteEnable)
++REX_VK_FUNCTION_PROMOTED(vkCmdSetDepthCompareOpEXT, vkCmdSetDepthCompareOp)
++REX_VK_FUNCTION_PROMOTED(vkCmdSetStencilTestEnableEXT, vkCmdSetStencilTestEnable)
++REX_VK_FUNCTION_PROMOTED(vkCmdSetStencilOpEXT, vkCmdSetStencilOp)
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_device.cpp b/src/gpu/xenos/host/vulkan/vulkan_device.cpp
+index 82748e2..19dff61 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_device.cpp
++++ b/src/gpu/xenos/host/vulkan/vulkan_device.cpp
+@@ -147,6 +147,7 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
+   if (properties.apiVersion >= VK_MAKE_API_VERSION(0, 1, 1, 0)) {
+     REX_VK_STRUCT_PROMOTED_EXTENSION(KHR_maintenance4, 1, 3)
+     REX_VK_STRUCT_PROMOTED_EXTENSION(KHR_dynamic_rendering, 1, 3)
++    REX_VK_STRUCT_PROMOTED_EXTENSION(EXT_extended_dynamic_state, 1, 3)
+   }
+ 
+   if (with_swapchain) {
+@@ -286,6 +287,9 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
+   VulkanFeatures<VkPhysicalDeviceRobustness2FeaturesEXT,
+                  VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT>
+       features_ext_robustness2;
++  VulkanFeatures<VkPhysicalDeviceExtendedDynamicStateFeaturesEXT,
++                 VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT>
++      features_ext_extended_dynamic_state;
+   VulkanFeatures<VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT,
+                  VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT>
+       features_ext_graphics_pipeline_library;
+@@ -333,6 +337,10 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
+     if (device->extensions_.ext_EXT_robustness2) {
+       features_ext_robustness2.Link(supported_features_2, device_create_info);
+     }
++    if (device->extensions_.ext_1_3_EXT_extended_dynamic_state &&
++        properties.apiVersion < VK_MAKE_API_VERSION(0, 1, 3, 0)) {
++      features_ext_extended_dynamic_state.Link(supported_features_2, device_create_info);
++    }
+     if (device->extensions_.ext_EXT_graphics_pipeline_library &&
+         device->extensions_.ext_KHR_pipeline_library) {
+       features_ext_graphics_pipeline_library.Link(supported_features_2, device_create_info);
+@@ -676,6 +684,14 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
+     }
+   }
+ 
++  if (device->extensions_.ext_1_3_EXT_extended_dynamic_state) {
++    if (properties.apiVersion >= VK_MAKE_API_VERSION(0, 1, 3, 0)) {
++      device->properties_.extendedDynamicState = true;  // core in Vulkan 1.3, no feature bit
++    } else if (with_gpu_emulation) {
++      REX_VK_FEATURE_2(features_ext_extended_dynamic_state, extendedDynamicState)
++    }
++  }
++
+   if (device->extensions_.ext_EXT_graphics_pipeline_library &&
+       device->extensions_.ext_KHR_pipeline_library) {
+     if (with_gpu_emulation) {
+@@ -723,6 +739,7 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
+   if (properties.apiVersion >= VK_MAKE_API_VERSION(0, 1, 3, 0)) {
+ #include "gpu/xenos/host/vulkan/functions/device_1_3_khr_dynamic_rendering.inc"
+ #include "gpu/xenos/host/vulkan/functions/device_1_3_khr_maintenance4.inc"
++#include "gpu/xenos/host/vulkan/functions/device_1_3_ext_extended_dynamic_state.inc"
+   }
+ #undef REX_VK_FUNCTION_PROMOTED
+ 
+@@ -745,6 +762,9 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
+     if (device->extensions_.ext_1_3_KHR_maintenance4) {
+ #include "gpu/xenos/host/vulkan/functions/device_1_3_khr_maintenance4.inc"
+     }
++    if (device->extensions_.ext_1_3_EXT_extended_dynamic_state) {
++#include "gpu/xenos/host/vulkan/functions/device_1_3_ext_extended_dynamic_state.inc"
++    }
+   }
+   if (device->extensions_.ext_KHR_swapchain) {
+ #include "gpu/xenos/host/vulkan/functions/device_khr_swapchain.inc"
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_device.h b/src/gpu/xenos/host/vulkan/vulkan_device.h
+index e098799..c20fef3 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_device.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_device.h
+@@ -177,6 +177,10 @@ class VulkanDevice : public rex::NonCopyable {
+ 
+     bool nullDescriptor = false;
+ 
++    // VK_EXT_extended_dynamic_state (core in Vulkan 1.3)
++
++    bool extendedDynamicState = false;
++
+     // VK_EXT_graphics_pipeline_library
+ 
+     bool graphicsPipelineLibrary = false;
+@@ -212,6 +216,7 @@ class VulkanDevice : public rex::NonCopyable {
+     bool ext_EXT_robustness2 = false;
+     bool ext_1_3_KHR_maintenance4 = false;
+     bool ext_1_3_KHR_dynamic_rendering = false;
++    bool ext_1_3_EXT_extended_dynamic_state = false;
+     bool ext_KHR_pipeline_library = false;
+     bool ext_EXT_graphics_pipeline_library = false;
+   };
+@@ -239,6 +244,7 @@ class VulkanDevice : public rex::NonCopyable {
+ #include "gpu/xenos/host/vulkan/functions/device_1_1_khr_bind_memory2.inc"
+ #include "gpu/xenos/host/vulkan/functions/device_1_3_khr_maintenance4.inc"
+ #include "gpu/xenos/host/vulkan/functions/device_1_3_khr_dynamic_rendering.inc"
++#include "gpu/xenos/host/vulkan/functions/device_1_3_ext_extended_dynamic_state.inc"
+ #undef REX_VK_FUNCTION_PROMOTED
+ #undef REX_VK_FUNCTION
+   };
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_settings.h b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+index b742db0..b655241 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_settings.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+@@ -50,6 +50,13 @@ class VulkanSettings : public SettingOwner {
+               "samples (the pixel centre's depth). For titles that resolve depth from one 2x "
+               "sample and test 1x passes against it (Gears of War 1: black triangles on faces)",
+               kStartupOnly);
++  REX_SETTING(bool, dynamic_draw_state, true,
++              "Cull mode, front face and depth/stencil test state are set at draw time "
++              "(VK_EXT_extended_dynamic_state, core in Vulkan 1.3) instead of being part of each "
++              "pipeline, so draws that differ only in them share one pipeline (fewer pipelines "
++              "to create at start and during play). Host render target path only. Stored "
++              "pipeline lists keep the full state and stay usable with this off",
++              kStartupOnly);
+   REX_SETTING(bool, async_skip_draws, true,
+               "A pipeline met for the first time is created by the creation threads only and "
+               "its draws are left out until it is ready (the object appears a few frames late), "
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 09c1800..94c00d4 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -3508,6 +3508,8 @@ void VulkanCommandProcessor::BindExternalGraphicsPipeline(VkPipeline pipeline,
+                                                           bool keep_dynamic_depth_bias,
+                                                           bool keep_dynamic_blend_constants,
+                                                           bool keep_dynamic_stencil_mask_ref) {
++  // External pipelines have this state static; the next guest draw sets it again.
++  dynamic_draw_state_update_needed_ = true;
+   if (!keep_dynamic_depth_bias) {
+     dynamic_depth_bias_update_needed_ = true;
+   }
+@@ -4052,11 +4054,13 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+   // The pipeline needs the render target cache render pass and translates the shaders.
+   VkPipeline pipeline;
+   void* pipeline_handle = nullptr;
++  DeferredCommandBuffer::EnDrawState draw_state{};
+   if (!pipeline_cache_->ConfigurePipeline(vertex_shader_translation, pixel_shader_translation,
+                                           primitive_processing_result, normalized_depth_control,
+                                           normalized_color_mask,
+                                           render_target_cache_->GetLastUpdateRenderPassKey(),
+-                                          pipeline, pipeline_layout_provider, &pipeline_handle)) {
++                                          pipeline, pipeline_layout_provider, &pipeline_handle,
++                                          &draw_state)) {
+     return draw_fail("configure_pipeline");
+   }
+   bool pipeline_is_placeholder = false;
+@@ -4081,6 +4085,12 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     current_guest_graphics_pipeline_ = pipeline;
+     current_external_graphics_pipeline_ = VK_NULL_HANDLE;
+   }
++  if (pipeline_cache_->UsesDynamicDrawState() &&
++      (dynamic_draw_state_update_needed_ || !(draw_state == dynamic_draw_state_))) {
++    deferred_command_buffer_.CmdEnSetDrawState(draw_state);
++    dynamic_draw_state_ = draw_state;
++    dynamic_draw_state_update_needed_ = false;
++  }
+ 
+   // A layout change invalidates incompatible descriptor sets before the layout pointer updates.
+   auto pipeline_layout = static_cast<const PipelineLayout*>(pipeline_layout_provider);
+@@ -5520,6 +5530,7 @@ bool VulkanCommandProcessor::BeginSubmission(bool is_guest_command) {
+     deferred_upload_command_buffer_.Reset();
+     deferred_uploads_pending_ = false;
+ 
++    dynamic_draw_state_update_needed_ = true;
+     dynamic_viewport_update_needed_ = true;
+     dynamic_scissor_update_needed_ = true;
+     dynamic_depth_bias_update_needed_ = true;
+diff --git a/src/gpu/xenos/vulkan/command_processor.h b/src/gpu/xenos/vulkan/command_processor.h
+index a10a6d8..22627d4 100644
+--- a/src/gpu/xenos/vulkan/command_processor.h
++++ b/src/gpu/xenos/vulkan/command_processor.h
+@@ -800,6 +800,9 @@ class VulkanCommandProcessor : public CommandProcessor {
+   u32 dynamic_stencil_write_mask_back_ = UINT8_MAX;
+   u32 dynamic_stencil_reference_front_ = 0;
+   u32 dynamic_stencil_reference_back_ = 0;
++  /** gpu.vulkan.dynamic_draw_state: cull, front face and depth/stencil test state last set. */
++  DeferredCommandBuffer::EnDrawState dynamic_draw_state_{};
++  bool dynamic_draw_state_update_needed_ = true;
+   bool dynamic_viewport_update_needed_;
+   bool dynamic_scissor_update_needed_;
+   bool dynamic_depth_bias_update_needed_;
+diff --git a/src/gpu/xenos/vulkan/deferred_command_buffer.cpp b/src/gpu/xenos/vulkan/deferred_command_buffer.cpp
+index fdefb09..0bd3613 100644
+--- a/src/gpu/xenos/vulkan/deferred_command_buffer.cpp
++++ b/src/gpu/xenos/vulkan/deferred_command_buffer.cpp
+@@ -282,6 +282,20 @@ void DeferredCommandBuffer::Execute(VkCommandBuffer command_buffer) {
+                               args.depth_bias_clamp, args.depth_bias_slope_factor);
+       } break;
+ 
++      case Command::kEnSetDrawState: {
++        auto& args = *reinterpret_cast<const EnDrawState*>(stream);
++        dfn.vkCmdSetCullMode(command_buffer, args.cull_mode);
++        dfn.vkCmdSetFrontFace(command_buffer, args.front_face);
++        dfn.vkCmdSetDepthTestEnable(command_buffer, args.depth_test_enable);
++        dfn.vkCmdSetDepthWriteEnable(command_buffer, args.depth_write_enable);
++        dfn.vkCmdSetDepthCompareOp(command_buffer, args.depth_compare_op);
++        dfn.vkCmdSetStencilTestEnable(command_buffer, args.stencil_test_enable);
++        dfn.vkCmdSetStencilOp(command_buffer, VK_STENCIL_FACE_FRONT_BIT, args.front.failOp,
++                              args.front.passOp, args.front.depthFailOp, args.front.compareOp);
++        dfn.vkCmdSetStencilOp(command_buffer, VK_STENCIL_FACE_BACK_BIT, args.back.failOp,
++                              args.back.passOp, args.back.depthFailOp, args.back.compareOp);
++      } break;
++
+       case Command::kVkSetScissor: {
+         auto& args = *reinterpret_cast<const ArgsVkSetScissor*>(stream);
+         dfn.vkCmdSetScissor(command_buffer, args.first_scissor, args.scissor_count,
+diff --git a/src/gpu/xenos/vulkan/deferred_command_buffer.h b/src/gpu/xenos/vulkan/deferred_command_buffer.h
+index 23552ca..cb0ccbb 100644
+--- a/src/gpu/xenos/vulkan/deferred_command_buffer.h
++++ b/src/gpu/xenos/vulkan/deferred_command_buffer.h
+@@ -312,6 +312,27 @@ class DeferredCommandBuffer {
+     args.depth_bias_slope_factor = depth_bias_slope_factor;
+   }
+ 
++  // Cull mode, front face, depth and stencil test state as dynamic state
++  // (VK_EXT_extended_dynamic_state, core in Vulkan 1.3), all at once.
++  struct EnDrawState {
++    VkCullModeFlags cull_mode;
++    VkFrontFace front_face;
++    VkBool32 depth_test_enable;
++    VkBool32 depth_write_enable;
++    VkCompareOp depth_compare_op;
++    VkBool32 stencil_test_enable;
++    VkStencilOpState front;  // only the four operations: masks and reference are set apart
++    VkStencilOpState back;
++    bool operator==(const EnDrawState& other) const {
++      return std::memcmp(this, &other, sizeof(*this)) == 0;
++    }
++  };
++  void CmdEnSetDrawState(const EnDrawState& state) {
++    auto& args = *reinterpret_cast<EnDrawState*>(
++        WriteCommand(Command::kEnSetDrawState, sizeof(EnDrawState)));
++    args = state;
++  }
++
+   void CmdVkSetScissor(u32 first_scissor, u32 scissor_count, const VkRect2D* scissors) {
+     const size_t header_size = rex::RoundUpPow2(sizeof(ArgsVkSetScissor), alignof(VkRect2D));
+     u8* args_ptr = reinterpret_cast<u8*>(
+@@ -378,6 +399,7 @@ class DeferredCommandBuffer {
+     kVkResetQueryPool,
+     kVkSetBlendConstants,
+     kVkSetDepthBias,
++    kEnSetDrawState,
+     kVkSetScissor,
+     kVkSetStencilCompareMask,
+     kVkSetStencilReference,
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index 9ba63c4..ada2323 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -99,6 +99,13 @@ bool VulkanPipelineCache::Initialize() {
+   bool edram_fragment_shader_interlock =
+       render_target_cache_.GetPath() == RenderTargetCache::Path::kPixelShaderInterlock;
+ 
++  dynamic_draw_state_ = command_processor_.GetVulkanSettings().dynamic_draw_state.Get() &&
++                        vulkan_device->GetProperties().extendedDynamicState &&
++                        render_target_cache_.GetPath() ==
++                            RenderTargetCache::Path::kHostRenderTargets;
++  REXGPU_INFO("VulkanPipelineCache: cull, front face and depth/stencil state {}",
++              dynamic_draw_state_ ? "set at draw time" : "in each pipeline");
++
+   shader_translator_ = std::make_unique<SPIRVShaderTranslator>(
+       SPIRVShaderTranslator::Features(vulkan_device),
+       render_target_cache_.IsMSAA2xAttachmentsSupported(),
+@@ -421,7 +428,11 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+   pipeline_creations.reserve(pipeline_stored_descriptions.size());
+   for (const PipelineStoredDescription& pipeline_stored_description :
+        pipeline_stored_descriptions) {
+-    const PipelineDescription& pipeline_description = pipeline_stored_description.description;
++    // With the draw-time state, stored descriptions that differ only in it share one pipeline.
++    PipelineDescription pipeline_description = pipeline_stored_description.description;
++    if (dynamic_draw_state_) {
++      NormalizeForDynamicDrawState(pipeline_description);
++    }
+ 
+     auto find_it = pipelines_.find(pipeline_description);
+     if (find_it != pipelines_.end()) {
+@@ -446,7 +457,7 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+             : 0;
+     bool shader_writes_depth = creation_arguments.pixel_shader
+                                    ? creation_arguments.pixel_shader->GetShader().IsDepthWritten()
+-                                   : pipeline_description.depth_write_enable != 0;
++                                   : pipeline_stored_description.description.depth_write_enable != 0;
+     creation_arguments.priority = pipeline_priority::CalculatePipelinePriority(
+         bound_rts, shader_writes_color_targets, shader_writes_depth);
+     pipeline_creations.push_back(creation_arguments);
+@@ -949,12 +960,87 @@ bool VulkanPipelineCache::TranslateShaders(VulkanShader::VulkanTranslation* vert
+   return true;
+ }
+ 
++// gpu.vulkan.dynamic_draw_state. The values are those the pipeline would otherwise have had
++// (CreatePipeline's rasterization and depth/stencil state for the host render target path).
++DeferredCommandBuffer::EnDrawState VulkanPipelineCache::MakeDynamicDrawState(
++    const PipelineDescription& description) {
++  DeferredCommandBuffer::EnDrawState state;
++  std::memset(&state, 0, sizeof(state));
++  state.cull_mode = VK_CULL_MODE_NONE;
++  if (description.cull_front) {
++    state.cull_mode |= VK_CULL_MODE_FRONT_BIT;
++  }
++  if (description.cull_back) {
++    state.cull_mode |= VK_CULL_MODE_BACK_BIT;
++  }
++  state.front_face =
++      description.front_face_clockwise ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
++  state.depth_compare_op = VK_COMPARE_OP_NEVER;
++  if (description.depth_write_enable ||
++      description.depth_compare_op != xenos::CompareFunction::kAlways) {
++    state.depth_test_enable = VK_TRUE;
++    state.depth_write_enable = description.depth_write_enable ? VK_TRUE : VK_FALSE;
++    state.depth_compare_op = static_cast<VkCompareOp>(
++        static_cast<u32>(VK_COMPARE_OP_NEVER) + static_cast<u32>(description.depth_compare_op));
++  }
++  auto stencil_op = [](xenos::StencilOp op) {
++    return static_cast<VkStencilOp>(static_cast<u32>(VK_STENCIL_OP_KEEP) + static_cast<u32>(op));
++  };
++  auto compare_op = [](xenos::CompareFunction op) {
++    return static_cast<VkCompareOp>(static_cast<u32>(VK_COMPARE_OP_NEVER) + static_cast<u32>(op));
++  };
++  // Without the stencil test the operations are those of a zeroed VkStencilOpState, as in a
++  // pipeline's static state.
++  if (description.stencil_test_enable) {
++    state.stencil_test_enable = VK_TRUE;
++    state.front.failOp = stencil_op(description.stencil_front_fail_op);
++    state.front.passOp = stencil_op(description.stencil_front_pass_op);
++    state.front.depthFailOp = stencil_op(description.stencil_front_depth_fail_op);
++    state.front.compareOp = compare_op(description.stencil_front_compare_op);
++    state.back.failOp = stencil_op(description.stencil_back_fail_op);
++    state.back.passOp = stencil_op(description.stencil_back_pass_op);
++    state.back.depthFailOp = stencil_op(description.stencil_back_depth_fail_op);
++    state.back.compareOp = compare_op(description.stencil_back_compare_op);
++  }
++  return state;
++}
++
++// The lookup form of a description when that state is set at draw time.
++void VulkanPipelineCache::NormalizeForDynamicDrawState(PipelineDescription& description) {
++  description.en_depth_used = (description.depth_write_enable ||
++                               description.depth_compare_op != xenos::CompareFunction::kAlways)
++                                  ? 1
++                                  : 0;
++  description.cull_front = 0;
++  description.cull_back = 0;
++  description.front_face_clockwise = 0;
++  description.depth_write_enable = 0;
++  // kAlways with no write reads as "no depth test" everywhere; en_depth_used keeps the fact.
++  description.depth_compare_op = xenos::CompareFunction::kAlways;
++  description.stencil_test_enable = 0;
++  description.stencil_front_fail_op = xenos::StencilOp::kKeep;
++  description.stencil_front_pass_op = xenos::StencilOp::kKeep;
++  description.stencil_front_depth_fail_op = xenos::StencilOp::kKeep;
++  description.stencil_front_compare_op = xenos::CompareFunction::kNever;
++  description.stencil_back_fail_op = xenos::StencilOp::kKeep;
++  description.stencil_back_pass_op = xenos::StencilOp::kKeep;
++  description.stencil_back_depth_fail_op = xenos::StencilOp::kKeep;
++  description.stencil_back_compare_op = xenos::CompareFunction::kNever;
++}
++
++// Whether a pipeline's depth test or write is on (the float24 depth fragment shader choice).
++bool VulkanPipelineCache::IsDepthUsed(const PipelineDescription& description) {
++  return description.en_depth_used || description.depth_write_enable ||
++         description.depth_compare_op != xenos::CompareFunction::kAlways;
++}
++
+ bool VulkanPipelineCache::ConfigurePipeline(
+     VulkanShader::VulkanTranslation* vertex_shader, VulkanShader::VulkanTranslation* pixel_shader,
+     const PrimitiveProcessor::ProcessingResult& primitive_processing_result,
+     xenos::reg::RB_DEPTHCONTROL normalized_depth_control, u32 normalized_color_mask,
+     VulkanRenderTargetCache::RenderPassKey render_pass_key, VkPipeline& pipeline_out,
+-    const IPipelineLayoutProvider*& pipeline_layout_out, void** pipeline_handle_out) {
++    const IPipelineLayoutProvider*& pipeline_layout_out, void** pipeline_handle_out,
++    DeferredCommandBuffer::EnDrawState* draw_state_out) {
+ #if REXGPU_FINE_GRAINED_DRAW_SCOPES
+   REX_PROFILE_SCOPE("gpu");
+ #endif  // REXGPU_FINE_GRAINED_DRAW_SCOPES
+@@ -1000,6 +1086,16 @@ bool VulkanPipelineCache::ConfigurePipeline(
+                 static_cast<u32>(primitive_processing_result.host_primitive_reset_enabled),
+                 render_pass_key.key);
+   }
++  // With the draw-time state, pipelines are looked up and kept by the lookup form, and storage
++  // keeps the full description (lists stay usable with the setting off; at start they are
++  // reduced to their lookup forms).
++  const PipelineDescription stored_form = description;
++  if (dynamic_draw_state_) {
++    if (draw_state_out) {
++      *draw_state_out = MakeDynamicDrawState(description);
++    }
++    NormalizeForDynamicDrawState(description);
++  }
+   if (last_pipeline_ && last_pipeline_->first == description) {
+     VkPipeline last_pipeline = last_pipeline_->second.pipeline.load(std::memory_order_acquire);
+     const IPipelineLayoutProvider* last_pipeline_layout =
+@@ -1124,8 +1220,8 @@ bool VulkanPipelineCache::ConfigurePipeline(
+       std::lock_guard<std::mutex> lock(storage_.write_request_lock);
+       storage_.write_pipeline_queue.emplace_back();
+       PipelineStoredDescription& stored_description = storage_.write_pipeline_queue.back();
+-      stored_description.description_hash = description.GetHash();
+-      stored_description.description = description;
++      stored_description.description_hash = stored_form.GetHash();
++      stored_description.description = stored_form;
+     }
+     storage_.write_request_cond.notify_all();
+   }
+@@ -2940,8 +3036,7 @@ bool VulkanPipelineCache::CreatePipeline(const PipelineCreationArguments& creati
+       shader_stage_fragment.module = depth_only_fragment_shader_;
+     } else if (render_target_cache_.IsDepthFloat24ConvertedInPixelShader() &&
+                (description.render_pass_key.depth_and_color_used & 1) &&
+-               (description.depth_compare_op != xenos::CompareFunction::kAlways ||
+-                description.depth_write_enable) &&
++               IsDepthUsed(description) &&
+                description.render_pass_key.depth_format ==
+                    xenos::DepthRenderTargetFormat::kD24FS8) {
+       shader_stage_fragment.module = render_target_cache_.IsDepthFloat24Rounded()
+@@ -3193,7 +3288,7 @@ bool VulkanPipelineCache::CreatePipeline(const PipelineCreationArguments& creati
+     color_blend_state.pAttachments = color_blend_attachments;
+   }
+ 
+-  std::array<VkDynamicState, 7> dynamic_states;
++  std::array<VkDynamicState, 14> dynamic_states;
+   VkPipelineDynamicStateCreateInfo dynamic_state;
+   dynamic_state.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+   dynamic_state.pNext = nullptr;
+@@ -3210,6 +3305,17 @@ bool VulkanPipelineCache::CreatePipeline(const PipelineCreationArguments& creati
+     dynamic_states[dynamic_state.dynamicStateCount++] = VK_DYNAMIC_STATE_STENCIL_WRITE_MASK;
+     dynamic_states[dynamic_state.dynamicStateCount++] = VK_DYNAMIC_STATE_STENCIL_REFERENCE;
+   }
++  if (dynamic_draw_state_) {
++    // gpu.vulkan.dynamic_draw_state (host render targets only): the command processor sets
++    // these for every draw from the full description (MakeDynamicDrawState).
++    dynamic_states[dynamic_state.dynamicStateCount++] = VK_DYNAMIC_STATE_CULL_MODE;
++    dynamic_states[dynamic_state.dynamicStateCount++] = VK_DYNAMIC_STATE_FRONT_FACE;
++    dynamic_states[dynamic_state.dynamicStateCount++] = VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE;
++    dynamic_states[dynamic_state.dynamicStateCount++] = VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE;
++    dynamic_states[dynamic_state.dynamicStateCount++] = VK_DYNAMIC_STATE_DEPTH_COMPARE_OP;
++    dynamic_states[dynamic_state.dynamicStateCount++] = VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE;
++    dynamic_states[dynamic_state.dynamicStateCount++] = VK_DYNAMIC_STATE_STENCIL_OP;
++  }
+ 
+   VkPipelineTessellationStateCreateInfo tessellation_state = {};
+   if (tessellated) {
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.h b/src/gpu/xenos/vulkan/pipeline_cache.h
+index cb62f34..0c0ebb7 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.h
++++ b/src/gpu/xenos/vulkan/pipeline_cache.h
+@@ -42,6 +42,7 @@
+ #include <rex/platform/sync.h>
+ #include "gpu/xenos/primitive_processor.h"
+ #include <rex/xenos/register.h>
++#include "gpu/xenos/vulkan/deferred_command_buffer.h"
+ #include "gpu/xenos/vulkan/render_target_cache.h"
+ #include "gpu/xenos/vulkan/shader.h"
+ #include <rex/xenos/packet.h>
+@@ -99,7 +100,11 @@ class VulkanPipelineCache {
+       const PrimitiveProcessor::ProcessingResult& primitive_processing_result,
+       xenos::reg::RB_DEPTHCONTROL normalized_depth_control, u32 normalized_color_mask,
+       VulkanRenderTargetCache::RenderPassKey render_pass_key, VkPipeline& pipeline_out,
+-      const IPipelineLayoutProvider*& pipeline_layout_out, void** pipeline_handle_out = nullptr);
++      const IPipelineLayoutProvider*& pipeline_layout_out, void** pipeline_handle_out = nullptr,
++      DeferredCommandBuffer::EnDrawState* draw_state_out = nullptr);
++  /** gpu.vulkan.dynamic_draw_state in effect: ConfigurePipeline's draw_state_out must be set at
++   * draw time for every guest pipeline. */
++  bool UsesDynamicDrawState() const { return dynamic_draw_state_; }
+   bool IsCreatingPipelines() const;
+   void GetPipelineAndLayoutByHandle(void* handle, VkPipeline& pipeline_out,
+                                     const IPipelineLayoutProvider*& pipeline_layout_out,
+@@ -206,7 +211,14 @@ class VulkanPipelineCache {
+     xenos::StencilOp stencil_back_depth_fail_op : 3;
+     xenos::CompareFunction stencil_back_compare_op : 3;
+     u32 sample_rate_shading : 1;
+-    u32 padding : 19;
++    /**
++     * gpu.vulkan.dynamic_draw_state: set only in the lookup form of a description, where cull,
++     * front face and depth/stencil state are cleared (they are set at draw time): whether the
++     * full description had depth test or write (it picks the float24 depth fragment shader).
++     * Always 0 in stored descriptions.
++     */
++    u32 en_depth_used : 1;
++    u32 padding : 18;
+ 
+     /** Filled only for the attachments present in the render pass object. */
+     PipelineRenderTarget render_targets[xenos::kMaxColorRenderTargets];
+@@ -236,6 +248,13 @@ class VulkanPipelineCache {
+     u64 description_hash;
+     PipelineDescription description;
+   });
++
++  // gpu.vulkan.dynamic_draw_state: the draw-time values of a full description, its lookup form,
++  // and whether depth test or write is on in either form.
++  static DeferredCommandBuffer::EnDrawState MakeDynamicDrawState(
++      const PipelineDescription& description);
++  static void NormalizeForDynamicDrawState(PipelineDescription& description);
++  static bool IsDepthUsed(const PipelineDescription& description);
+   static_assert(std::is_trivially_copyable_v<PipelineStoredDescription> &&
+                 std::has_unique_object_representations_v<PipelineStoredDescription>);
+ 
+@@ -435,6 +454,7 @@ class VulkanPipelineCache {
+       creation_queue_;
+   size_t creation_threads_busy_ = 0;
+   bool startup_loading_ = false;
++  bool dynamic_draw_state_ = false;
+   std::unique_ptr<rex::platform::Event> creation_completion_event_;
+   bool creation_completion_set_event_ = false;
+   size_t creation_threads_shutdown_from_ = SIZE_MAX;

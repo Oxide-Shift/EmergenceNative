@@ -1,0 +1,39 @@
+Subject: XAM (Android): the app can tell the title it is hidden (system UI notification)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-30. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: With 0054 the game survives leaving the screen but keeps running unseen. The console
+ told titles when its system UI covered them (XN_SYS_UI, id 9, data 1; 0 when it closed), and
+ titles pause on it. The XAM library exports a JNI function for the app's surface view
+ (org.emergencenative.host.EnSurface.nativeGameHidden): it broadcasts that notification to the
+ running title, true when the surface is about to go, false when the game is back. Without a
+ running title nothing happens.
+diff --git a/src/xam/xam_notify.cpp b/src/xam/xam_notify.cpp
+index 625070b..c25f232 100644
+--- a/src/xam/xam_notify.cpp
++++ b/src/xam/xam_notify.cpp
+@@ -117,6 +117,24 @@ void XNotifyPositionUI_entry(u32 position) {
+ }  // namespace xam
+ }  // namespace rex
+ 
++#if defined(__ANDROID__)
++#include <jni.h>
++
++// The app tells the title that the system UI covers it (XN_SYS_UI, id 9: what the console sent
++// when the guide opened, and what titles pause on) while the game is not on the screen, and
++// that it is gone again when the game is back. Called by org.emergencenative.host.EnSurface
++// from the app's UI thread; without a running title nothing happens.
++extern "C" JNIEXPORT void JNICALL Java_org_emergencenative_host_EnSurface_nativeGameHidden(
++    JNIEnv*, jclass, jboolean hidden) {
++  rex::xam::XAMState* state = rex::xam::FindCurrentXAM();
++  if (!state) {
++    return;
++  }
++  REXXAM_INFO("Game {}: system UI notification {}", hidden ? "hidden" : "shown", hidden ? 1 : 0);
++  state->GetTitle().notifier.BroadcastNotification(0x9, hidden ? 1 : 0);
++}
++#endif
++
+ REX_XAM_BODY(__imp__XamNotifyCreateListener, rex::xam::XamNotifyCreateListener_entry)
+ REX_XAM_BODY(__imp__XamNotifyCreateListenerInternal,
+              rex::xam::XamNotifyCreateListenerInternal_entry)

@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package org.emergencenative.host;
+
+import android.content.Context;
+import android.util.Log;
+import android.view.SurfaceHolder;
+
+import org.libsdl.app.SDLSurface;
+
+import java.io.File;
+
+/**
+ * The game's surface view. Android takes the surface away whenever the game leaves the screen
+ * (Home, another app, Settings, sleep) and hands out a new one when it comes back. The runtime's
+ * presenter must let go of the old window before it is released and be given the new one, or it
+ * paints into an abandoned window and the game dies (2026-11-30, Judgment on the Thor).
+ *
+ * The two native functions live in the runtime's graphics library (SDK patch 0054). That library
+ * is opened by the runtime itself after the game starts, so it is bound here on first use; with
+ * a runtime that does not have them the calls are skipped and nothing else changes.
+ */
+final class EnSurface extends SDLSurface {
+    private static final String TAG = "EmergenceHost";
+    private final File graphicsLibrary;
+    private boolean bound, unavailable;
+
+    EnSurface(Context context, File graphicsLibrary) {
+        super(context);
+        this.graphicsLibrary = graphicsLibrary;
+    }
+
+    private static native void nativeSurfaceLost();
+
+    private static native void nativeSurfaceReady(Object surface);
+
+    // In the runtime's XAM library (loaded by the host at start; SDK patch 0055): tells the game
+    // the system UI covers it, which is what console games pause on, and that it is gone again.
+    private static native void nativeGameHidden(boolean hidden);
+
+    private static boolean pauseUnavailable;
+
+    private static void gameHidden(boolean hidden) {
+        if (pauseUnavailable) return;
+        try {
+            nativeGameHidden(hidden);
+        } catch (UnsatisfiedLinkError e) {
+            pauseUnavailable = true;
+            Log.w(TAG, "this runtime cannot tell the game it is hidden: " + e.getMessage());
+        }
+    }
+
+    // The session panel (Home/Mode or Back) is a translucent screen over the game: the surface stays, so nothing
+    // above ever told the game it was covered and it played on under the panel (owner, 2026-12-02: "overlay isn't
+    // pausing the game"). The host says so here; while the panel is open a returning surface does not un-pause.
+    private static volatile boolean panelOpen;
+
+    static void panel(boolean open) {
+        panelOpen = open;
+        gameHidden(open);
+    }
+
+    // SDK patch 0065: the driver's pipeline cache to its file, now.
+    private static native void nativeSaveCaches();
+
+    /**
+     * Before the host ends the process without the engine's shutdown (End session): has the
+     * runtime write what the driver compiled in this session, so the next start does not
+     * compile it again. Waits at most maxMillis; a save still running then is cut off by the
+     * end of the process, which leaves the previous file (it is written beside it and renamed).
+     */
+    void saveCaches(long maxMillis) {
+        if (!bind()) return;
+        Thread saver = new Thread(() -> {
+            try {
+                nativeSaveCaches();
+            } catch (UnsatisfiedLinkError e) {
+                Log.w(TAG, "this runtime cannot save its caches on request: " + e.getMessage());
+            }
+        }, "en-save-caches");
+        long start = System.currentTimeMillis();
+        saver.start();
+        try {
+            saver.join(maxMillis);
+        } catch (InterruptedException ignored) {
+        }
+        Log.i(TAG, "caches saved before the end of the session: " + (saver.isAlive() ? "not finished after " : "")
+                + (System.currentTimeMillis() - start) + " ms");
+    }
+
+    private boolean bind() {
+        if (bound || unavailable) return bound;
+        if (graphicsLibrary == null || !graphicsLibrary.isFile()) {
+            unavailable = true;
+            return false;
+        }
+        try {
+            // Already open in this process (the runtime opened it): this only makes its
+            // functions visible to this class.
+            System.load(graphicsLibrary.getAbsolutePath());
+            bound = true;
+        } catch (UnsatisfiedLinkError e) {
+            unavailable = true;
+            Log.w(TAG, "surface hand-over not available: " + e.getMessage());
+        }
+        return bound;
+    }
+
+    @Override
+    public void surfaceDestroyed(SurfaceHolder holder) {
+        gameHidden(true);
+        // First, while the window still exists: the presenter finishes its frame and lets go.
+        if (bind()) {
+            try {
+                nativeSurfaceLost();
+            } catch (UnsatisfiedLinkError e) {
+                unavailable = true;
+                bound = false;
+                Log.w(TAG, "this runtime has no surface hand-over: " + e.getMessage());
+            }
+        }
+        super.surfaceDestroyed(holder);
+    }
+
+    @Override
+    public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+        super.surfaceChanged(holder, format, width, height);
+        if (bind()) {
+            try {
+                nativeSurfaceReady(holder.getSurface());
+            } catch (UnsatisfiedLinkError e) {
+                unavailable = true;
+                bound = false;
+                Log.w(TAG, "this runtime has no surface hand-over: " + e.getMessage());
+            }
+        }
+        if (!panelOpen) gameHidden(false);
+    }
+}

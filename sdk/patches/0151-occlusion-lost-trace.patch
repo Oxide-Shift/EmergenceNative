@@ -1,0 +1,105 @@
+Subject: EN_OCCLUSION_LOST_TRACE: sampled trace of lost occlusion uses
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-05. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 1 loses 30-40% of its occlusion uses (Thor ch39, PC ch54): waiting reads dropped
+ because the completed fence passed their stamp, and reads whose end is no longer among those kept.
+ Stamp reach and repeat reads did not change the counts. With EN_OCCLUSION_LOST_TRACE=<n> (default
+ 0, off) the first n events of each kind are logged as "EN olt" lines: "passed" (a waiting read
+ dropped at an end), "gone" (a read with no end left to claim) and "end" (each query end), with the
+ record as given and as kept, the stamp or fence, and the record's kept ends (fence:claimed) and
+ waiting stamps. Diagnostic only; nothing changes when it is off.
+diff --git a/src/base/frame_events.cpp b/src/base/frame_events.cpp
+index 05b7b7e..1d2e09e 100644
+--- a/src/base/frame_events.cpp
++++ b/src/base/frame_events.cpp
+@@ -7,11 +7,13 @@
+  */
+ 
+ #include <rex/perf/frame_events.h>
++#include <rex/logging/log_category.h>
+ 
+ #include <chrono>
+ #include <cstdio>
+ #include <cstdlib>
+ #include <deque>
++#include <format>
+ #include <mutex>
+ #include <string>
+ #include <thread>
+@@ -342,6 +344,40 @@ bool StampMatches(u32 fence_at_end, u32 stamp) {
+   return below >= 1 && below <= reach;
+ }
+ 
++// SDK 0151, EN_OCCLUSION_LOST_TRACE=<n>: the first n events of each kind as "EN olt" lines: a waiting
++// read dropped because the fence passed it (lost_why[1]), a read whose end is no longer kept
++// (lost_why[3]), and each end. Each line carries the record (as given and as kept), the stamp or
++// fence, and the record's kept ends as fence:claimed and its waiting reads' stamps.
++u32 LostTraceLimit() {
++  static const u32 n = [] {
++    const char* v = std::getenv("EN_OCCLUSION_LOST_TRACE");
++    const int i = v ? std::atoi(v) : 0;
++    return static_cast<u32>(i < 0 ? 0 : i);
++  }();
++  return n;
++}
++
++bool LostTraceTake(u32 kind) {
++  static u32 taken[3] = {};
++  if (taken[kind] >= LostTraceLimit()) {
++    return false;
++  }
++  ++taken[kind];
++  return true;
++}
++
++std::string LostTraceState(const Record& e) {
++  std::string out = " | ends";
++  for (const End& end : e.ends) {
++    out += std::format(" {}:{}", end.fence, end.gen ? 1 : 0);
++  }
++  out += " | waiting";
++  for (const Pending& p : e.pending) {
++    out += std::format(" {}", p.stamp);
++  }
++  return out;
++}
++
+ u32 ReadFence() {
+   const u32* fence = g_fence.load(std::memory_order_relaxed);
+   if (!fence) {
+@@ -383,6 +419,11 @@ void OcclusionQueryEnded(u32 record, u32 host_index) {
+       break;
+     }
+     if (static_cast<int32_t>(fence - it->stamp) >= 0) {
++      if (LostTraceLimit() && LostTraceTake(0)) {
++        REXLOG_INFO("EN olt passed record {:08X} key {:08X} stamp {} fence {} (fence - stamp {}){}",
++                    record, record & kRecordMask, it->stamp, fence,
++                    static_cast<int32_t>(fence - it->stamp), LostTraceState(e));
++      }
+       r.generations.erase(it->gen);
+       it = e.pending.erase(it);
+       ++r.lost;
+@@ -391,6 +432,10 @@ void OcclusionQueryEnded(u32 record, u32 host_index) {
+     }
+     ++it;
+   }
++  if (LostTraceLimit() && LostTraceTake(2)) {
++    REXLOG_INFO("EN olt end record {:08X} key {:08X} fence {} host {}{}", record,
++                record & kRecordMask, fence, host_index, LostTraceState(e));
++  }
+   e.ends.push_back(end);
+   if (e.ends.size() > kEndsKept) {
+     e.ends.pop_front();
+@@ -508,6 +553,11 @@ bool OcclusionQueryRegister(u64 tag, const u32* records, u32 count, u32 stamp, b
+         ++r.lost_why[2];
+       }
+     } else {
++      if (LostTraceLimit() && LostTraceTake(1)) {
++        REXLOG_INFO("EN olt gone record {:08X} key {:08X} stamp {} reached {} part {}/{} fence now {}{}",
++                    records[i], records[i] & kRecordMask, stamp, reached ? 1 : 0, i, count,
++                    ReadFence(), LostTraceState(e));
++      }
+       r.generations.erase(gen_id);  // its end is gone from what is kept
+       ++r.lost;
+       ++r.lost_why[3];

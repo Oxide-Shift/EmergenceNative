@@ -1,0 +1,501 @@
+Subject: Vulkan: shared memory uploads no longer end the render pass; render pass, transfer and query shape counts in the frame log
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-29. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: A shared memory upload is a buffer copy, which may not be recorded inside a render pass,
+ so every upload ended the current render pass. Gears of War 3 fills dynamic vertex buffers
+ between its draws: 350 to 1,500 uploads a frame, and as many render passes (measured on the
+ Windows reference build over 4,000 frames: correlation of render passes with uploads 0.99 to
+ 1.00). A tiled GPU (Adreno with Turnip) pays for every render pass in full. An upload to pages
+ that nothing in the open submission has read or written gives the same result when it runs
+ before everything else of the submission, so it is now recorded in a second deferred command
+ buffer that is executed first, between two buffer barriers, and the render pass stays open.
+ Pages are tracked per submission (every requested range, and every range the GPU writes:
+ memexport, resolves); an upload to a page already touched in the submission is done in order
+ as before. gpu.vulkan.hoist_memory_uploads (default true) switches it off for comparison.
+ Reference build, Gears of War 3, one cutscene, medians of 60 frames: 430 render passes a frame
+ before, 220 after, all 378 uploads moved; the picture measures the same (pc_look.py).
+ The frame log line (gpu.vulkan.hitch_log_ms) gains "render passes N, transfers N, uploads moved
+ ahead N", and the five-second occlusion line is followed by "OCCLUSION shapes:", the commonest
+ kinds of query by draws and indices (in Gears 3 every query is one draw of 36 indices, lights
+ and objects alike).
+ Not measured on a device at the time of writing.
+
+diff --git a/include/rex/perf/frame_events.h b/include/rex/perf/frame_events.h
+index c8fe554..b3940a2 100644
+--- a/include/rex/perf/frame_events.h
++++ b/include/rex/perf/frame_events.h
+@@ -44,6 +44,12 @@ struct FrameEvents {
+   std::atomic<u32> draws{0};
+   std::atomic<u64> draw_us{0};
+   std::atomic<u32> copies{0};
++  /** Host render passes begun, and render-target ownership transfers drawn (a tiled GPU pays
++      for every pass; a transfer is a pass of its own). */
++  std::atomic<u32> render_passes{0};
++  std::atomic<u32> transfers{0};
++  /** Shared memory uploads recorded ahead of the submission instead of ending the render pass. */
++  std::atomic<u32> memory_uploads_hoisted{0};
+   std::atomic<u64> copy_us{0};
+   std::atomic<u32> submissions{0};
+   std::atomic<u64> submission_us{0};
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_settings.h b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+index 6e39135..d082884 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_settings.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+@@ -37,6 +37,9 @@ class VulkanSettings : public SettingOwner {
+               "When a title stops waiting for an occlusion result, answer \"hidden\" if that was "
+               "the last real result of the record (the behaviour before 2026-11-29: objects drop "
+               "out of the picture). For comparison only");
++  REX_SETTING(bool, hoist_memory_uploads, true,
++              "Run shared memory uploads to pages the open submission has not touched before "
++              "everything else of the submission, so they do not end the render pass");
+   REX_SETTING(i32, hitch_log_ms, 0,
+               "Log what the engine did in every presented frame that took at least this many "
+               "milliseconds (pipelines created, shaders translated, textures loaded, files read, "
+diff --git a/src/gpu/xenos/shared_memory.cpp b/src/gpu/xenos/shared_memory.cpp
+index 7db4abe..2fa379b 100644
+--- a/src/gpu/xenos/shared_memory.cpp
++++ b/src/gpu/xenos/shared_memory.cpp
+@@ -438,11 +438,9 @@ bool SharedMemory::RequestRanges(const std::pair<u32, u32>* ranges, size_t count
+   REX_PROFILE_PLOT("gpu/shared_memory/request_ranges_upload_count",
+                    static_cast<u32>(upload_ranges_.size()));
+ 
+-  if (upload_ranges_.empty()) {
+-    return true;
+-  }
+-
+-  return UploadRanges(upload_ranges_);
++  bool uploaded = upload_ranges_.empty() || UploadRanges(upload_ranges_);
++  OnRangesRequested(merged_ranges);
++  return uploaded;
+ }
+ 
+ bool SharedMemory::RequestRange(u32 start, u32 length) {
+diff --git a/src/gpu/xenos/shared_memory.h b/src/gpu/xenos/shared_memory.h
+index 7ff20e2..0eba0a2 100644
+--- a/src/gpu/xenos/shared_memory.h
++++ b/src/gpu/xenos/shared_memory.h
+@@ -149,6 +149,9 @@ class REX_GPU_XENOS_API SharedMemory : public rex::NonCopyable, public IPhysical
+    * @param upload_page_ranges The page ranges as start and count pairs.
+    */
+   virtual bool UploadRanges(const std::vector<std::pair<u32, u32>>& upload_page_ranges) = 0;
++  /** Called after a request has been served (and uploaded where needed): byte offset and length
++      of every range the caller is about to use. */
++  virtual void OnRangesRequested(const std::vector<std::pair<u32, u32>>& /*ranges*/) {}
+ 
+  private:
+   IPhysicalMemory& physical_memory_;
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index b3063d2..2d70492 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -565,6 +565,7 @@ VulkanCommandProcessor::VulkanCommandProcessor(VulkanXenosGraphicsDriver* graphi
+                                                IGuestInterrupts& interrupts)
+     : CommandProcessor(graphics_system, info, memory, watch, interrupts),
+       deferred_command_buffer_(*this),
++      deferred_upload_command_buffer_(*this),
+       transient_descriptor_allocator_uniform_buffer_(
+           static_cast<const gpu::vulkan::VulkanProvider*>(graphics_system->GetProvider())
+               ->GetVulkanDevice(),
+@@ -583,6 +584,10 @@ VulkanCommandProcessor::VulkanCommandProcessor(VulkanXenosGraphicsDriver* graphi
+ 
+ VulkanCommandProcessor::~VulkanCommandProcessor() = default;
+ 
++bool VulkanCommandProcessor::HoistMemoryUploads() const {
++  return GetVulkanSettings().hoist_memory_uploads.Get();
++}
++
+ const VulkanSettings& VulkanCommandProcessor::GetVulkanSettings() const {
+   return static_cast<const VulkanXenosGraphicsDriver*>(graphics_system_)->GetVulkanSettings();
+ }
+@@ -1914,6 +1919,8 @@ void VulkanCommandProcessor::ShutdownContext() {
+   sparse_memory_binds_.clear();
+ 
+   deferred_command_buffer_.Reset();
++    deferred_upload_command_buffer_.Reset();
++    deferred_uploads_pending_ = false;
+   for (const auto& command_buffer_pair : command_buffers_submitted_) {
+     dfn.vkDestroyCommandPool(device, command_buffer_pair.second.pool, nullptr);
+   }
+@@ -2201,6 +2208,9 @@ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32
+     const u32 copies = events.copies.exchange(0);
+     const u64 copy_us = events.copy_us.exchange(0);
+     const u32 submissions = events.submissions.exchange(0);
++    const u32 render_passes = events.render_passes.exchange(0);
++    const u32 transfers = events.transfers.exchange(0);
++    const u32 uploads_hoisted = events.memory_uploads_hoisted.exchange(0);
+     const u64 submission_us = events.submission_us.exchange(0);
+     events.gpu_waits.exchange(0);
+     const u64 gpu_wait_us = events.gpu_wait_us.exchange(0);
+@@ -2215,12 +2225,12 @@ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32
+             "memory uploads {} ({} ms), textures created {} ({} ms), "
+             "game-requested waits {} ({} ms), presenting {} ms, "
+             "memory calls {} ({} ms), draws {} ({} ms), copies {} ({} ms), submissions {} ({} ms), "
+-            "waiting for the GPU {} ms",
++            "waiting for the GPU {} ms, render passes {}, transfers {}, uploads moved ahead {}",
+             frame_ms, pipelines, pipeline_us / 1000, queued, shaders, shader_us / 1000, textures,
+             texture_us / 1000, reads, read_bytes / 1024, read_us / 1000, skipped, idle_us / 1000, uploads,
+             upload_us / 1000, created, create_us / 1000, guest_waits, guest_wait_us / 1000,
+             swap_us / 1000, memory_calls, memory_call_us / 1000, draws, draw_us / 1000, copies,
+-            copy_us / 1000, submissions, submission_us / 1000, gpu_wait_us / 1000);
++            copy_us / 1000, submissions, submission_us / 1000, gpu_wait_us / 1000, render_passes, transfers, uploads_hoisted);
+       }
+     }
+     last_present = now;
+@@ -2744,7 +2754,8 @@ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32
+           render_pass_begin_info.renderArea.extent.height = guest_output_height;
+           render_pass_begin_info.clearValueCount = 0;
+           render_pass_begin_info.pClearValues = nullptr;
+-          deferred_command_buffer_.CmdVkBeginRenderPass(&render_pass_begin_info,
++          rex::perf::GetFrameEvents().render_passes.fetch_add(1, std::memory_order_relaxed);
++    deferred_command_buffer_.CmdVkBeginRenderPass(&render_pass_begin_info,
+                                                         VK_SUBPASS_CONTENTS_INLINE);
+ 
+           VkViewport viewport;
+@@ -3021,6 +3032,7 @@ void VulkanCommandProcessor::SubmitBarriersAndEnterRenderTargetCacheRenderPass(
+     rendering_info.pColorAttachments = color_attachment_count ? color_attachments : nullptr;
+     rendering_info.pDepthAttachment = has_depth ? &depth_attachment : nullptr;
+     rendering_info.pStencilAttachment = has_stencil ? &stencil_attachment : nullptr;
++    rex::perf::GetFrameEvents().render_passes.fetch_add(1, std::memory_order_relaxed);
+     deferred_command_buffer_.CmdVkBeginRendering(&rendering_info);
+   } else {
+     VkRenderPassBeginInfo render_pass_begin_info;
+@@ -3033,6 +3045,7 @@ void VulkanCommandProcessor::SubmitBarriersAndEnterRenderTargetCacheRenderPass(
+     render_pass_begin_info.renderArea.extent = framebuffer->host_extent;
+     render_pass_begin_info.clearValueCount = 0;
+     render_pass_begin_info.pClearValues = nullptr;
++    rex::perf::GetFrameEvents().render_passes.fetch_add(1, std::memory_order_relaxed);
+     deferred_command_buffer_.CmdVkBeginRenderPass(&render_pass_begin_info,
+                                                   VK_SUBPASS_CONTENTS_INLINE);
+   }
+@@ -3113,6 +3126,7 @@ void VulkanCommandProcessor::SubmitBarriersAndEnterRenderTargetCacheRenderPass(
+     rendering_info.pColorAttachments = transfer_dest_is_depth ? nullptr : &color_attachment;
+     rendering_info.pDepthAttachment = transfer_dest_is_depth ? &depth_attachment : nullptr;
+     rendering_info.pStencilAttachment = transfer_dest_is_depth ? &stencil_attachment : nullptr;
++    rex::perf::GetFrameEvents().render_passes.fetch_add(1, std::memory_order_relaxed);
+     deferred_command_buffer_.CmdVkBeginRendering(&rendering_info);
+   } else {
+     VkRenderPassBeginInfo render_pass_begin_info;
+@@ -3125,6 +3139,7 @@ void VulkanCommandProcessor::SubmitBarriersAndEnterRenderTargetCacheRenderPass(
+     render_pass_begin_info.renderArea.extent = framebuffer->host_extent;
+     render_pass_begin_info.clearValueCount = 0;
+     render_pass_begin_info.pClearValues = nullptr;
++    rex::perf::GetFrameEvents().render_passes.fetch_add(1, std::memory_order_relaxed);
+     deferred_command_buffer_.CmdVkBeginRenderPass(&render_pass_begin_info,
+                                                   VK_SUBPASS_CONTENTS_INLINE);
+   }
+@@ -3464,6 +3479,10 @@ Shader* VulkanCommandProcessor::LoadShader(xenos::ShaderType shader_type,
+ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index_count,
+                                        IndexBuffer* index_buffer_info, bool major_mode_explicit) {
+   rex::perf::EventTimer draw_timer(rex::perf::GetFrameEvents().draw_us, rex::perf::GetFrameEvents().draws);
++  if (active_occlusion_query_.valid) {
++    ++active_occlusion_query_.draws;
++    active_occlusion_query_.indices += index_count;
++  }
+   // Results the GPU has finished are collected while drawing too, not only between submissions:
+   // a long run of draws would otherwise leave them unread while the title waits for them.
+   if (!pending_occlusion_queries_.empty() && (++occlusion_poll_counter_ & 31) == 0) {
+@@ -4769,6 +4788,8 @@ bool VulkanCommandProcessor::EndGuestOcclusionQuery(u32 sample_count_address) {
+   }
+ 
+   u32 host_index = active_occlusion_query_.host_index;
++  const u32 query_draws = active_occlusion_query_.draws;
++  const u32 query_indices = active_occlusion_query_.indices;
+   active_occlusion_query_ = {};
+ 
+   if (!BeginSubmission(true)) {
+@@ -4786,6 +4807,8 @@ bool VulkanCommandProcessor::EndGuestOcclusionQuery(u32 sample_count_address) {
+   // The result is read when this submission has completed (ResolveOcclusionQueries). Ending the
+   // submission and waiting for the GPU here, once per query, stalls the frame.
+   pending_occlusion_queries_.push_back({GetCurrentSubmission(), sample_count_address, host_index});
++  pending_occlusion_queries_.back().draws = query_draws;
++  pending_occlusion_queries_.back().indices = query_indices;
+   occlusion_query_latest_[sample_count_address] = host_index;
+   occlusion_queries_ended_in_submission_ = true;
+   return true;
+@@ -4880,6 +4903,12 @@ void VulkanCommandProcessor::ResolveOcclusionQueries() {
+     occlusion_last_result_[query.sample_count_address] =
+         real_samples > UINT32_MAX ? UINT32_MAX : static_cast<u32>(real_samples);
+     ++occlusion_resolved_total_;
++    {
++      auto& shape = occlusion_shapes_[(std::min<u32>(query.draws, 0xFFF) << 20) |
++                                      std::min<u32>(query.indices, 0xFFFFF)];
++      ++shape.first;
++      shape.second += real_samples != 0;
++    }
+     if (query.answered_early) {
+       ++occlusion_early_total_;
+       if (query.early_known_hidden) {
+@@ -4915,6 +4944,21 @@ void VulkanCommandProcessor::LogOcclusionEarlyAnswers() {
+                 occlusion_resolved_total_, occlusion_early_total_, occlusion_early_known_hidden_,
+                 occlusion_early_wrongly_hidden_);
+   }
++  {
++    // The commonest shapes of query, to tell bounding boxes from light sprites and the like.
++    std::vector<std::pair<u32, std::pair<u32, u32>>> shapes(occlusion_shapes_.begin(), occlusion_shapes_.end());
++    std::sort(shapes.begin(), shapes.end(),
++              [](const auto& a, const auto& b) { return a.second.first > b.second.first; });
++    std::string text;
++    for (size_t i = 0; i < shapes.size() && i < 8; ++i) {
++      text += std::format(" [{} draw(s), {} indices: {} queries, {} visible]", shapes[i].first >> 20,
++                          shapes[i].first & 0xFFFFF, shapes[i].second.first, shapes[i].second.second);
++    }
++    if (!text.empty()) {
++      REXGPU_INFO("OCCLUSION shapes:{}", text);
++    }
++    occlusion_shapes_.clear();
++  }
+   occlusion_resolved_total_ = occlusion_early_total_ = occlusion_early_known_hidden_ =
+       occlusion_early_wrongly_hidden_ = 0;
+ }
+@@ -5121,6 +5165,8 @@ bool VulkanCommandProcessor::BeginSubmission(bool is_guest_command) {
+ 
+     // The deferred command buffer submits to the real one at the end, after async pipelines finish.
+     deferred_command_buffer_.Reset();
++    deferred_upload_command_buffer_.Reset();
++    deferred_uploads_pending_ = false;
+ 
+     dynamic_viewport_update_needed_ = true;
+     dynamic_scissor_update_needed_ = true;
+@@ -5364,6 +5410,31 @@ bool VulkanCommandProcessor::EndSubmission(bool is_swap) {
+     if (dfn.vkBeginCommandBuffer(command_buffer.buffer, &command_buffer_begin_info) != VK_SUCCESS) {
+       REXGPU_FAIL(false, "Failed to begin a Vulkan command buffer");
+     }
++    if (deferred_uploads_pending_) {
++      // Shared memory uploads to pages nothing in this submission had touched before: all of
++      // them first, between two barriers that cover every way the buffer is used.
++      const VkAccessFlags any_access =
++          VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT | VK_ACCESS_SHADER_READ_BIT |
++          VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
++      VkBufferMemoryBarrier upload_barrier = {};
++      upload_barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
++      upload_barrier.srcAccessMask = any_access;
++      upload_barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
++      upload_barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++      upload_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++      upload_barrier.buffer = shared_memory_->GetBuffer();
++      upload_barrier.offset = 0;
++      upload_barrier.size = VK_WHOLE_SIZE;
++      dfn.vkCmdPipelineBarrier(command_buffer.buffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
++                               VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 1, &upload_barrier, 0,
++                               nullptr);
++      deferred_upload_command_buffer_.Execute(command_buffer.buffer);
++      upload_barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
++      upload_barrier.dstAccessMask = any_access;
++      dfn.vkCmdPipelineBarrier(command_buffer.buffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
++                               VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 1, &upload_barrier, 0,
++                               nullptr);
++    }
+     deferred_command_buffer_.Execute(command_buffer.buffer);
+     if (dfn.vkEndCommandBuffer(command_buffer.buffer) != VK_SUCCESS) {
+       REXGPU_FAIL(false, "Failed to end a Vulkan command buffer");
+diff --git a/src/gpu/xenos/vulkan/command_processor.h b/src/gpu/xenos/vulkan/command_processor.h
+index f6d44da..10ba4cf 100644
+--- a/src/gpu/xenos/vulkan/command_processor.h
++++ b/src/gpu/xenos/vulkan/command_processor.h
+@@ -147,6 +147,11 @@ class VulkanCommandProcessor : public CommandProcessor {
+     REX_ASSERT(submission_open_);
+     return deferred_command_buffer_;
+   }
++  bool HoistMemoryUploads() const;
++  DeferredCommandBuffer& GetDeferredUploadCommandBuffer() {
++    deferred_uploads_pending_ = true;
++    return deferred_upload_command_buffer_;
++  }
+ 
+   bool IsSubmissionOpen() const { return submission_open_; }
+   u64 GetCurrentSubmission() const {
+@@ -557,6 +562,9 @@ class VulkanCommandProcessor : public CommandProcessor {
+   std::vector<CommandBuffer> command_buffers_writable_;
+   std::deque<std::pair<u64, CommandBuffer>> command_buffers_submitted_;
+   DeferredCommandBuffer deferred_command_buffer_;
++  /** Shared memory uploads that run before everything else of the submission. */
++  DeferredCommandBuffer deferred_upload_command_buffer_;
++  bool deferred_uploads_pending_ = false;
+ 
+   std::vector<VkSparseMemoryBind> sparse_memory_binds_;
+   std::vector<SparseBufferBind> sparse_buffer_binds_;
+@@ -725,6 +733,9 @@ class VulkanCommandProcessor : public CommandProcessor {
+     u32 sample_count_address = 0;
+     u32 host_index = UINT32_MAX;
+     bool valid = false;
++    /** What the title drew inside the query: number of draws, their index counts added up. */
++    u32 draws = 0;
++    u32 indices = 0;
+   } active_occlusion_query_;
+   /** Ended guest queries whose result the GPU has not produced yet, oldest first. */
+   struct PendingOcclusionQuery {
+@@ -735,7 +746,13 @@ class VulkanCommandProcessor : public CommandProcessor {
+     bool answered_early = false;
+     /** With answered_early: the last real result of the record at that moment was "hidden". */
+     bool early_known_hidden = false;
++    /** Copied from the active query when it ended. */
++    u32 draws = 0;
++    u32 indices = 0;
+   };
++  /** For the log: per shape of query (draws << 20 | indices), how many resolved and how many of
++      them the GPU reported visible, since the last log line. */
++  std::unordered_map<u32, std::pair<u32, u32>> occlusion_shapes_;
+   /** Early answers since the last log line: all, those whose record was last known hidden, and of
+       those the ones the GPU then reported visible (what answering "hidden" would have removed
+       from the picture). Logged every five seconds with hitch_log_ms. */
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.cpp b/src/gpu/xenos/vulkan/render_target_cache.cpp
+index cde597a..477223f 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.cpp
++++ b/src/gpu/xenos/vulkan/render_target_cache.cpp
+@@ -24,6 +24,7 @@
+ 
+ #include <SPIRV/GLSL.std.450.h>
+ 
++#include <rex/perf/frame_events.h>
+ #include <rex/assert.h>
+ #include "gpu/xenos/pipeline/shader/spirv_builder.h"
+ #include "gpu/xenos/pipeline/shader/spirv_translator.h"
+@@ -4436,6 +4437,8 @@ void VulkanRenderTargetCache::PerformTransfersAndResolveClears(
+ 
+       bool need_stencil_bit_draws =
+           dest_rt_key.is_depth && !vulkan_device->GetExtensions().ext_EXT_shader_stencil_export;
++      rex::perf::GetFrameEvents().transfers.fetch_add(static_cast<u32>(current_transfers.size()),
++                                                      std::memory_order_relaxed);
+       current_transfer_invocations_.clear();
+       current_transfer_invocations_.reserve(current_transfers.size()
+                                             << static_cast<u32>(need_stencil_bit_draws));
+diff --git a/src/gpu/xenos/vulkan/shared_memory.cpp b/src/gpu/xenos/vulkan/shared_memory.cpp
+index 6e48df9..eda5a17 100644
+--- a/src/gpu/xenos/vulkan/shared_memory.cpp
++++ b/src/gpu/xenos/vulkan/shared_memory.cpp
+@@ -185,12 +185,68 @@ void VulkanSharedMemory::CompletedSubmissionUpdated() {
+ 
+ void VulkanSharedMemory::EndSubmission() {
+   upload_buffer_pool_->FlushWrites();
++  if (used_word_first_ <= used_word_last_) {
++    std::fill(used_pages_.begin() + used_word_first_, used_pages_.begin() + used_word_last_ + 1, 0);
++  }
++  used_word_first_ = UINT32_MAX;
++  used_word_last_ = 0;
++}
++
++void VulkanSharedMemory::MarkPagesUsed(u32 byte_offset, u32 byte_length) {
++  if (!byte_length) {
++    return;
++  }
++  if (used_pages_.empty()) {
++    used_pages_.resize((kBufferSize >> GetPageSizeLog2()) >> 6);
++  }
++  const u32 page_first = byte_offset >> GetPageSizeLog2();
++  const u32 page_last =
++      std::min<u64>(u64(byte_offset) + byte_length - 1, kBufferSize - 1) >> GetPageSizeLog2();
++  for (u32 page = page_first; page <= page_last;) {
++    const u32 word = page >> 6;
++    const u32 last_in_word = std::min(page_last, (word << 6) + 63);
++    const u32 count = last_in_word - page + 1;
++    const u64 bits = (count == 64 ? ~u64(0) : ((u64(1) << count) - 1)) << (page & 63);
++    used_pages_[word] |= bits;
++    page = last_in_word + 1;
++  }
++  used_word_first_ = std::min(used_word_first_, page_first >> 6);
++  used_word_last_ = std::max(used_word_last_, page_last >> 6);
++}
++
++bool VulkanSharedMemory::AnyPageUsed(u32 page_first, u32 page_count) const {
++  if (used_pages_.empty() || !page_count) {
++    return false;
++  }
++  const u32 page_last = page_first + page_count - 1;
++  for (u32 page = page_first; page <= page_last;) {
++    const u32 word = page >> 6;
++    const u32 last_in_word = std::min(page_last, (word << 6) + 63);
++    const u32 count = last_in_word - page + 1;
++    const u64 bits = (count == 64 ? ~u64(0) : ((u64(1) << count) - 1)) << (page & 63);
++    if (used_pages_[word] & bits) {
++      return true;
++    }
++    page = last_in_word + 1;
++  }
++  return false;
++}
++
++void VulkanSharedMemory::OnRangesRequested(const std::vector<std::pair<u32, u32>>& ranges) {
++  for (const std::pair<u32, u32>& range : ranges) {
++    MarkPagesUsed(range.first, range.second);
++  }
+ }
+ 
+ void VulkanSharedMemory::Use(Usage usage, std::pair<u32, u32> written_range) {
+   written_range.first = std::min(written_range.first, kBufferSize);
+   written_range.second = std::min(written_range.second, kBufferSize - written_range.first);
+   REX_ASSERT(usage != Usage::kRead || !written_range.second);
++  if (written_range.second && usage != Usage::kTransferDestination) {
++    // The GPU writes here in this submission (memexport, a resolve): a later upload to the
++    // same pages must stay behind it.
++    MarkPagesUsed(written_range.first, written_range.second);
++  }
+   if (last_usage_ != usage || last_written_range_.second) {
+     VkPipelineStageFlags src_stage_mask, dst_stage_mask;
+     VkAccessFlags src_access_mask, dst_access_mask;
+@@ -259,14 +315,30 @@ bool VulkanSharedMemory::UploadRanges(const std::vector<std::pair<u32, u32>>& up
+   }
+   rex::perf::EventTimer event_timer(rex::perf::GetFrameEvents().memory_upload_us,
+                                     rex::perf::GetFrameEvents().memory_uploads);
+-  // The ranges are sorted, so front and back bound the barrier.
+-  Use(Usage::kTransferDestination,
+-      std::make_pair(upload_page_ranges.front().first << GetPageSizeLog2(),
+-                     (upload_page_ranges.back().first + upload_page_ranges.back().second -
+-                      upload_page_ranges.front().first)
+-                         << GetPageSizeLog2()));
+-  command_processor_.SubmitBarriers(true);
+-  DeferredCommandBuffer& command_buffer = command_processor_.GetDeferredCommandBuffer();
++  // An upload is a buffer copy, which may not be recorded inside a render pass. Done in order,
++  // every upload therefore ends the current render pass, and a title that fills dynamic vertex
++  // buffers between its draws (Gears of War 3: 400 to 1,500 uploads a frame) makes as many
++  // render passes, each of which a tiled GPU pays for in full. If nothing in the open submission
++  // has read or written the pages yet, the copy gives the same result when it runs before
++  // everything else in the submission: it is recorded apart and executed first, and the render
++  // pass stays open.
++  bool hoist = command_processor_.HoistMemoryUploads();
++  for (size_t i = 0; hoist && i < upload_page_ranges.size(); ++i) {
++    hoist = !AnyPageUsed(upload_page_ranges[i].first, upload_page_ranges[i].second);
++  }
++  if (!hoist) {
++    // The ranges are sorted, so front and back bound the barrier.
++    Use(Usage::kTransferDestination,
++        std::make_pair(upload_page_ranges.front().first << GetPageSizeLog2(),
++                       (upload_page_ranges.back().first + upload_page_ranges.back().second -
++                        upload_page_ranges.front().first)
++                           << GetPageSizeLog2()));
++    command_processor_.SubmitBarriers(true);
++  } else {
++    rex::perf::GetFrameEvents().memory_uploads_hoisted.fetch_add(1, std::memory_order_relaxed);
++  }
++  DeferredCommandBuffer& command_buffer = hoist ? command_processor_.GetDeferredUploadCommandBuffer()
++                                                : command_processor_.GetDeferredCommandBuffer();
+   u64 submission_current = command_processor_.GetCurrentSubmission();
+   bool successful = true;
+   upload_regions_.clear();
+diff --git a/src/gpu/xenos/vulkan/shared_memory.h b/src/gpu/xenos/vulkan/shared_memory.h
+index e3040bf..7829d64 100644
+--- a/src/gpu/xenos/vulkan/shared_memory.h
++++ b/src/gpu/xenos/vulkan/shared_memory.h
+@@ -57,6 +57,7 @@ class VulkanSharedMemory : public SharedMemory {
+   bool AllocateSparseHostGPUMemoryRange(u32 offset_allocations, u32 length_allocations) override;
+ 
+   bool UploadRanges(const std::vector<std::pair<u32, u32>>& upload_page_ranges) override;
++  void OnRangesRequested(const std::vector<std::pair<u32, u32>>& ranges) override;
+ 
+  private:
+   void GetUsageMasks(Usage usage, VkPipelineStageFlags& stage_mask,
+@@ -75,6 +76,14 @@ class VulkanSharedMemory : public SharedMemory {
+ 
+   std::unique_ptr<gpu::vulkan::VulkanUploadBufferPool> upload_buffer_pool_;
+   std::vector<VkBufferCopy> upload_regions_;
++
++  // Pages that something in the open submission has read or written. An upload to a page that
++  // is not among them can run before everything else in the submission (see UploadRanges).
++  void MarkPagesUsed(u32 byte_offset, u32 byte_length);
++  bool AnyPageUsed(u32 page_first, u32 page_count) const;
++  std::vector<u64> used_pages_;
++  u32 used_word_first_ = UINT32_MAX;
++  u32 used_word_last_ = 0;
+ };
+ 
+ }  // namespace rex::gpu::vulkan

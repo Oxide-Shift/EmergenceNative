@@ -1,0 +1,138 @@
+Subject: Diagnostic: draws whose vertex fetches reach past the size their buffers declare
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: to test the suspicion behind 0109. EN_VFETCH_LOG=1 (environment, off by default): per draw
+ and vertex binding, the highest index the draw can reach (index data or count, VGT_INDX_OFFSET,
+ VGT_MAX_VTX_INDX) times the stride plus the furthest attribute, against the fetch constant's size.
+ One line per shader and binding that exceeds it (40 at most) and a 5 s count.
+ It over-counts shaders that compute their own fetch index: in Gears 3 "Abandon Ship" the only
+ hits are the occlusion box shader 8357E10A55770032 (36 indices over 3-vertex buffers), 15 to 20%
+ of all bindings, and no other shader. So no real over-read is shown for Gears 3 there.
+diff --git a/src/gpu/xenos/pipeline/shader/shader.h b/src/gpu/xenos/pipeline/shader/shader.h
+index bbb5c72..30b0979 100644
+--- a/src/gpu/xenos/pipeline/shader/shader.h
++++ b/src/gpu/xenos/pipeline/shader/shader.h
+@@ -694,6 +694,8 @@ class REX_GPU_XENOS_API Shader : public rex::NonCopyable {
+   const std::string& GetUcodeDisassembly() const { return ucode_disassembly_; }
+ 
+   const std::vector<TextureBinding>& GetTextureBindings() const { return texture_bindings_; }
++  /** EN (EN_VFETCH_LOG): the vertex buffers the shader fetches from, with stride and attributes. */
++  const std::vector<VertexBinding>& GetVertexBindings() const { return vertex_bindings_; }
+ 
+   const ConstantRegisterMap& GetConstantRegisterMap() const { return constant_register_map_; }
+ 
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 5207827..3ca13bb 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -11,6 +11,7 @@
+ 
+ #include <algorithm>
+ #include <array>
++#include <unordered_set>
+ #include <bit>
+ #include <cstdlib>
+ #include <map>
+@@ -4473,6 +4474,101 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     return draw_fail("update_bindings");
+   }
+ 
++  {
++    // EN_VFETCH_LOG=1 (diagnostic): does a draw read past the size its vertex buffers declare? For
++    // each binding the vertex shader fetches from: the highest vertex index the draw can reach
++    // (the index data, or the count for an auto-indexed draw, limited by VGT_MAX_VTX_INDX) times
++    // the stride, plus the furthest attribute, against the fetch constant's size.
++    static const bool en_vfetch_log = [] {
++      const char* value = std::getenv("EN_VFETCH_LOG");
++      return value && *value && *value != '0';
++    }();
++    if (en_vfetch_log) {
++      static u64 en_draws = 0, en_bindings = 0, en_over = 0, en_over_page = 0;
++      static u32 en_over_max = 0, en_examples = 0;
++      static auto en_logged = std::chrono::steady_clock::now();
++      auto format_bytes = [](xenos::VertexFormat format) -> u32 {
++        switch (static_cast<u32>(format)) {
++          case 26: case 32: case 34: case 37: return 8;
++          case 35: case 38: return 16;
++          case 57: return 12;
++          default: return 4;
++        }
++      };
++      u32 max_index = 0;
++      bool max_known = true;
++      if (index_buffer_info) {
++        const u32 count = static_cast<u32>(index_buffer_info->count);
++        const bool wide = index_buffer_info->format == xenos::IndexFormat::kInt32;
++        const u8* data = GetPhysicalForRead<u8>(physical_memory_, index_buffer_info->guest_base,
++                                                count * (wide ? 4 : 2));
++        if (!data || count > 300000) {
++          max_known = false;
++        } else {
++          const bool swap = index_buffer_info->endianness != xenos::Endian::kNone;
++          for (u32 k = 0; k < count; ++k) {
++            u32 value;
++            if (wide) {
++              std::memcpy(&value, data + k * 4, 4);
++              value = swap ? rex::byte_swap(value) : value;
++              if (value == 0xFFFFFFFFu) continue;
++            } else {
++              u16 narrow;
++              std::memcpy(&narrow, data + k * 2, 2);
++              narrow = swap ? rex::byte_swap(narrow) : narrow;
++              if (narrow == 0xFFFF) continue;
++              value = narrow;
++            }
++            max_index = std::max(max_index, value);
++          }
++        }
++      } else {
++        max_index = index_count ? index_count - 1 : 0;
++      }
++      max_index += regs.Get<xenos::reg::VGT_INDX_OFFSET>().indx_offset;
++      max_index = std::min(max_index, regs.Get<xenos::reg::VGT_MAX_VTX_INDX>().max_indx);
++      ++en_draws;
++      if (max_known) {
++        for (const Shader::VertexBinding& binding : vertex_shader->GetVertexBindings()) {
++          const xenos::VertexFetch fetch = regs.GetVertexFetch(binding.fetch_constant);
++          u32 furthest = 0;
++          for (const auto& attribute : binding.attributes) {
++            furthest = std::max(furthest, static_cast<u32>(attribute.fetch_instr.attributes.offset) * 4 +
++                                              format_bytes(attribute.fetch_instr.attributes.data_format));
++          }
++          const u64 needed = static_cast<u64>(max_index) * binding.stride_words * 4 + furthest;
++          const u64 declared = static_cast<u64>(fetch.size) << 2;
++          ++en_bindings;
++          if (needed > declared) {
++            ++en_over;
++            const u32 over = static_cast<u32>(std::min<u64>(needed - declared, UINT32_MAX));
++            en_over_max = std::max(en_over_max, over);
++            const u64 end = (static_cast<u64>(fetch.address) << 2) + declared;
++            en_over_page += ((end - 1) >> 12) != ((end + over - 1) >> 12);
++            static std::unordered_set<u64> en_seen;
++            if (en_examples < 40 && en_seen.insert(vertex_shader->GetUcodeDataHash() * 131 + binding.fetch_constant).second) {
++              ++en_examples;
++              REXGPU_INFO("EN vfetch over-read: vs {:016X} binding {} at {:08X}, declared {} bytes, the draw "
++                          "reaches {} ({} past the end): max index {}, stride {} bytes, furthest "
++                          "attribute ends at {}, {} indices, primitive {}",
++                          vertex_shader->GetUcodeDataHash(), binding.fetch_constant, fetch.address << 2,
++                          declared, needed, over, max_index, binding.stride_words * 4, furthest,
++                          index_count, static_cast<u32>(prim_type));
++            }
++          }
++        }
++      }
++      const auto en_now = std::chrono::steady_clock::now();
++      if (en_now - en_logged > std::chrono::seconds(5)) {
++        en_logged = en_now;
++        REXGPU_INFO("EN vfetch 5 s: {} draws, {} vertex bindings, {} read past their declared size "
++                    "({} of them into the next page), furthest {} bytes past",
++                    en_draws, en_bindings, en_over, en_over_page, en_over_max);
++        en_draws = en_bindings = en_over = en_over_page = 0;
++        en_over_max = 0;
++      }
++    }
++  }
+   const Shader::ConstantRegisterMap& constant_map_vertex = vertex_shader->GetConstantRegisterMap();
+   for (u32 i = 0; i < rex::CountOf(constant_map_vertex.vertex_fetch_bitmap); ++i) {
+     u32 vfetch_bits_remaining = constant_map_vertex.vertex_fetch_bitmap[i];

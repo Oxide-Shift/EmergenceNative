@@ -1,0 +1,31 @@
+Subject: Vulkan: stencil bit transfers from a depth source never tested the source stencil
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native fix, 2026-11-27. No third-party source.
+License: edits to the upstream file stay under its BSD-3-Clause terms.
+Reason: Without VK_EXT_shader_stencil_export the render target cache copies stencil with eight
+ passes that each set one bit and discard where the source bit is clear. For a depth source the
+ transfer shader binds only the stencil texture, and the code that builds the packed value
+ was reached only when a depth texture exists, so the shader had nothing to test and never
+ discarded: every pass set its bit in every sample, leaving stencil 0xFF after each depth to
+ depth ownership transfer. In Gears of War 3 that showed as white and black speckle on
+ characters and geometry on hosts without the extension (NVIDIA on Windows; reproduced on
+ the AYN Thor by ignoring the extension). The stencil value is now used as the packed value in
+ that case. Hosts with the extension are unaffected.
+
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.cpp b/src/gpu/xenos/vulkan/render_target_cache.cpp
+index 388026e..8c6a55a 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.cpp
++++ b/src/gpu/xenos/vulkan/render_target_cache.cpp
+@@ -3427,6 +3427,12 @@ VkShaderModule VulkanRenderTargetCache::GetTransferShader(TransferShaderKey key)
+                                         builder.makeUintConstant(8), builder.makeUintConstant(24));
+         }
+       }
++    } else if (mode.output == TransferOutput::kStencilBit && source_stencil[0] != spv::NoResult) {
++      // Depth source in a stencil bit pass: only the stencil texture is bound (no depth texture),
++      // so the branch above is not taken. Without this the shader had no value to test, never
++      // discarded, and every pass set its bit in every sample (stencil 0xFF after each depth to
++      // depth transfer on hosts without VK_EXT_shader_stencil_export).
++      packed = source_stencil[0];
+     }
+     switch (mode.output) {
+       case TransferOutput::kColor: {

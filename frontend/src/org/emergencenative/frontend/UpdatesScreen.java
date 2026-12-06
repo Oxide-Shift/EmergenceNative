@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package org.emergencenative.frontend;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.text.DateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+
+/**
+ * Updates, all in one place: Emergence Native itself, each game's code, the engine parts and the graphics
+ * driver. One button brings everything up to date; a game that is already on the device updates in place
+ * with no system prompt, and can be put back to the version before. Only the launcher's own update goes
+ * through Android's installer (one question, then the app restarts).
+ */
+final class UpdatesScreen extends Screens.Screen {
+    private TextView status;
+    private Meter meter;
+    private boolean busy;
+
+    UpdatesScreen(MainActivity a) { super(a); }
+    @Override Screens.Screen fresh() { return new UpdatesScreen(a); }
+    @Override void scene(BreachView b) { b.scene(0.6f, 1.14f, 130, 0.5f, 0f, Art.TALONS, Ui.BLOOD); }
+
+    static String name(Packs.Pack p) {
+        if (p.kind.equals("game")) { Games.Game g = Games.byId(p.id); return g.id.equals(p.id) ? g.title : p.id; }
+        return p.kind.equals("runtime") ? "Engine" : "Graphics driver";
+    }
+
+    @Override View build() {
+        ScrollView[] s = new ScrollView[1];
+        LinearLayout col = page(s);
+        col.addView(header(T.t("Settings"), T.t("Updates")));
+        final Packs.Index ix = Packs.index;
+
+        // A failed look keeps the last good list on screen, so it must say it failed: "Checked <old date>" alone read
+        // as if the press did nothing (owner's video, 2026-12-05).
+        String checked = ix == null ? "" : T.t("Checked ") + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date(ix.fetched));
+        status = Ui.text(a.ui, ix == null ? (Packs.problem != null ? Packs.problem : T.t("Looking for updates..."))
+                : Packs.problem != null ? Packs.problem + "  " + checked : checked, 14, Packs.problem != null ? Ui.ACCENT_TEXT : Ui.MUTED);
+        Kit.add(col, status, -1, -2, 12);
+        meter = new Meter(a.ui);
+        meter.setVisibility(View.INVISIBLE);
+        Kit.add(col, meter, -1, Ui.dp(6), 8);
+
+        final ArrayList<Packs.Pack> due = new ArrayList<>();
+        if (ix != null) for (Packs.Pack p : ix.packs) if (p.installed > 0 && p.newer()) due.add(p);
+        boolean self = SelfUpdate.newer(a, ix);
+        View all = Kit.button(a.ui, due.isEmpty() && !self ? T.t("Check again") : due.size() + (self ? 1 : 0) == 1 ? T.t("Update now") : T.t("Update everything"),
+                Plate.PRIMARY, v -> { if (due.isEmpty() && !self) recheck(); else chain(new ArrayList<>(due), self); });
+        // With no update source in this build a "Check again" could never find anything: it is left out.
+        if (!(Packs.off && ix == null)) { Kit.add(col, all, -2, Ui.dp(58), 12); focus = all; }
+
+        if (ix != null) {
+            Kit.add(col, Ui.eyebrow(a.ui, T.t("This app"), Ui.ACCENT_TEXT), -2, -2, 22);
+            Kit.add(col, Kit.row(a.ui, null, "Emergence Native", self ? T.t("Version ") + ix.launcherVersion + T.t(" is ready. Android asks once, then the app restarts")
+                    : T.t("You have the newest version"), self ? T.t("Update  ") + Games.size(ix.launcherSize) : a.version(), self ? v -> chain(new ArrayList<>(), true) : null), -1, -2, 8);
+            boolean head = false;
+            for (final Packs.Pack p : ix.packs) {
+                // Engine parts and the driver come along with the game that needs them; they are listed only once they are here.
+                if (!p.kind.equals("game") && p.installed == 0) continue;
+                if (!head) { Kit.add(col, Ui.eyebrow(a.ui, T.t("Games"), Ui.ACCENT_TEXT), -2, -2, 22); head = true; }
+                String sub, value;
+                if (p.needsLauncher()) { sub = T.t("Version ") + p.version + T.t(" needs a newer Emergence Native. Update the app first"); value = T.t("Waiting"); }
+                else if (p.installed == 0) { sub = T.t("Not on this device yet. Fetch it, then point it at your own copy of the game"); value = T.t("Get  ") + Games.size(p.size); }
+                else if (p.newer()) { sub = T.t("Version ") + p.version + (p.notes.isEmpty() ? "" : ": " + p.notes); value = T.t("Update  ") + Games.size(p.size); }
+                else { sub = T.t("Up to date") + (Packs.canRollback(a, p.kind, p.id) ? T.t(". Press to go back to the version before") : ""); value = p.version; }
+                final boolean act = !p.needsLauncher() && (p.installed == 0 || p.newer());
+                Kit.add(col, Kit.row(a.ui, null, name(p), sub, value, act ? v -> { ArrayList<Packs.Pack> one = new ArrayList<>(); one.add(p); chain(one, false); }
+                        : Packs.canRollback(a, p.kind, p.id) ? v -> undo(p) : null), -1, -2, 8);
+            }
+        }
+        Kit.add(col, Ui.text(a.ui, T.t("Games update inside the app: nothing else to install, and nothing to close but the game itself. Every download is checked against Emergence Native's own signature before it is used."), 13.5f, Ui.MUTED), -1, -2, 16);
+        if (ix == null && Packs.problem == null) Packs.check(a, true, () -> { if (!a.isFinishing() && status.isAttachedToWindow()) a.refresh(); });
+        // A list from a while ago may name versions that were since replaced: look again as the page opens.
+        else if (ix != null && Packs.installing == 0 && System.currentTimeMillis() - ix.fetched > Packs.FRESH)
+            status.post(this::recheck);
+        return s[0];
+    }
+
+    private void recheck() {
+        if (busy) return;
+        status.setText(T.t("Looking for updates..."));
+        Packs.check(a, true, () -> { if (!a.isFinishing() && status.isAttachedToWindow()) a.refresh(); });
+    }
+
+    /** One after another: the packs, then (last, because it restarts the app) the launcher itself. */
+    private void chain(final ArrayList<Packs.Pack> todo, final boolean self) {
+        if (busy && meter.getVisibility() == View.VISIBLE && todo.isEmpty() && !self) return;
+        busy = true;
+        meter.setVisibility(View.VISIBLE);
+        if (!todo.isEmpty()) {
+            final Packs.Pack p = todo.remove(0);
+            Packs.install(a, p, (key, done, total, stage) -> {
+                Packs.Pack q = Packs.index == null ? null : Packs.index.find(key.substring(0, key.indexOf('/')), key.substring(key.indexOf('/') + 1));
+                status.setText(stage + " " + (q == null ? key : name(q)) + (stage.equals(T.t("Downloading")) ? "  " + Games.size(done) + T.t(" of ") + Games.size(total) : ""));
+                meter.set(total <= 0 ? 0 : done / (float) total);
+            }, err -> {
+                if (a.isFinishing()) return;
+                if (err != null) {
+                    busy = false;
+                    // A newer list replaced the one on screen while the player looked: say so in words, fetch the list
+                    // again, and leave one press to finish. Any other failure also refreshes the list.
+                    String why = err.equals("stale") ? T.t("A newer version replaced it while this page was open. The list is fresh again: press Update once more.")
+                            : sentence(err);
+                    Screens.info(a, name(p) + T.t(" was not updated"), why + T.t(" The version you had is untouched."));
+                    recheck();
+                    return;
+                }
+                busy = false;   // this one is done; without this the guard at the top takes the last step for a second press
+                chain(todo, self);
+            });
+            return;
+        }
+        if (self) {
+            final Packs.Index ix = Packs.index;
+            final Context app = a.getApplicationContext();
+            status.setText(T.t("Downloading Emergence Native"));
+            new Thread(() -> {
+                final String err = SelfUpdate.run(app, ix, (d, t) -> a.runOnUiThread(() -> { status.setText(T.t("Downloading Emergence Native  ") + Games.size(d) + T.t(" of ") + Games.size(t)); meter.set(d / (float) t); }));
+                a.runOnUiThread(() -> {
+                    busy = false;
+                    if (a.isFinishing()) return;
+                    if (err != null) Screens.info(a, T.t("Emergence Native was not updated"), sentence(err));
+                    else status.setText(T.t("Android is finishing the update. The app restarts by itself."));
+                });
+            }, "self-update").start();
+            return;
+        }
+        busy = false;
+        Toast.makeText(a, T.t("Everything is up to date."), Toast.LENGTH_SHORT).show();
+        a.refresh();
+    }
+
+    private static String sentence(String s) {
+        String t = s.substring(0, 1).toUpperCase(java.util.Locale.ROOT) + s.substring(1);
+        return t.endsWith(".") ? t : t + ".";
+    }
+
+    private void undo(final Packs.Pack p) {
+        LinearLayout panel = Screens.panel(a, name(p), T.t("Go back a version"),
+                T.t("Puts back the version that was in use before the last update. Saves are not touched. The newer version can be fetched again here at any time."));
+        View keep = Kit.button(a.ui, T.t("Keep this version"), Plate.PRIMARY, v -> a.closeDialog());
+        Kit.add(panel, keep, -1, Ui.dp(58), 18);
+        Kit.add(panel, Kit.button(a.ui, T.t("Go back"), Plate.SECONDARY, v -> {
+            a.closeDialog();
+            Toast.makeText(a, Packs.rollback(a, p.kind, p.id) ? T.t("The earlier version is back.") : T.t("There is no earlier version to go back to."), Toast.LENGTH_SHORT).show();
+            a.refresh();
+        }), -1, Ui.dp(54), 10);
+        a.dialog(panel, keep);
+    }
+
+    /** A plain progress line; redrawn only when the number moves. */
+    private static final class Meter extends View {
+        private final Paint p = new Paint();
+        private float at;
+        Meter(Context c) { super(c); }
+        void set(float f) { f = Math.max(0f, Math.min(1f, f)); if (Math.abs(f - at) > 0.002f || f == 1f) { at = f; invalidate(); } }
+        @Override protected void onDraw(Canvas c) {
+            p.setColor(0xFF1B1615); c.drawRect(0, 0, getWidth(), getHeight(), p);
+            p.setColor(Ui.BLOOD_HOT); c.drawRect(0, 0, getWidth() * at, getHeight(), p);
+        }
+    }
+}

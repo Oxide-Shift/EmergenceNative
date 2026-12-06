@@ -1,0 +1,143 @@
+Subject: EN_OCCLUSION_BOX_SCALE: the titles' occlusion test boxes enlarged
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Pop-in. The owner's play (set 0212) shows objects answered "hidden" that were visible:
+ the game reads each query about a frame before its result exists, so an object coming round a
+ corner shows late. A larger test box is found visible earlier. The Gears titles draw a query as
+ one box (36 vertices, no index buffer) of a batch held in one array (vertex fetch constant 94,
+ six big-endian floats a box: centre, then extent; vertex shader 8357E10A55770032 in Gears 2 and
+ 3). EN_OCCLUSION_BOX_SCALE=<percent> (default off) multiplies the extents in guest memory at the
+ first query draw after the title refilled the array, remembering what was left in each slot so a
+ box the title has not rewritten is not enlarged twice, and names the pages as written so they
+ upload again. EN_OCCLUSION_BOX_MARGIN=<units> adds to each extent, EN_OCCLUSION_BOX_MAX=<units>
+ leaves larger boxes alone, EN_OCCLUSION_BOX_SHADER=<hex> names another box shader (0 = any).
+ Log: "EN occlusion boxes 5 s". PC, Gears 3 Abandon Ship at 130: one array pass a frame, every
+ query box enlarged, 30 fps held. Cost and gain to be measured per game (more objects drawn).
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 8d92c5d..753e1d4 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -4184,6 +4184,48 @@ EnTileMerge& EnTiles() {
+   }();
+   return tiles;
+ }
++
++// SDK 0126, EN_OCCLUSION_BOX_SCALE=<percent>: the boxes the Gears titles test for visibility are
++// enlarged before they are drawn, so an object about to come round a corner is found visible a
++// little earlier (its answer reaches the game a frame or more late). The boxes of a batch sit in
++// one array (vertex fetch constant 94, six big-endian floats a box: centre, then extent); the
++// extents are enlarged in guest memory, once per value the title writes: what was left in a slot
++// is remembered, so a box the title has not rewritten is not enlarged twice.
++//   EN_OCCLUSION_BOX_MARGIN=<units>  added to each extent after the scale
++//   EN_OCCLUSION_BOX_MAX=<units>     boxes with an extent above this are left as they are
++//   EN_OCCLUSION_BOX_SHADER=<hex>    the box vertex shader (default 8357E10A55770032; 0 = any)
++struct EnBoxScale {
++  bool on = false;
++  f32 scale = 1.0f, margin = 0.0f, max_extent = 0.0f;
++  u64 shader = 0x8357E10A55770032ull;
++  std::unordered_map<u32, std::array<u32, 3>> left;  // slot address -> extent bits left there
++  u64 draws = 0, enlarged = 0, kept_large = 0, arrays = 0;
++  std::chrono::steady_clock::time_point logged = std::chrono::steady_clock::now();
++};
++EnBoxScale& EnBoxes() {
++  static EnBoxScale boxes = [] {
++    EnBoxScale b;
++    if (const char* v = std::getenv("EN_OCCLUSION_BOX_SCALE")) {
++      b.scale = std::clamp(static_cast<f32>(std::atof(v)), 50.0f, 400.0f) / 100.0f;
++    }
++    if (const char* v = std::getenv("EN_OCCLUSION_BOX_MARGIN")) {
++      b.margin = std::clamp(static_cast<f32>(std::atof(v)), 0.0f, 4096.0f);
++    }
++    if (const char* v = std::getenv("EN_OCCLUSION_BOX_MAX")) {
++      b.max_extent = std::max(static_cast<f32>(std::atof(v)), 0.0f);
++    }
++    if (const char* v = std::getenv("EN_OCCLUSION_BOX_SHADER")) {
++      b.shader = std::strtoull(v, nullptr, 16);
++    }
++    b.on = b.scale != 1.0f || b.margin != 0.0f;
++    if (b.on) {
++      REXGPU_INFO("EN occlusion boxes: scale {:g}, margin {:g}, largest enlarged {:g}, shader {:016X}",
++                  b.scale, b.margin, b.max_extent, b.shader);
++    }
++    return b;
++  }();
++  return boxes;
++}
+ }  // namespace
+ 
+ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index_count,
+@@ -4398,6 +4440,73 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     }
+     draw_state::AddMemExportRanges(regs, *pixel_shader, memexport_ranges_);
+   }
++  if (active_occlusion_query_.valid && !index_buffer_info && index_count == 36) {
++    EnBoxScale& boxes = EnBoxes();
++    if (boxes.on && (!boxes.shader || vertex_shader->GetUcodeDataHash() == boxes.shader)) {
++      const u32 fetch0 = std::to_underlying(xenos::Register::SHADER_CONSTANT_FETCH_00_0);
++      const u32 vf_d0 = regs.Get<u32>(fetch0 + 188), vf_d1 = regs.Get<u32>(fetch0 + 189);
++      const u32 vb_address = vf_d0 & 0x1FFFFFFC, vb_bytes = ((vf_d1 >> 2) & 0xFFFFFF) * 4;
++      const u32 instance = regs.Get<u32>(xenos::Register::VGT_INDX_OFFSET) / 36;
++      u8* vb = vb_bytes >= 24 && vb_bytes <= (1u << 20)
++                   ? GetPhysicalForWrite<u8>(physical_memory_, vb_address, vb_bytes)
++                   : nullptr;
++      if (vb && u64(instance) * 24 + 24 <= vb_bytes) {
++        ++boxes.draws;
++        const auto extent_bits = [vb](u32 box) {
++          std::array<u32, 3> bits;
++          std::memcpy(bits.data(), vb + box * 24 + 12, 12);
++          return bits;
++        };
++        const auto own = boxes.left.find(vb_address + instance * 24);
++        if (own == boxes.left.end() || own->second != extent_bits(instance)) {
++          // The title has refilled the array: every box whose extent is not what was left there.
++          if (boxes.left.size() > (1u << 16)) boxes.left.clear();
++          ++boxes.arrays;
++          bool wrote = false;
++          for (u32 box = 0; box < vb_bytes / 24; ++box) {
++            auto [slot, is_new] = boxes.left.try_emplace(vb_address + box * 24);
++            std::array<u32, 3> bits = extent_bits(box);
++            if (!is_new && slot->second == bits) continue;
++            f32 extent[3];
++            f32 largest = 0.0f;
++            for (u32 a = 0; a < 3; ++a) {
++              const u32 host = rex::byte_swap(bits[a]);
++              std::memcpy(&extent[a], &host, 4);
++              largest = std::max(largest, std::fabs(extent[a]));
++            }
++            if (!(largest < 1e18f) || (boxes.max_extent > 0.0f && largest > boxes.max_extent)) {
++              ++boxes.kept_large;
++            } else {
++              for (u32 a = 0; a < 3; ++a) {
++                const f32 grown = extent[a] * boxes.scale + std::copysign(boxes.margin, extent[a]);
++                u32 host;
++                std::memcpy(&host, &grown, 4);
++                bits[a] = rex::byte_swap(host);
++              }
++              std::memcpy(vb + box * 24 + 12, bits.data(), 12);
++              wrote = true;
++              ++boxes.enlarged;
++            }
++            slot->second = bits;
++          }
++          if (wrote) {
++            // Host writes do not trip the write watch: the pages are named as written here.
++            auto lock = shared_memory_->AcquireLock();
++            shared_memory_->OnPhysicalWrite({vb_address, vb_bytes}, true);
++          }
++        }
++        const auto now = std::chrono::steady_clock::now();
++        if (now - boxes.logged >= std::chrono::seconds(5)) {
++          REXGPU_INFO("EN occlusion boxes 5 s: {} query draws, {} boxes enlarged, {} left as too "
++                      "large, {} array passes, {} slots known",
++                      boxes.draws, boxes.enlarged, boxes.kept_large, boxes.arrays,
++                      boxes.left.size());
++          boxes.draws = boxes.enlarged = boxes.kept_large = boxes.arrays = 0;
++          boxes.logged = now;
++        }
++      }
++    }
++  }
+   xenos::reg::RB_DEPTHCONTROL normalized_depth_control =
+       draw_state::GetNormalizedDepthControl(regs);
+   if (en_frame_trace_.on) {

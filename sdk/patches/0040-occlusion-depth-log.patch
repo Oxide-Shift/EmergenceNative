@@ -1,0 +1,78 @@
+Subject: Log of the depth state occlusion queries are drawn with, on request (EN_LOG_OCCLUSION_DEPTH)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-30. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Diagnosis, off unless EN_LOG_OCCLUSION_DEPTH=1. Every 5 s, after the occlusion lines, one
+ line lists the depth render target (EDRAM base, format, pitch, MSAA) and depth test state the
+ draws inside occlusion queries ran with, and how many. Gears of War 3's headlight flares show
+ through bodies on the Thor even with every query result waited for, so the depth the queries
+ test against differs there; this compares PC and Thor. PC, Act III chapter 1 opening: all
+ query draws against base 1440, D24FS8, pitch 640, 1x, z test GEQUAL without writes.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 04f10e9..5bf0c00 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -12,6 +12,8 @@
+ #include <algorithm>
+ #include <array>
+ #include <bit>
++#include <cstdlib>
++#include <map>
+ #include <cstdint>
+ #include <cstring>
+ #include <iterator>
+@@ -58,6 +60,16 @@ namespace rex::gpu::vulkan {
+ 
+ namespace {
+ 
++// EN_LOG_OCCLUSION_DEPTH=1: every 5 s, the depth state the occlusion queries' draws ran with.
++bool EnLogOcclusionDepth() {
++  static const bool on = [] {
++    const char* v = std::getenv("EN_LOG_OCCLUSION_DEPTH");
++    return v && v[0] == '1';
++  }();
++  return on;
++}
++std::map<u64, u32> en_occlusion_depth_draws_;
++
+ constexpr TBuiltInResource kGlslangDefaultTBuiltInResource = {
+     /* .maxLights = */ 32,
+     /* .maxClipPlanes = */ 6,
+@@ -3489,6 +3501,18 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+   if (active_occlusion_query_.valid) {
+     ++active_occlusion_query_.draws;
+     active_occlusion_query_.indices += index_count;
++    if (EnLogOcclusionDepth()) {
++      // What the query's draws are depth tested against, to compare devices.
++      const xenos::RegisterFile& qregs = *register_file_;
++      auto depth_info = qregs.Get<xenos::reg::RB_DEPTH_INFO>();
++      auto surface_info = qregs.Get<xenos::reg::RB_SURFACE_INFO>();
++      auto depth_control = qregs.Get<xenos::reg::RB_DEPTHCONTROL>();
++      u64 key = (u64(depth_info.depth_base) << 40) | (u64(depth_info.depth_format) << 38) |
++                (u64(surface_info.surface_pitch) << 22) | (u64(surface_info.msaa_samples) << 20) |
++                (u64(depth_control.z_enable) << 8) | (u64(depth_control.z_write_enable) << 7) |
++                (u64(depth_control.zfunc) << 4) | u64(depth_control.stencil_enable);
++      ++en_occlusion_depth_draws_[key];
++    }
+   }
+   // Results the GPU has finished are collected while drawing too, not only between submissions:
+   // a long run of draws would otherwise leave them unread while the title waits for them.
+@@ -5020,6 +5044,18 @@ void VulkanCommandProcessor::LogOcclusionEarlyAnswers() {
+     }
+     occlusion_shapes_.clear();
+   }
++  if (EnLogOcclusionDepth() && !en_occlusion_depth_draws_.empty()) {
++    std::string text;
++    for (const auto& [key, draws] : en_occlusion_depth_draws_) {
++      text += std::format(
++          " [depth base {} fmt {} pitch {} msaa {} z {} zwrite {} zfunc {} stencil {}: {} draws]",
++          u32(key >> 40), u32((key >> 38) & 3), u32((key >> 22) & 0xFFFF),
++          u32((key >> 20) & 3), u32((key >> 8) & 1), u32((key >> 7) & 1), u32((key >> 4) & 7),
++          u32(key & 1), draws);
++    }
++    REXGPU_INFO("OCCLUSION depth 5 s:{}", text);
++    en_occlusion_depth_draws_.clear();
++  }
+   occlusion_resolved_total_ = occlusion_early_total_ = occlusion_early_known_hidden_ =
+       occlusion_early_wrongly_hidden_ = 0;
+ }

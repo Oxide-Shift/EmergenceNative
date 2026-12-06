@@ -1,0 +1,143 @@
+Subject: Transfer pipelines: keep their keys in a list and create them at start-up
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-03. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The render target cache compiles each ownership-transfer pipeline (a generated fragment
+ shader, no driver cache) inside the draw that first needs it, on every start. They are not
+ counted as pipelines in the hitch log. A candidate for the ~100 to 200 ms frame at a title's
+ first 3D frame with no pipeline made (Gears 1 on the Thor: 189 draws 105 ms, 11 transfers).
+ - Each one made at a draw is logged ("EN transfer pipeline made at a draw ... us") and its two
+   32-bit keys are appended to shaders/shareable/<TITLE>.transfer.list.
+ - At start-up, before the stored pipelines, the listed ones are created ("EN transfer pipelines:
+   N of M listed created at start-up in X ms"). The list can ship with a seed.
+Reference build, Gears 3 chapter 14, 70 s: 34 made at a draw without a list, 0 with it. On
+ Windows they cost 5 ms in all, so the gain has to be measured on the device.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index b5d8282..6557008 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -694,6 +694,13 @@ void VulkanCommandProcessor::InvalidateGPUMemory() {
+ void VulkanCommandProcessor::InitializeShaderStorage(const std::filesystem::path& cache_root,
+                                                      u32 title_id, bool blocking) {
+   CommandProcessor::InitializeShaderStorage(cache_root, title_id, blocking);
++  // EN: before the pipelines, so the progress file is gone only when both are done.
++  if (render_target_cache_ && !cache_root.empty()) {
++    std::error_code transfer_error;
++    std::filesystem::create_directories(cache_root / "shaders" / "shareable", transfer_error);
++    render_target_cache_->InitializeTransferStorage(
++        cache_root / "shaders" / "shareable" / std::format("{:08X}.transfer.list", title_id));
++  }
+   pipeline_cache_->InitializeShaderStorage(cache_root, title_id, blocking);
+ }
+ 
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.cpp b/src/gpu/xenos/vulkan/render_target_cache.cpp
+index 4c89974..73aa989 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.cpp
++++ b/src/gpu/xenos/vulkan/render_target_cache.cpp
+@@ -19,6 +19,7 @@
+ #include <cstdio>
+ #include <cstring>
+ #include <format>
++#include <fstream>
+ #include <iterator>
+ #include <memory>
+ #include <tuple>
+@@ -4059,6 +4060,7 @@ VkPipeline const* VulkanRenderTargetCache::GetTransferPipelines(TransferPipeline
+     return pipeline_it->second[0] != VK_NULL_HANDLE ? pipeline_it->second.data() : nullptr;
+   }
+ 
++  const auto en_transfer_started = std::chrono::steady_clock::now();
+   const TransferModeInfo& mode = kTransferModes[static_cast<size_t>(key.shader_key.mode)];
+ 
+   const gpu::vulkan::VulkanDevice* const vulkan_device = command_processor_.GetVulkanDevice();
+@@ -4336,9 +4338,56 @@ VkPipeline const* VulkanRenderTargetCache::GetTransferPipelines(TransferPipeline
+                   mode.output == TransferOutput::kStencilBit ? "write mask dynamic" : "all static");
+     }
+   }
++  if (!transfer_list_loading_) {
++    const auto en_transfer_us = std::chrono::duration_cast<std::chrono::microseconds>(
++                                    std::chrono::steady_clock::now() - en_transfer_started)
++                                    .count();
++    REXGPU_INFO("EN transfer pipeline made at a draw: render pass {:08X}, shader {:08X}, {} us",
++                key.render_pass_key.key, key.shader_key.key, en_transfer_us);
++    if (!transfer_list_path_.empty()) {
++      std::ofstream list(transfer_list_path_, std::ios::binary | std::ios::app);
++      const u32 pair[2] = {key.render_pass_key.key, key.shader_key.key};
++      list.write(reinterpret_cast<const char*>(pair), sizeof(pair));
++    }
++  }
+   return transfer_pipelines_.emplace(key, pipelines).first->second.data();
+ }
+ 
++void VulkanRenderTargetCache::InitializeTransferStorage(const std::filesystem::path& list_path) {
++  transfer_list_path_ = list_path;
++  std::ifstream list(list_path, std::ios::binary);
++  if (!list) {
++    return;
++  }
++  const auto started = std::chrono::steady_clock::now();
++  size_t listed = 0, created = 0;
++  u32 pair[2];
++  transfer_list_loading_ = true;
++  while (list.read(reinterpret_cast<char*>(pair), sizeof(pair))) {
++    ++listed;
++    RenderPassKey render_pass_key;
++    render_pass_key.key = pair[0];
++    TransferShaderKey shader_key;
++    shader_key.key = pair[1];
++    if (static_cast<size_t>(shader_key.mode) >= static_cast<size_t>(TransferMode::kCount)) {
++      continue;
++    }
++    TransferPipelineKey key(render_pass_key, shader_key);
++    if (transfer_pipelines_.find(key) != transfer_pipelines_.end()) {
++      continue;
++    }
++    if (GetTransferPipelines(key)) {
++      ++created;
++    }
++  }
++  transfer_list_loading_ = false;
++  REXGPU_INFO("EN transfer pipelines: {} of {} listed created at start-up in {} ms", created,
++              listed,
++              std::chrono::duration_cast<std::chrono::milliseconds>(
++                  std::chrono::steady_clock::now() - started)
++                  .count());
++}
++
+ void VulkanRenderTargetCache::PerformTransfersAndResolveClears(
+     u32 render_target_count, RenderTarget* const* render_targets,
+     const std::vector<Transfer>* render_target_transfers,
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.h b/src/gpu/xenos/vulkan/render_target_cache.h
+index 3c58e33..c9c24e3 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.h
++++ b/src/gpu/xenos/vulkan/render_target_cache.h
+@@ -19,6 +19,7 @@
+ #include <array>
+ #include <cstdint>
+ #include <cstring>
++#include <filesystem>
+ #include <functional>
+ #include <memory>
+ #include <type_traits>
+@@ -199,6 +200,9 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
+       xenos::MSAASamples msaa_samples = xenos::MSAASamples::k1X,
+       bool* is_integer_out = nullptr) const;
+ 
++  /** EN: creates the transfer pipelines listed in the file and appends new ones to it. */
++  void InitializeTransferStorage(const std::filesystem::path& list_path);
++
+  protected:
+   u32 GetMaxRenderTargetWidth() const override;
+   u32 GetMaxRenderTargetHeight() const override;
+@@ -792,6 +796,11 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
+    * @return Pointer to the pipelines, or null if failed to create a pipeline.
+    */
+   VkPipeline const* GetTransferPipelines(TransferPipelineKey key);
++  // EN: the transfer pipelines a title needs are few and the same on every start, but each is
++  // compiled inside the draw that first needs it. Their keys are kept in a list beside the
++  // stored shaders and created from it at start-up.
++  std::filesystem::path transfer_list_path_;
++  bool transfer_list_loading_ = false;
+ 
+   /**
+    * Performs ownership transfers for render targets. Each render target and vector may be null

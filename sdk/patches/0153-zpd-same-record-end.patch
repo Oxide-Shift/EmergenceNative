@@ -1,0 +1,120 @@
+Subject: EN_ZPD_SAME_RECORD_END: an unmarked event on the open query's record is its end
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-05. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 1 (PC ch54, 0152 counts): in about every other frame nearly all end events are taken
+ for begins ("begins over open" 43% of begins; the frame's event total is the same as in a clean
+ frame), so those queries close without an end and their uses get no result. An end is told from a
+ begin by the "finished" marker the title writes into the record, and a result this processor
+ writes late (when the GPU's result comes) can land over the marker of the record's next use.
+ With EN_LOG_ZPD_COUNTS=1 the "EN zpd" line now splits begins over an open query by what the
+ record held (the result written here last, zero, other) and whether it is the open query's own
+ record; EN_LOG_ZPD_OVER_OPEN=<n> logs the first n with the record's words. With
+ EN_ZPD_SAME_RECORD_END=1 an unmarked event on the open query's own record is taken as its end
+ (a title never begins twice on a record without ending). PC, Gears 3: no change (no begins over
+ an open query).
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 11582bf..e81695b 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -1087,6 +1087,16 @@ struct EnZpdCounts {
+   u32 begins = 0, ends_host = 0, ends_no_query = 0, ends_failed = 0, begins_failed = 0;
+   u32 begins_over_open = 0, no_memory = 0, disabled = 0;
+   u64 frame = 0;
++  // SDK 0153: a begin over an open query, by what the record held: the result this processor
++  // wrote there last (a late result over the title's "finished" marker), zero, or anything else;
++  // and whether it names the open query's own record. The first EN_LOG_ZPD_OVER_OPEN=<n> of them
++  // logged with the record's words. Ends taken by EN_ZPD_SAME_RECORD_END counted as "taken".
++  u32 over_open_ours = 0, over_open_zero = 0, over_open_other = 0, over_open_same = 0, taken = 0;
++  u32 log_left = [] {
++    const char* v = std::getenv("EN_LOG_ZPD_OVER_OPEN");
++    return v ? static_cast<u32>(std::max(0, std::atoi(v))) : 0u;
++  }();
++  std::unordered_map<u32, u32> written;  // record -> the result last written there
+ };
+ EnZpdCounts& EnZpd() {
+   static EnZpdCounts counts;
+@@ -1149,6 +1159,51 @@ bool VulkanCommandProcessor::ExecutePacketType3_EVENT_WRITE_ZPD(memory::RingBuff
+   // when the GPU has produced it, not here: the title polls the record until the "finished"
+   // marker it wrote there is replaced.
+   EnZpdCounts& zpd = EnZpd();
++  // SDK 0153, EN_ZPD_SAME_RECORD_END=1: an event without the "finished" marker on the record of
++  // the query still open is that query's end. A title never begins a query twice on one record
++  // without ending it; the marker can be missing when a late result was written over it.
++  static const bool en_same_record_end = [] {
++    const char* v = std::getenv("EN_ZPD_SAME_RECORD_END");
++    return v && v[0] == '1';
++  }();
++  if (!is_end && active_occlusion_query_.valid) {
++    const bool same = active_occlusion_query_.sample_count_address == sample_count_addr;
++    if (zpd.on) {
++      const u32 words[8] = {sample_counts->Total_A,  sample_counts->Total_B,
++                            sample_counts->ZFail_A,  sample_counts->ZFail_B,
++                            sample_counts->ZPass_A,  sample_counts->ZPass_B,
++                            sample_counts->StencilFail_A, sample_counts->StencilFail_B};
++      bool zero = true;
++      for (u32 w : words) {
++        zero = zero && w == 0;
++      }
++      auto ours = zpd.written.find(sample_count_addr);
++      const bool by_us = ours != zpd.written.end() && words[4] == ours->second && words[1] == 0 &&
++                         words[2] == 0 && words[3] == 0 && words[5] == 0 && !zero;
++      if (by_us) {
++        ++zpd.over_open_ours;
++      } else if (zero) {
++        ++zpd.over_open_zero;
++      } else {
++        ++zpd.over_open_other;
++      }
++      zpd.over_open_same += same;
++      if (zpd.log_left) {
++        --zpd.log_left;
++        REXGPU_INFO("EN zpd over open: record {:08X} open {:08X} words {:08X} {:08X} {:08X} {:08X} "
++                    "{:08X} {:08X} {:08X} {:08X} last written {}",
++                    sample_count_addr, active_occlusion_query_.sample_count_address, words[0],
++                    words[1], words[2], words[3], words[4], words[5], words[6], words[7],
++                    ours != zpd.written.end() ? std::format("{}", ours->second) : std::string("-"));
++      }
++    }
++    if (same && en_same_record_end) {
++      is_end = true;
++      if (zpd.on) {
++        ++zpd.taken;
++      }
++    }
++  }
+   if (!is_end) {
+     if (zpd.on) {
+       ++zpd.begins;
+@@ -2699,11 +2754,19 @@ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32
+   }
+   if (EnZpdCounts& zpd = EnZpd(); zpd.on) {
+     REXGPU_INFO("EN zpd frame {}: begins {}, ends host {}, ends no query {}, ends failed {}, begins "
+-                "failed {}, begins over open {}, no memory {}, disabled {}",
++                "failed {}, begins over open {}, no memory {}, disabled {} | over open: our result "
++                "{}, zero {}, other {}, same record {}, taken as end {}",
+                 zpd.frame++, zpd.begins, zpd.ends_host, zpd.ends_no_query, zpd.ends_failed,
+-                zpd.begins_failed, zpd.begins_over_open, zpd.no_memory, zpd.disabled);
++                zpd.begins_failed, zpd.begins_over_open, zpd.no_memory, zpd.disabled,
++                zpd.over_open_ours, zpd.over_open_zero, zpd.over_open_other, zpd.over_open_same,
++                zpd.taken);
+     zpd.begins = zpd.ends_host = zpd.ends_no_query = zpd.ends_failed = zpd.begins_failed = 0;
+     zpd.begins_over_open = zpd.no_memory = zpd.disabled = 0;
++    zpd.over_open_ours = zpd.over_open_zero = zpd.over_open_other = zpd.over_open_same = 0;
++    zpd.taken = 0;
++    if (zpd.written.size() > 65536) {
++      zpd.written.clear();
++    }
+   }
+ 
+   if (!graphics_system_)
+@@ -7153,6 +7216,9 @@ void VulkanCommandProcessor::WriteGuestOcclusionResult(u32 sample_count_address,
+   if (forced >= 0) {
+     clamped = static_cast<u32>(forced);
+   }
++  if (EnZpd().on) {
++    EnZpd().written[sample_count_address] = clamped;
++  }
+   WriteSampleCounts(*sample_counts, clamped);
+ }
+ 

@@ -1,0 +1,33 @@
+Subject: Stereo fold: the LFE channel folded in, and the overall scale raised from 0.586 to 0.9
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-02. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The owner's verdict on Gears 3 in headphones: "Nothing booms. Ballistics sound low". The
+ stereo fold dropped the LFE channel entirely (weight 0) and scaled everything to 59% (BS.775's
+ worst case, all channels at full scale at once, which a game mix never is). Now the LFE comes in
+ at 0.7 and the scale is 0.9; the soft limiter of 0088 rounds off the rare peaks past 0.8.
+ Gears 1's pack ran at apu.gain 1.6 for the same quietness (0.586 x 1.6 = 0.94) and drops it.
+diff --git a/src/apu/mix.h b/src/apu/mix.h
+index 6107c0f..301c9a4 100644
+--- a/src/apu/mix.h
++++ b/src/apu/mix.h
+@@ -28,13 +28,16 @@ struct SurroundWeights {
+ 
+ /**
+  * Weights for folding to a stereo device. The front channels have an implicit weight of 1.
+- * The defaults follow ITU-R BS.775 without the LFE.
++ * Center and surrounds follow ITU-R BS.775. The LFE is folded in (headphones and phone speakers
++ * have no subwoofer, so leaving it out loses every boom), and the overall scale is 0.9 instead of
++ * BS.775's worst-case 0.586: the soft limiter at the end of MixStereo keeps the rare full-scale
++ * peaks from clipping flat.
+  */
+ struct StereoWeights {
+   f32 center = 0.70710678f;
+   f32 surround = 0.70710678f;
+-  f32 lfe = 0.0f;
+-  f32 scale = 0.58578644f;
++  f32 lfe = 0.7f;
++  f32 scale = 0.9f;
+ };
+ 
+ /** Periods a stream may stay over apu.peak_limit before the guard silences it. */

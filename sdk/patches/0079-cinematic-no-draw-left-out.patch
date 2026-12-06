@@ -1,0 +1,146 @@
+Subject: A title can say a cinematic is playing: no draw is left out during it
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-01. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The owner's request: pieces of the picture must never be missing in a cutscene, also
+ one nobody has played before.
+ - rex::perf::SetCinematic(bool) / Cinematic() (REX_PERF_CINEMATIC 1), for a title hook on its
+   Matinee director track (found by the Judgment session).
+ - While it is on, a draw whose pipeline is still being created waits for it, up to
+   gpu.vulkan.async_cinematic_wait_ms (2000) for one draw, whatever the frame's budgets have
+   left. With pipeline libraries that is mostly a link of microseconds; otherwise the frame
+   is held for the compile.
+ - gpu.vulkan.async_cinematic_always (test): all of the run counts as a cinematic.
+ - The "EN pipeline wait 5 s" line gains the time waited in cinematics.
+ PC, Gears 3, empty cache, all of the run as a cinematic, early shaders on: no draw left out,
+ no frame shown with one missing, 137 ms waited in all, longest frame 219 ms.
+diff --git a/include/rex/perf/frame_events.h b/include/rex/perf/frame_events.h
+index 2c3756d..08a14e4 100644
+--- a/include/rex/perf/frame_events.h
++++ b/include/rex/perf/frame_events.h
+@@ -160,6 +160,14 @@ REX_API size_t EarlyShadersWaiting();
+ REX_API bool EarlyPixelShaderWaiting(const u32* dwords_host_order, u32 dword_count);
+ 
+ /** The one set of counts of the process (it lives in the base library). */
++/** A title says a cinematic is playing (and when it has ended). While one is, the Vulkan command
++ * processor leaves no draw out for a pipeline still being created: it waits for it, so a
++ * cutscene seen for the first time holds for a moment at most and never shows missing pieces
++ * (gpu.vulkan.async_cinematic_wait_ms bounds the wait for one draw). */
++#define REX_PERF_CINEMATIC 1
++REX_API void SetCinematic(bool playing);
++REX_API bool Cinematic();
++
+ REX_API FrameEvents& GetFrameEvents();
+ 
+ /** Adds the time of its scope to a total, and one to a count. */
+diff --git a/src/base/frame_events.cpp b/src/base/frame_events.cpp
+index 2c7ee2d..8ab798b 100644
+--- a/src/base/frame_events.cpp
++++ b/src/base/frame_events.cpp
+@@ -109,6 +109,18 @@ bool EarlyShaderPop(EarlyShaders* shaders_out) {
+   return true;
+ }
+ 
++namespace {
++std::atomic<bool> cinematic_playing{false};
++}  // namespace
++
++void SetCinematic(bool playing) {
++  cinematic_playing.store(playing, std::memory_order_relaxed);
++}
++
++bool Cinematic() {
++  return cinematic_playing.load(std::memory_order_relaxed);
++}
++
+ size_t EarlyShadersWaiting() {
+   EarlyShaderQueue& queue = GetEarlyShaderQueue();
+   std::lock_guard lock(queue.mutex);
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_settings.h b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+index a8bd353..5855b60 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_settings.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+@@ -89,6 +89,13 @@ class VulkanSettings : public SettingOwner {
+               "for pipelines still being created before leaving their draws out, on top of "
+               "async_wait_budget_us; 0: no extra wait",
+               Range{0, 10000});
++  REX_SETTING(i32, async_cinematic_wait_ms, 2000,
++              "With async_skip_draws: while the title says a cinematic is playing "
++              "(rex::perf::SetCinematic), milliseconds one draw may wait for its pipeline before it "
++              "is left out after all; 0: cinematics are treated like play",
++              Range{0, 10000});
++  REX_SETTING(bool, async_cinematic_always, false,
++              "Test: treat all of the run as a cinematic for async_cinematic_wait_ms");
+   REX_SETTING(i32, driver_cache_save_seconds, 60,
+               "The driver's pipeline cache file is also written during play, at most this "
+               "often and only when pipelines were made since, by a creation thread with "
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 6dd1bde..aa1373a 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -4160,12 +4160,20 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+           kEnLoadFrameShaders) {
+     load_frame_wait_us = en_load_wait_budget_left_us_;
+   }
++  // rex::perf::SetCinematic: in a cinematic no draw is left out; each waits for its pipeline, up
++  // to gpu.vulkan.async_cinematic_wait_ms, whatever the frame's budgets have left.
++  i64 cinematic_wait_us = 0;
++  if (pipeline_is_placeholder &&
++      (rex::perf::Cinematic() || GetVulkanSettings().async_cinematic_always.Get())) {
++    cinematic_wait_us = static_cast<i64>(GetVulkanSettings().async_cinematic_wait_ms.Get()) * 1000;
++  }
+   if (GetXenosSettings().async_shader_compilation.Get() && pipeline_is_placeholder &&
+       GetVulkanSettings().async_skip_draws.Get() &&
+-      (en_wait_budget_left_us_ > 0 || load_frame_wait_us > 0)) {
++      (en_wait_budget_left_us_ > 0 || load_frame_wait_us > 0 || cinematic_wait_us > 0)) {
+     const auto wait_start = std::chrono::steady_clock::now();
+     const auto wait_end =
+-        wait_start + std::chrono::microseconds(en_wait_budget_left_us_ + load_frame_wait_us);
++        wait_start + std::chrono::microseconds(std::max(en_wait_budget_left_us_ + load_frame_wait_us,
++                                                        cinematic_wait_us));
+     while (pipeline_is_placeholder && std::chrono::steady_clock::now() < wait_end) {
+       std::this_thread::sleep_for(std::chrono::microseconds(100));
+       pipeline_cache_->GetPipelineAndLayoutByHandle(pipeline_handle, pipeline,
+@@ -4178,7 +4186,9 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     // The frame's own budget is used up first.
+     const i64 from_frame_us = std::min(waited_us, en_wait_budget_left_us_);
+     en_wait_budget_left_us_ -= from_frame_us;
+-    if (load_frame_wait_us > 0) {
++    if (cinematic_wait_us > 0) {
++      en_cinematic_wait_us_ += static_cast<u64>(waited_us - from_frame_us);
++    } else if (load_frame_wait_us > 0) {
+       en_load_wait_budget_left_us_ =
+           std::max<i64>(0, en_load_wait_budget_left_us_ - (waited_us - from_frame_us));
+       en_load_wait_us_ += static_cast<u64>(waited_us - from_frame_us);
+@@ -5726,15 +5736,17 @@ bool VulkanCommandProcessor::BeginSubmission(bool is_guest_command) {
+           }
+         }
+         REXGPU_INFO("EN pipeline wait 5 s: {} made it within the budget, {} left out; waited in "
+-                    "load frames {} ms | draws left out {}; frames shown with a draw missing {}, "
++                    "load frames {} ms, in cinematics {} ms | draws left out {}; frames shown with a draw missing {}, "
+                     "frames held back {}; pipelines that came late, by how long their draws were "
+                     "missing: up to 50 ms {}, 100 ms {}, 250 ms {}, 500 ms {}, longer {}; longest "
+                     "so far {} ms; still missing {}",
+-                    en_wait_made_, en_wait_missed_, en_load_wait_us_ / 1000, en_missing_draws_,
++                    en_wait_made_, en_wait_missed_, en_load_wait_us_ / 1000,
++                    en_cinematic_wait_us_ / 1000, en_missing_draws_,
+                     en_missing_frames_[0], en_missing_frames_[1], en_missing_for_[0],
+                     en_missing_for_[1], en_missing_for_[2], en_missing_for_[3], en_missing_for_[4],
+                     en_missing_longest_ms_, en_missing_since_.size());
+         en_wait_made_ = en_wait_missed_ = en_load_wait_us_ = en_missing_draws_ = 0;
++        en_cinematic_wait_us_ = 0;
+         en_missing_frames_[0] = en_missing_frames_[1] = 0;
+         std::ranges::fill(en_missing_for_, 0);
+         last_wait_log = now;
+diff --git a/src/gpu/xenos/vulkan/command_processor.h b/src/gpu/xenos/vulkan/command_processor.h
+index 7f77f66..669667f 100644
+--- a/src/gpu/xenos/vulkan/command_processor.h
++++ b/src/gpu/xenos/vulkan/command_processor.h
+@@ -832,6 +832,7 @@ class VulkanCommandProcessor : public CommandProcessor {
+   static constexpr u32 kEnLoadFrameShaders = 8;
+   i64 en_load_wait_budget_left_us_ = 0;
+   u64 en_load_wait_us_ = 0;
++  u64 en_cinematic_wait_us_ = 0;
+   /** For the log: pipelines whose draws are being left out and since when, how long that lasted
+    * for those that have come (up to 50, 100, 250, 500 ms, longer), and the frames it showed in
+    * ([0] presented with a draw missing, [1] held back). */

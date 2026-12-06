@@ -1,0 +1,56 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.emergencenative.frontend" android:versionCode="3" android:versionName="0.3">
+  <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="34"/>
+  <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+  <uses-feature android:name="android.hardware.gamepad" android:required="false"/>
+  <!-- For the games, which run inside this app: Vulkan 1.1 and controller rumble. -->
+  <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" android:required="true"/>
+  <uses-permission android:name="android.permission.VIBRATE"/>
+  <!-- Internet only for the project's own report inbox (player count, crash reports the player chooses to send):
+       see Reports.java. No storage or broad package permission. Only the four known game apps are visible. -->
+  <!-- The status line: is there a network, and how strong. Neither can read anything about the network itself. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Lets "Remove game" ask Android to uninstall a separate development build of a game. Android still asks the player. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Only for the launcher updating itself from its own public release; Android still asks the player. Games never install as apps. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
+    <!-- The brightness slider in the in-game overlay sets the system brightness. Android grants this only when the
+         player switches on "Modify system settings" for the app; the slider opens that page when it is off. -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS"/>
+  <permission android:name="org.emergencenative.frontend.permission.SHARE" android:protectionLevel="signature"/>
+  <queries><package android:name="org.emergencenative.gow1"/><package android:name="org.emergencenative.gow2"/><package android:name="org.emergencenative.gow3"/><package android:name="org.emergencenative.gowj"/></queries>
+  <application android:name=".App" android:label="Emergence Native" android:icon="@mipmap/ic_launcher" android:theme="@style/Launcher"
+      android:allowBackup="false" android:networkSecurityConfig="@xml/net" android:supportsRtl="true" android:hardwareAccelerated="true" android:resizeableActivity="true">
+    <!-- Every screen is landscape only, never portrait and never flipped by the tilt sensor (owner, 2026-12-02: "we don't want the app to go portrait mode ever... only landscape"). -->
+    <!-- Lets simpleperf from adb shell profile the app and a game running inside it (nothing else). Development aid. -->
+    <profileable android:shell="true"/>
+    <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
+        android:windowSoftInputMode="stateAlwaysHidden" android:screenOrientation="landscape"
+        android:configChanges="keyboard|keyboardHidden|navigation|uiMode">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+    <!-- Lower screen of a dual-screen handheld. Started by this app only, on the second display. -->
+    <activity android:name=".LowerScreenActivity" android:exported="false" android:taskAffinity="org.emergencenative.frontend.lower"
+        android:excludeFromRecents="true" android:screenOrientation="landscape" android:configChanges="keyboard|keyboardHidden|navigation|uiMode"/>
+    <!-- Session overlay over a running game, opened by the game on Home/Guide or Back. Translucent: the game stays
+         visible. Exported so a game in its own app can open it; all it ever does is hand back "return" or "end session". -->
+    <activity android:name=".OverlayActivity" android:exported="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:screenOrientation="landscape"
+        android:configChanges="keyboard|keyboardHidden|navigation|uiMode|orientation|screenSize">
+      <intent-filter><action android:name="org.emergencenative.frontend.SESSION_OVERLAY"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
+    </activity>
+    <!-- A game running inside this app, from its downloaded packs (host/android). Own process, so a game that
+         falls over never takes the launcher with it, and ending a session frees everything. Started by this app only.
+         Own task as well: "End session" removes the game's whole task, and in a shared task that closed the launcher too. -->
+    <activity android:name="org.emergencenative.host.GameHostActivity" android:process=":game" android:exported="false"
+        android:taskAffinity="org.emergencenative.frontend.game"
+        android:launchMode="singleTask" android:screenOrientation="landscape"
+        android:configChanges="layoutDirection|locale|fontScale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
+        android:theme="@style/Game" android:preferMinimalPostProcessing="true"/>
+    <receiver android:name=".SelfUpdate" android:exported="false"/>
+    <!-- Where a game in its own app hands over its achievements. Write-only, and only for apps signed with the launcher's key. -->
+    <provider android:name=".ShareProvider" android:authorities="org.emergencenative.frontend.share" android:exported="true"
+        android:writePermission="org.emergencenative.frontend.permission.SHARE" android:readPermission="org.emergencenative.frontend.permission.SHARE"/>
+  </application>
+</manifest>

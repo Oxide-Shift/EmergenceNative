@@ -1,0 +1,146 @@
+Subject: Vulkan: a pipeline met for the first time no longer stalls the frame (gpu.vulkan.async_skip_draws)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-30. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: With "async" pipeline creation a pipeline met for the first time still stalled the
+ frame for as long as its creation takes, three times over: a placeholder pipeline (the real
+ vertex shader with a stand-in pixel shader) was created on the command processor's thread
+ before the real one was queued, and that costs as much as the real one on a phone (Turnip:
+ about 110 ms), while the draw that wanted it was left out anyway; pipelines without a pixel
+ shader were created on that thread outright; and at the end of every submission the command
+ processor created whatever was still queued itself and then waited for the creation threads
+ to finish. Every frame that used an unfinished pipeline was withheld on top. Measured on the
+ AYN Thor over all hitch logs kept (131 long frames with a new combination): 250 ms to more
+ than a second for one or two new pipelines; a hand-played section of Gears of War: Judgment
+ had 16 frames over 100 ms in four minutes, 14 of them pipeline frames, the worst 884 ms.
+ With gpu.vulkan.async_skip_draws (default on) the real pipeline goes to the creation threads
+ and nothing else happens on the command processor's thread: its draws are left out until it
+ is ready, also for pipelines without a pixel shader, the end of a submission no longer creates
+ or waits, and a frame is withheld only when the draw left out is a rectangle list (the full
+ screen passes; a missing one would show as a wrong picture). An object of the scene appears a
+ few frames late instead. Off gives the behaviour before.
+ Reference build, Gears of War 3, the opening of Act III chapter 1 with an empty shader store
+ (every pipeline new): 94 long frames (over 50 ms) before, the worst 1,033 ms and 3,016 ms in
+ two runs; 8 after, the worst 283 ms, the picture complete. Not measured on a device at the
+ time of writing.
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_settings.h b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+index 36fb194..b742db0 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_settings.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+@@ -50,6 +50,12 @@ class VulkanSettings : public SettingOwner {
+               "samples (the pixel centre's depth). For titles that resolve depth from one 2x "
+               "sample and test 1x passes against it (Gears of War 1: black triangles on faces)",
+               kStartupOnly);
++  REX_SETTING(bool, async_skip_draws, true,
++              "A pipeline met for the first time is created by the creation threads only and "
++              "its draws are left out until it is ready (the object appears a few frames late), "
++              "instead of first creating a placeholder pipeline on the command processor's "
++              "thread; a frame is then withheld only for a missing rectangle list draw (full "
++              "screen passes), see async_skip_incomplete_frames");
+   REX_SETTING(bool, async_skip_incomplete_frames, true,
+               "When async shader compilation is enabled, skip presenting frames that used "
+               "placeholder pipelines to avoid visible flashing");
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index 3e9c1a6..15ef493 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -678,6 +678,12 @@ void VulkanPipelineCache::EndSubmission() {
+     }
+     if (startup_loading) {
+       creation_request_cond_.notify_one();
++    } else if (command_processor_.GetVulkanSettings().async_skip_draws.Get()) {
++      // Draws whose pipeline is not ready were left out, so nothing recorded in this submission
++      // refers to a pipeline still being made: the creation threads carry on by themselves.
++      // (Creating the queued ones here and waiting for the threads, as below, is what made a
++      // new pipeline stall the frame for as long as its creation takes.)
++      creation_request_cond_.notify_all();
+     } else {
+       CreateQueuedPipelinesOnProcessorThread();
+       bool await_creation_completion_event;
+@@ -1008,9 +1014,16 @@ bool VulkanPipelineCache::ConfigurePipeline(
+     }
+   }
+ 
++  // gpu.vulkan.async_skip_draws: a pipeline that is not there yet is created by the creation
++  // threads only, and its draws are left out until it is ready. Without it a placeholder
++  // pipeline (the real vertex shader, a stand-in pixel shader) is created here first, on the
++  // command processor's thread, which on a phone takes as long as the real one (Turnip: about
++  // 110 ms) and is then not even drawn with; and pipelines without a pixel shader are created
++  // here outright.
++  const bool skip_draws = command_processor_.GetVulkanSettings().async_skip_draws.Get();
+   bool use_async = command_processor_.GetXenosSettings().async_shader_compilation.Get() &&
+-                   !creation_threads_.empty() && pixel_shader &&
+-                   placeholder_pixel_shader_ != VK_NULL_HANDLE;
++                   !creation_threads_.empty() &&
++                   (skip_draws || (pixel_shader && placeholder_pixel_shader_ != VK_NULL_HANDLE));
+   u8 async_priority = pipeline_priority::kPriorityLowest;
+   if (use_async) {
+     u32 bound_rts = pipeline_priority::GetBoundRTMaskFromNormalizedColorMask(normalized_color_mask);
+@@ -1025,6 +1038,17 @@ bool VulkanPipelineCache::ConfigurePipeline(
+   auto it = pipelines_.find(description);
+   if (it != pipelines_.end()) {
+     VkPipeline found_pipeline = it->second.pipeline.load(std::memory_order_acquire);
++    if (found_pipeline == VK_NULL_HANDLE && skip_draws &&
++        it->second.is_placeholder.load(std::memory_order_acquire)) {
++      // Queued for the creation threads and not ready: the caller leaves the draw out.
++      last_pipeline_ = &*it;
++      pipeline_out = VK_NULL_HANDLE;
++      pipeline_layout_out = it->second.pipeline_layout.load(std::memory_order_acquire);
++      if (pipeline_handle_out) {
++        *pipeline_handle_out = &it->second;
++      }
++      return true;
++    }
+     if (found_pipeline == VK_NULL_HANDLE) {
+       PipelineCreationArguments creation_arguments;
+       if (!TryGetPipelineCreationArgumentsForDescription(description, &*it, creation_arguments) ||
+@@ -1053,7 +1077,19 @@ bool VulkanPipelineCache::ConfigurePipeline(
+   }
+ 
+   bool queued_async_creation = false;
+-  if (use_async) {
++  if (use_async && skip_draws) {
++    // No pipeline object until a creation thread has made the real one: "placeholder" with no
++    // pipeline means "not ready", and the draw is left out.
++    creation_arguments_real.priority = async_priority;
++    pipeline.second.is_placeholder.store(true, std::memory_order_release);
++    {
++      std::lock_guard<std::mutex> lock(creation_request_lock_);
++      creation_queue_.push(creation_arguments_real);
++    }
++    creation_request_cond_.notify_one();
++    queued_async_creation = true;
++    rex::perf::GetFrameEvents().pipelines_queued.fetch_add(1, std::memory_order_relaxed);
++  } else if (use_async) {
+     creation_arguments_real.priority = async_priority;
+     PipelineCreationArguments creation_arguments_placeholder;
+     if (TryGetPipelineCreationArgumentsForDescription(description, &pipeline,
+@@ -1099,6 +1135,9 @@ bool VulkanPipelineCache::ConfigurePipeline(
+   if (pipeline_handle_out) {
+     *pipeline_handle_out = &pipeline.second;
+   }
++  if (queued_async_creation && skip_draws) {
++    return true;  // not ready: the caller sees that through the handle and leaves the draw out
++  }
+   return pipeline_out != VK_NULL_HANDLE && pipeline_layout_out != nullptr;
+ }
+ 
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index c6e6c3f..09c1800 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -4064,7 +4064,13 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+   pipeline_cache_->GetPipelineAndLayoutByHandle(pipeline_handle, pipeline, pipeline_layout_provider,
+                                                 &pipeline_is_placeholder);
+   if (GetXenosSettings().async_shader_compilation.Get() && pipeline_is_placeholder) {
+-    frame_used_async_placeholder_pipeline_ = true;
++    // The draw is left out. A missing full screen pass (they are rectangle lists) would show as
++    // a wrong picture, so that frame is not presented; a missing object of the scene only
++    // appears a few frames late, and holding frames back for it is the hitch this avoids.
++    if (!GetVulkanSettings().async_skip_draws.Get() ||
++        prim_type == xenos::PrimitiveType::kRectangleList) {
++      frame_used_async_placeholder_pipeline_ = true;
++    }
+     return true;
+   }
+   if (pipeline == VK_NULL_HANDLE || pipeline_layout_provider == nullptr) {

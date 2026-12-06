@@ -1,0 +1,45 @@
+Subject: Achievement catalogue rewritten when it lists fewer achievements than the title has
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-30. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Patch 0031 writes the title's achievement catalogue once and leaves an existing
+ catalog.json alone. The Emergence Native host now writes the same folder at install, from the
+ disc's executable, so the launcher can show the list before the first start; but a title update
+ can add achievements (Gears of War 3: 50 on the disc, 72 with title update 6). An existing
+ catalogue is now kept only when it lists at least as many achievements as the title has.
+
+diff --git a/src/kernel/title_state.cpp b/src/kernel/title_state.cpp
+index a8d596e..8599f0f 100644
+--- a/src/kernel/title_state.cpp
++++ b/src/kernel/title_state.cpp
+@@ -1,6 +1,8 @@
+ #include <atomic>
+ #include <bit>
+ #include <format>
++#include <fstream>
++#include <iterator>
+ 
+ #include <rex/chrono.h>
+ #include <rex/filesystem/mount.h>
+@@ -794,7 +796,20 @@ void ExportAchievementCatalog(const rex::filesystem::IXDBFTitleData& db,
+                               const std::filesystem::path& folder) {
+   std::error_code ec;
+   if (std::filesystem::exists(folder / "catalog.json", ec)) {
+-    return;
++    // Kept unless it lists fewer achievements than the title has now: a launcher may write the
++    // list from the disc's executable at install, and a title update can add achievements (Gears
++    // of War 3: 50 on the disc, 72 with title update 6).
++    std::ifstream existing(folder / "catalog.json", std::ios::binary);
++    const std::string text((std::istreambuf_iterator<char>(existing)), std::istreambuf_iterator<char>());
++    size_t listed = 0;
++    for (size_t at = text.find("\"id\":"); at != std::string::npos; at = text.find("\"id\":", at + 1)) {
++      ++listed;
++    }
++    if (listed >= achievements.size()) {
++      return;
++    }
++    REXSYS_INFO("achievement catalogue: {} lists {} achievements, the title has {}: rewritten",
++                rex::string::PathToUTF8(folder), listed, achievements.size());
+   }
+   std::filesystem::create_directories(folder, ec);
+   if (ec) {

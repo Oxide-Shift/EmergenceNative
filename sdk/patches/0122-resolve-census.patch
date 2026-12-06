@@ -1,0 +1,92 @@
+Subject: EN_RESOLVE_CENSUS=1: which kinds of resolves a title does, by pixels
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: every resolve goes render target -> EDRAM buffer (dump) -> guest memory (resolve copy)
+ -> host texture (texture load), three passes over its pixels plus a copy: 10 ms of a 48 ms GPU
+ frame in Gears 2's hospital cutscene on the Thor (0118), and each resolve is read back by
+ exactly one texture load (0120). A direct path from the render target to the texture has to
+ know what it must reproduce. With EN_RESOLVE_CENSUS=1 the resolves of every 5 s are grouped by
+ kind (colour or depth source, its format and multisampling, destination format, exponent bias,
+ red/blue swap, sample select, copy command, at the destination's origin or not) and the 14
+ largest by pixels are logged: "EN resolve census: N Mpx in M | ...". Measurement only.
+ PC, Gears 3, Abandon Ship (6.7 Mpx a frame): 32% 8888 colour -> k_8_8_8_8 with red/blue
+ swapped, 28% float depth -> k_24_8_FLOAT, 13% 16_16_16_16 -> k_16_16_16_16 with exponent bias
+ -5, 22% in three kinds whose host formats are the same on both sides with no conversion
+ (2_10_10_10, 2_10_10_10 as 10_10_10_10, 16_16_FLOAT), all single-sampled and at the origin.
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.cpp b/src/gpu/xenos/vulkan/render_target_cache.cpp
+index 109d130..b74ea79 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.cpp
++++ b/src/gpu/xenos/vulkan/render_target_cache.cpp
+@@ -1338,6 +1338,71 @@ bool VulkanRenderTargetCache::Resolve(IPhysicalMemory& memory, VulkanSharedMemor
+           rex::perf::GetFrameEvents().resolve_pixels.fetch_add(
+               static_cast<u64>(resolve_info.coordinate_info.width_div_8) * 8 * resolve_info.height_div_8 * 8,
+               std::memory_order_relaxed);
++          {
++            // EN_RESOLVE_CENSUS=1 (measurement): which kinds of resolves a title does, by pixels,
++            // every 5 s. A kind is: colour or depth source, its format and multisampling, the
++            // destination format, exponent bias, red/blue swap, sample select, and whether the
++            // rectangle starts at the destination's origin. For deciding which resolves could go
++            // from the render target to the texture directly (same host format, one sample, no
++            // conversion) and which need a shader.
++            static const bool en_census = [] {
++              const char* value = std::getenv("EN_RESOLVE_CENSUS");
++              return value && *value && *value != '0';
++            }();
++            if (en_census) {
++              struct Kind {
++                u64 count = 0, pixels = 0;
++                u32 width = 0, height = 0;
++              };
++              static std::unordered_map<u64, Kind> kinds;
++              static auto logged = std::chrono::steady_clock::now();
++              const bool depth = resolve_info.IsCopyingDepth();
++              const draw_state::ResolveEDRAMLayout source =
++                  depth ? resolve_info.depth_edram_info : resolve_info.color_edram_info;
++              const u32 width = static_cast<u32>(resolve_info.coordinate_info.width_div_8) * 8;
++              const u32 height = resolve_info.height_div_8 * 8;
++              const bool at_origin = !resolve_info.copy_dest_coordinate_info.offset_x_div_8 &&
++                                     !resolve_info.copy_dest_coordinate_info.offset_y_div_8 &&
++                                     resolve_info.copy_dest_extent_start == resolve_info.copy_dest_base;
++              const u64 key =
++                  u64(depth) | (u64(source.format) << 1) | (u64(source.msaa_samples) << 8) |
++                  (u64(resolve_info.copy_dest_info.copy_dest_format) << 12) |
++                  (u64(resolve_info.copy_dest_info.copy_dest_exp_bias & 0x3F) << 20) |
++                  (u64(resolve_info.copy_dest_info.copy_dest_swap) << 28) |
++                  (u64(resolve_info.copy_dest_coordinate_info.copy_sample_select) << 30) |
++                  (u64(at_origin) << 34) | (u64(resolve_info.copy_dest_info.copy_dest_array) << 35) |
++                  (u64(resolve_info.rb_copy_control.copy_command) << 36);
++              Kind& kind = kinds[key];
++              ++kind.count;
++              kind.pixels += u64(width) * height;
++              kind.width = width;
++              kind.height = height;
++              const auto now = std::chrono::steady_clock::now();
++              if (now - logged >= std::chrono::seconds(5)) {
++                logged = now;
++                std::vector<std::pair<u64, Kind>> sorted(kinds.begin(), kinds.end());
++                std::sort(sorted.begin(), sorted.end(),
++                          [](const auto& a, const auto& b) { return a.second.pixels > b.second.pixels; });
++                u64 total = 0;
++                for (const auto& entry : sorted) {
++                  total += entry.second.pixels;
++                }
++                REXGPU_INFO("EN resolve census 5 s: {} kinds, {:.1f} Mpx in all", sorted.size(), total / 1e6);
++                for (size_t i = 0; i < sorted.size() && i < 14; ++i) {
++                  const u64 k = sorted[i].first;
++                  const Kind& v = sorted[i].second;
++                  REXGPU_INFO("EN resolve census:   {:6.1f} Mpx in {:5} | {} source format {} msaa {} -> dest "
++                              "format {} exp bias {} swap {} sample select {} command {} | {} | last {}x{}",
++                              v.pixels / 1e6, v.count, (k & 1) ? "depth" : "colour", (k >> 1) & 0x7F,
++                              (k >> 8) & 0xF, (k >> 12) & 0x3F,
++                              static_cast<i32>(((k >> 20) & 0x3F) ^ 0x20) - 0x20, (k >> 28) & 1, (k >> 30) & 7,
++                              (k >> 36) & 3, ((k >> 34) & 1) ? "at the origin" : "at an offset",
++                              v.width, v.height);
++                }
++                kinds.clear();
++              }
++            }
++          }
+           copied = true;
+         }
+       }

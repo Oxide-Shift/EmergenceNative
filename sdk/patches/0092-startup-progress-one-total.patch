@@ -1,0 +1,35 @@
+Subject: Start-up progress: one total for all three phases
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-03. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The owner saw the preparing percentage go from 90 back to 60 on a first start with the
+ bake. The stored-pipeline phase wrote its progress against a total of its own (shaders plus
+ pipelines) while the translation phase before it and the bake after it used the full total
+ (0083): on the Thor the file read 16935 of 17350 and then 19942 of 32973. All three phases now
+ write the same total; checked on the Thor (32973 throughout, never backwards).
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index adf6523..2100681 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -620,7 +620,7 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+     std::mutex startup_progress_mutex;
+     auto creation_worker = [this, &pipeline_creations, &next_creation_index, &created_pipeline_count,
+                             &startup_progress_mutex, &write_startup_progress,
+-                            startup_translation_count]() {
++                            startup_translation_count, startup_step_count]() {
+       while (true) {
+         size_t creation_index = next_creation_index.fetch_add(1);
+         if (creation_index >= pipeline_creations.size()) {
+@@ -629,8 +629,10 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+         if ((creation_index & 31) == 0) {
+           std::unique_lock<std::mutex> progress_lock(startup_progress_mutex, std::try_to_lock);
+           if (progress_lock.owns_lock()) {
+-            write_startup_progress(startup_translation_count + creation_index,
+-                                   startup_translation_count + pipeline_creations.size());
++            // The same total as the other two phases (it includes the bake's steps): with a
++            // total of its own here the progress ran to 99% and fell back to 60% when the bake
++            // began (owner, 2026-12-02; seen in the file on the Thor, 2026-12-03).
++            write_startup_progress(startup_translation_count + creation_index, startup_step_count);
+           }
+         }
+         if (CreatePipeline(pipeline_creations[creation_index])) {

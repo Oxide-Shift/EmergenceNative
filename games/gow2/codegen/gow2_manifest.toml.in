@@ -1,0 +1,67 @@
+# Emergence Native - Gears of War 2 (title ID 4D53082D, disc version 0.0.0.5, media ID 63AF211E,
+# with Title Update 6): recompiler manifest TEMPLATE.
+#
+# tools/gow2_codegen.py fills the @PLACEHOLDERS@ and writes the real manifest to
+# private/work/gow2/ (ignored by git); see docs/OWNER_CODEGEN_GOW2.md. Code generation is
+# run only with the owner's go-ahead, every time.
+#
+# Starting point, written 2026-11-29 before any run, modelled on Judgment's template
+# (games/gowj/codegen/gowj_manifest.toml.in). No function hints, switch tables or hooks yet.
+#
+#  - sdk_version is not set: codegen writes it after its first successful run.
+#  - template_dir is not set: the pinned SDK's built-in templates are used.
+#  - hook_sources is empty: hooks are added with the title host (games/gow2/engine).
+#  - cr_as_local is false, as for Judgment, until a scan shows the code never reads ctx.cr.
+#
+# Expected additions, known from Gears 3 and Judgment:
+#  - The Bink video decoder's jump table (11 cases, r7; Gears 3 TU6 sub_82FF0828 bctr 0x82FF0918,
+#    Judgment sub_830B2628 bctr 0x830B2718). The generator finds only 4 cases and the game stops
+#    about 2 s after start. Gears 2's copy is found in the first run's generated code by matching
+#    the opcode sequence, then added here.
+#  - Functions reached only through pointer tables (tools/scan_pointer_tables.py on an image dump).
+#
+# The santiquiroz Gears 2 PC port's hints are for the disc WITHOUT the title update and do not
+# apply here. Every address added below is valid ONLY for 0.0.0.5 with TU6 (media ID 63AF211E).
+
+[project]
+name = "gow2"
+game_root = "@GAME_ROOT@"
+hook_sources = []
+
+[entrypoint]
+file_path = "@XEX_PATH@"
+out_directory_path = "@OUT_DIR@"
+includes = []
+cr_as_local = false
+
+[entrypoint.functions]
+
+# Run 1, 2026-11-29 (TU6, 0.0.6.5): analysis stopped on two tail branches whose targets the
+# generator placed in no function. Declared as function entries.
+0x82979658 = {}   # b from 0x829765AC
+0x829796B8 = {}   # b from 0x8297C854
+
+# Run 2, 2026-11-29: three "Unresolved b target" lines, all the same shape (the Gears 2 PC port
+# describes it for the base disc): a function's tail sits after its two catch funclets, and the
+# second funclet ends in a rethrow, so analysis runs that funclet on over the tail and the
+# parent's branch to its tail lands inside another function. Each fix: end the funclet where the
+# tail starts (every funclet here is 0x60 bytes), and declare the tail a chunk of its parent,
+# ending where the next function starts.
+0x82B7CC54 = { end = 0x82B7CCB4 }                      # second catch funclet of sub_82B7C858
+0x82B7CCB4 = { parent = 0x82B7C858, end = 0x82B7CCD4 } # tail, b from 0x82B7CBEC
+0x82B9ABC0 = { end = 0x82B9AC20 }                      # second catch funclet of sub_82B9A7C0
+0x82B9AC20 = { parent = 0x82B9A7C0, end = 0x82B9AC40 } # tail, b from 0x82B9AB58
+0x82BA6AEC = { end = 0x82BA6B4C }                      # second catch funclet of sub_82BA66F0
+0x82BA6B4C = { parent = 0x82BA66F0, end = 0x82BA6B70 } # tail, b from 0x82BA6A84
+
+# Functions reached only through virtual tables. tools/scan_pointer_tables.py on the TU6 image
+# (first PC start, 2026-11-29) listed 35 targets. These five sit in vtables at 0x821D1C..0x821D21
+# and begin like adjustor thunks (addi r3,r3,-N or lwz r11,12(r3)); the two run-1 targets
+# 0x82979658 and 0x829796B8 are of the same family. The other 30 are NOT functions: their only
+# reference is in a table of (address, state) pairs at 0x8203xxxx (states -1, 0, 1, 3), the
+# exception-handling state map, and they point at a bl or bctrl in the middle of a function.
+0x82979608 = {}   # 1 vtable ref, first at 0x821D21E4; addi r3,r3,-16
+0x82979620 = {}   # 1 vtable ref, first at 0x821D21BC; addi r3,r3,-16
+0x82979630 = {}   # 1 vtable ref, first at 0x821D2190; addi r3,r3,-4
+0x82979650 = {}   # 8 vtable refs, first at 0x821D1CE0; addi r3,r3,-4
+0x829796D0 = {}   # 5 vtable refs, first at 0x821D1CAC; lwz r11,12(r3)

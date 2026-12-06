@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.emergencenative.gow1">
+ <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="34"/>
+ <!-- Planned contract only. GameActivity will be implemented during title bring-up. -->
+ <application android:allowBackup="false"><activity android:name=".GameActivity" android:exported="true"/></application>
+</manifest>

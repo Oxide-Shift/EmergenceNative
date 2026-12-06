@@ -1,0 +1,137 @@
+Subject: Preload: a page is checked against guest memory at its first draw and uploaded again if it differs
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: with EN_PRELOAD_UPLOADS=1 Gears 2 on the Thor shows a dark upright column in the Leviathan
+ cutscene's photo close-up (and in play), in about a third of the frames; with the preload off the
+ same set is clean, and 0107 (draw data only) did not change it. The reference build never shows
+ it. The column is an axis-aligned quad: a screen quad drawn with vertices from another moment. So
+ a page uploaded early is still counted as valid when its draw comes although its contents
+ changed: a write the page watch did not report. Where that comes from on the device is not known
+ yet; the preload must not depend on it.
+ Now the bytes of every preloaded page are kept for the frame, and the first time a draw asks for
+ such a page while it still counts as valid they are compared with guest memory; a page that
+ differs is made invalid and uploaded again by that request. Logged every 5 s with the preload on:
+   EN preload check 5 s: N preloaded pages checked at their first draw, M had been written without
+   notice and were uploaded again (first at <address>)
+Reference build, Gears 3 "Abandon Ship": about 80,000 pages checked per 5 s, 0 stale; mid-frame
+ uploads still 185 -> 19 a frame. NOT YET RUN on the device: M above zero there, and the column
+ gone, is what would confirm it.
+diff --git a/src/gpu/xenos/shared_memory.cpp b/src/gpu/xenos/shared_memory.cpp
+index a7f62ec..5d450f0 100644
+--- a/src/gpu/xenos/shared_memory.cpp
++++ b/src/gpu/xenos/shared_memory.cpp
+@@ -16,6 +16,7 @@
+ #include <cstdlib>
+ #include <cstring>
+ #include <memory>
++#include <unordered_map>
+ #include <vector>
+ #include <utility>
+ 
+@@ -378,6 +379,16 @@ std::vector<u8>* en_page_age = nullptr;
+ // Only for vertex and index data of draws (RequestRangeForDraw). A texture is decoded once from
+ // what is in the buffer and then counts as up to date, so it must always be given the newest bytes.
+ bool en_hold_this_request = false;
++// A page the preload uploaded is checked the first time a draw asks for it in that frame: the bytes
++// that went up are kept, and if guest memory differs although the page still counts as valid, the
++// page is treated as written and uploaded again there. On the Thor the preload gave Gears 2 a dark
++// column in a cutscene close-up and in play (a screen quad drawn with another moment's vertices)
++// that was gone with the preload off and never showed on the reference build: something writes such
++// a page after the early upload without the page watch noticing, and the draw must not trust it.
++std::vector<u8>* en_verify_bytes = nullptr;
++std::unordered_map<u32, u32>* en_verify_index = nullptr;  // page -> offset in en_verify_bytes
++u64 en_verify_compared = 0, en_verify_stale = 0;
++u32 en_verify_first_stale = 0;
+ u64 en_held_pages = 0;
+ int EnPreloadMode() {
+   static const int mode = [] {
+@@ -389,11 +400,7 @@ int EnPreloadMode() {
+ u64 en_preload_pages = 0, en_preload_frames = 0;
+ std::chrono::steady_clock::time_point en_preload_logged;
+ bool EnPreloadOn() {
+-  static const bool on = [] {
+-    const char* value = std::getenv("EN_PRELOAD_UPLOADS");
+-    return value && *value && *value != '0';
+-  }();
+-  return on;
++  return EnPreloadMode() > 0;
+ }
+ }  // namespace
+ 
+@@ -436,6 +443,26 @@ void SharedMemory::PreloadWrittenPages() {
+   if (allocated && !upload_ranges_.empty()) {
+     UploadRanges(upload_ranges_);
+   }
++  {
++    if (!en_verify_bytes) {
++      en_verify_bytes = new std::vector<u8>();
++      en_verify_index = new std::unordered_map<u32, u32>();
++    }
++    en_verify_bytes->clear();
++    en_verify_index->clear();
++    const u32 page_size = 1u << page_size_log2_;
++    for (const std::pair<u32, u32>& range : upload_ranges_) {
++      if (auto span = physical_memory_.GetReadOnlyPhysicalSpan(
++              {range.first << page_size_log2_, range.second << page_size_log2_})) {
++        const u32 offset = static_cast<u32>(en_verify_bytes->size());
++        const u8* bytes = reinterpret_cast<const u8*>(span->data());
++        en_verify_bytes->insert(en_verify_bytes->end(), bytes, bytes + span->size());
++        for (u32 i = 0; i < range.second; ++i) {
++          (*en_verify_index)[range.first + i] = offset + i * page_size;
++        }
++      }
++    }
++  }
+   if (EnPreloadMode() >= 2) {
+     auto lock = AcquireLock();
+     if (!en_frame_valid) {
+@@ -451,6 +478,10 @@ void SharedMemory::PreloadWrittenPages() {
+     REXGPU_INFO("EN preload 5 s: {} pages uploaded at the start of {} frames; {} page requests "
+                 "kept on this frame's copy although the title had written the page since",
+                 en_preload_pages, en_preload_frames, en_held_pages);
++    REXGPU_INFO("EN preload check 5 s: {} preloaded pages checked at their first draw, {} had been "
++                "written without notice and were uploaded again (first at {:08X})",
++                en_verify_compared, en_verify_stale, en_verify_first_stale);
++    en_verify_compared = en_verify_stale = 0;
+     en_preload_pages = en_preload_frames = en_held_pages = 0;
+   }
+ }
+@@ -511,6 +542,37 @@ bool SharedMemory::RequestRanges(const std::pair<u32, u32>* ranges, size_t count
+   // and uploading it at the start of a frame after a write nearby put old memory over what the
+   // GPU had resolved there (Gears 2, Leviathan cutscene: a dark slab at the top left of a
+   // close-up, with preload on only). Texture loads keep their own path as well.
++  if (en_verify_index && en_hold_this_request && !en_verify_index->empty()) {
++    const u32 page_size = 1u << page_size_log2_;
++    auto lock = AcquireLock();
++    for (const std::pair<u32, u32>& range : merged_ranges) {
++      const u32 first = range.first >> page_size_log2_;
++      const u32 last = (range.first + range.second - 1) >> page_size_log2_;
++      for (u32 page = first; page <= last; ++page) {
++        auto it = en_verify_index->find(page);
++        if (it == en_verify_index->end()) {
++          continue;
++        }
++        const u64 bit = static_cast<u64>(1) << (page & 63);
++        if (system_page_flags_valid_[page >> 6] & bit) {
++          ++en_verify_compared;
++          auto span = physical_memory_.GetReadOnlyPhysicalSpan({page << page_size_log2_, page_size});
++          if (span && std::memcmp(span->data(), en_verify_bytes->data() + it->second, page_size) != 0) {
++            if (!en_verify_stale) {
++              en_verify_first_stale = page << page_size_log2_;
++            }
++            ++en_verify_stale;
++            // Not what went up: uploaded again by the request below.
++            system_page_flags_valid_[page >> 6] &= ~bit;
++            if (en_frame_valid) {
++              (*en_frame_valid)[page >> 6] &= ~bit;
++            }
++          }
++        }
++        en_verify_index->erase(it);  // once per frame and page; a page found invalid goes up anyway
++      }
++    }
++  }
+   if (EnPreloadOn() && en_hold_this_request) {
+     if (!en_page_age) {
+       en_page_age = new std::vector<u8>(kBufferSize >> page_size_log2_, 255);

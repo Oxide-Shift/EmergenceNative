@@ -1,0 +1,36 @@
+Subject: Do not link the operator new/delete forwarders on Android
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-27. No third-party source.
+License: edits to the upstream file stay under its BSD-3-Clause terms.
+Evidence: first run of tests/runtime on the AYN Thor (Android 13, API 33). The test process
+ crashed at exit: SIGSEGV in scudo deallocate called from __cxa_finalize
+ (captures/runtime-tests-20261127-105157.txt and the device crash log).
+Cause: every SDK binary defines operator new/delete forwarders to the rexbase allocator, whose
+ blocks carry a 16 byte header. On desktop Linux the executable's definitions interpose for the
+ whole process. Android's linker looks in a library's own dependency group first, so
+ libc++_shared.so keeps the system operator new/delete and blocks cross between the two.
+Fix: rexglue_link_host_allocator() adds nothing on Android. All libraries then share the single
+ operator new/delete of libc++_shared.so (the build uses ANDROID_STL=c++_shared).
+Limits: operator new allocations are not counted in the host allocator statistics on Android.
+
+diff --git a/cmake/rexglue_target.cmake b/cmake/rexglue_target.cmake
+index 3ebd7b9..e054f7f 100644
+--- a/cmake/rexglue_target.cmake
++++ b/cmake/rexglue_target.cmake
+@@ -178,6 +178,16 @@ endfunction ()
+ # allocated in one binary can be freed in another. Static libraries are skipped because they link
+ # into a binary that has the forwarders.
+ function (rexglue_link_host_allocator target_name)
++  if (ANDROID)
++    # Android's linker resolves each library's symbols in its own dependency group first, so
++    # libc++_shared.so never sees these forwarders and keeps the system operator new/delete. A
++    # block made by a forwarder (it carries a 16 byte header) and freed inside libc++_shared, or
++    # the reverse, corrupts the heap; seen on the device as a crash in __cxa_finalize. With one
++    # shared libc++ every library already uses the same operator new/delete, which is what the
++    # forwarders exist to guarantee. HostAlloc/HostFree keep working; operator new allocations
++    # are not counted in the host allocator statistics on Android.
++    return ()
++  endif ()
+   get_target_property(target_type ${target_name} TYPE)
+   if (target_type STREQUAL "EXECUTABLE"
+       OR target_type STREQUAL "SHARED_LIBRARY"

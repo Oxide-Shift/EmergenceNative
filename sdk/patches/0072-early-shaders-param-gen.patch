@@ -1,0 +1,104 @@
+Subject: Early shaders: the title can say which register a pixel shader's generated parameter goes to
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-01. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: With 0071 the largest group of pipelines still not linked at their draw had an early pixel
+ library in another form (Gears 3 on the PC: 45), nearly all because the draw switches the
+ generated parameter on for a register the early translation took for an interpolator. The
+ compiled shader says so itself (Judgment: in the UE3 blob's program-info block, checked on 410 of
+ 410 pipelines).
+ - rex::perf::EarlyPixelShaderPush and EarlyShaderPairWithParamGen take the register (0...15, or
+   -1); the two older calls mean -1. REX_PERF_EARLY_SHADERS is 2.
+ - The early thread then translates the pixel shader with the generated parameter on at that
+   register and the register out of the interpolator mask, under the condition the draw applies
+   (the register is below the shader's register bound).
+diff --git a/include/rex/perf/frame_events.h b/include/rex/perf/frame_events.h
+index f214db4..2c3756d 100644
+--- a/include/rex/perf/frame_events.h
++++ b/include/rex/perf/frame_events.h
+@@ -126,17 +126,31 @@ REX_API std::vector<std::string> OcclusionDebugTake();
+  * sit in guest memory; the graphics side translates and compiles them in the background, so the
+  * first draw finds them ready. Nothing is kept unless the graphics side has asked for them.
+  */
+-#define REX_PERF_EARLY_SHADERS 1  // for title code built against SDKs with and without this
++// For title code built against SDKs with and without this: 1 the two calls without a generated
++// parameter, 2 also EarlyPixelShaderPush and EarlyShaderPairWithParamGen.
++#define REX_PERF_EARLY_SHADERS 2
+ struct EarlyShaders {
+   /** Either may be empty; with both, the two were bound together and will be drawn as a pair. */
+   std::vector<u32> vertex;
+   std::vector<u32> pixel;
++  /** The register the pixel shader's generated parameter goes to (0...15), or -1 for none. */
++  int pixel_param_gen_register = -1;
+ };
+ /** Title, any thread: one shader. Copies the words and returns at once. */
+ REX_API void EarlyShaderPush(bool pixel, const u32* dwords, u32 dword_count);
+ /** Title, any thread: a vertex and a pixel shader bound together. */
+ REX_API void EarlyShaderPair(const u32* vertex_dwords, u32 vertex_dword_count,
+                              const u32* pixel_dwords, u32 pixel_dword_count);
++/**
++ * The same with the pixel shader's generated parameter (screen position and facing, which the
++ * draw's program control switches on for a register): param_gen_register 0...15, or -1 when the
++ * shader has none. In UE3's compiled shaders it is in the blob's program-info block (Judgment:
++ * enable = bit 18 of its third word, register = bits 8-15 of its fourth).
++ */
++REX_API void EarlyPixelShaderPush(const u32* dwords, u32 dword_count, int param_gen_register);
++REX_API void EarlyShaderPairWithParamGen(const u32* vertex_dwords, u32 vertex_dword_count,
++                                         const u32* pixel_dwords, u32 pixel_dword_count,
++                                         int pixel_param_gen_register);
+ /** Graphics side: whether pushes are kept (off by default), and the next one waiting. */
+ REX_API void EarlyShadersWanted(bool wanted);
+ REX_API bool EarlyShaderPop(EarlyShaders* shaders_out);  // the newest
+diff --git a/src/base/frame_events.cpp b/src/base/frame_events.cpp
+index 66acbd1..2c7ee2d 100644
+--- a/src/base/frame_events.cpp
++++ b/src/base/frame_events.cpp
+@@ -45,11 +45,25 @@ constexpr u32 kEarlyShaderDwordsMax = 4096 * 3;
+ 
+ void EarlyShaderPair(const u32* vertex_dwords, u32 vertex_dword_count, const u32* pixel_dwords,
+                      u32 pixel_dword_count) {
++  EarlyShaderPairWithParamGen(vertex_dwords, vertex_dword_count, pixel_dwords, pixel_dword_count,
++                              -1);
++}
++
++void EarlyPixelShaderPush(const u32* dwords, u32 dword_count, int param_gen_register) {
++  EarlyShaderPairWithParamGen(nullptr, 0, dwords, dword_count, param_gen_register);
++}
++
++void EarlyShaderPairWithParamGen(const u32* vertex_dwords, u32 vertex_dword_count,
++                                 const u32* pixel_dwords, u32 pixel_dword_count,
++                                 int pixel_param_gen_register) {
+   EarlyShaderQueue& queue = GetEarlyShaderQueue();
+   if (!queue.wanted.load(std::memory_order_relaxed)) {
+     return;
+   }
+   EarlyShaders shaders;
++  shaders.pixel_param_gen_register =
++      pixel_param_gen_register >= 0 && pixel_param_gen_register < 16 ? pixel_param_gen_register
++                                                                     : -1;
+   if (vertex_dwords && vertex_dword_count && vertex_dword_count <= kEarlyShaderDwordsMax) {
+     shaders.vertex.assign(vertex_dwords, vertex_dwords + vertex_dword_count);
+   }
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index f906226..21a13ae 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -4165,6 +4165,18 @@ void VulkanPipelineCache::EarlyThread() {
+             translator.GetDefaultPixelShaderModification(0));
+         modification.pixel.interpolator_mask =
+             shader->GetReadsInterpolators() & interpolators_available;
++        // The generated parameter, when the title said which register it goes to: as
++        // Shader::GetInterpolatorInputMask and GetCurrentPixelShaderModification do at the draw
++        // (only below the register bound; that register is then not an interpolator).
++        if (shaders.pixel_param_gen_register >= 0 &&
++            static_cast<u32>(shaders.pixel_param_gen_register) <
++                std::min(xenos::kMaxInterpolators, shader->GetRegisterStaticAddressBound())) {
++          modification.pixel.param_gen_enable = 1;
++          modification.pixel.param_gen_interpolator =
++              static_cast<u32>(shaders.pixel_param_gen_register);
++          modification.pixel.interpolator_mask &=
++              ~(UINT32_C(1) << shaders.pixel_param_gen_register);
++        }
+         modification.pixel.interpolators_by_index = 1;
+         modification.pixel.depth_stencil_mode = shader->IsImplicitEarlyZWriteAllowed()
+                                                     ? DepthStencilMode::kEarlyHint

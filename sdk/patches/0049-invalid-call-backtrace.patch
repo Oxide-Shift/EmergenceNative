@@ -1,0 +1,80 @@
+Subject: Invalid guest call: log the caller, the thread and the guest back chain
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-30. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: "Call to invalid or unregistered function at guest address X" printed only the target.
+ Gears 1 hit one on the Thor with a heap address as the target, on a non-render thread, and the
+ caller could not be named. Before the fatal message the trap now logs the caller's return
+ address (lr), r1, the guest thread id and name, and up to 8 frames of the guest back chain
+ (saved LR at back_chain - 8, as the recompiled prologues store it). Every read is checked
+ against the thread's stack as its PCR describes it (+0x70 top, +0x74 limit), so a broken chain
+ ends the walk instead of faulting. The fatal behaviour afterwards is unchanged.
+
+diff --git a/src/ppc/kernel_hook.cpp b/src/ppc/kernel_hook.cpp
+index 190d7c1..87a9a1f 100644
+--- a/src/ppc/kernel_hook.cpp
++++ b/src/ppc/kernel_hook.cpp
+@@ -1,7 +1,11 @@
+ #include <atomic>
++#include <bit>
++#include <cstring>
++#include <string>
+ 
+ #include <rex/assert.h>
+ #include <rex/logging/log_category.h>
++#include <rex/platform/thread.h>
+ #include <rex/ppc/context.h>
+ #include <rex/ppc/hook.h>
+ #include <rex/ppc/kernel_hook.h>
+@@ -17,7 +21,50 @@ const KernelHooks* GetHooks() {
+   return g_hooks.load(std::memory_order_acquire);
+ }
+ 
+-void InvalidFunctionTrap(PPCContext& ctx, u8* /*base*/) {
++// Big-endian guest word at address, or false when it lies outside [low, high).
++bool ReadStackWord(const u8* base, u32 address, u32 low, u32 high, u32* value) {
++  if (address < low || address > high - 4 || (address & 3)) {
++    return false;
++  }
++  u32 raw;
++  std::memcpy(&raw, base + address, sizeof(raw));
++  *value = std::byteswap(raw);
++  return true;
++}
++
++void InvalidFunctionTrap(PPCContext& ctx, u8* base) {
++  // Who made the bad call: the return address in the caller, the thread, and the guest stack's
++  // back chain (each frame's first word points to the caller's frame; the recompiled prologues
++  // save LR at back_chain - 8). Reads stay inside the thread's stack as its PCR describes it
++  // (+0x70 top, +0x74 limit), so a broken chain ends the walk instead of faulting.
++  auto* calling = rex::platform::Thread::GetCallingThread();
++  REXCPU_ERROR("Invalid call to 0x{:08X} from lr 0x{:08X}, r1 0x{:08X}, guest thread {:08X} '{}'",
++               ctx.last_indirect_target, static_cast<u32>(ctx.lr), ctx.r1.u32,
++               rex::platform::GetCallerThreadID(), calling ? calling->GetName() : std::string());
++  u32 top = 0;
++  u32 limit = 0;
++  if (base && ctx.r13.u32) {
++    std::memcpy(&top, base + ctx.r13.u32 + 0x70, sizeof(top));
++    std::memcpy(&limit, base + ctx.r13.u32 + 0x74, sizeof(limit));
++    top = std::byteswap(top);
++    limit = std::byteswap(limit);
++  }
++  if (top > limit && ctx.r1.u32 >= limit && ctx.r1.u32 < top) {
++    u32 sp = ctx.r1.u32;
++    for (int frame = 0; frame < 8; ++frame) {
++      u32 back = 0;
++      u32 saved_lr = 0;
++      if (!ReadStackWord(base, sp, limit, top, &back) || back <= sp ||
++          !ReadStackWord(base, back - 8, limit, top, &saved_lr)) {
++        break;
++      }
++      REXCPU_ERROR("  frame {}: sp 0x{:08X}, return 0x{:08X}", frame, back, saved_lr);
++      sp = back;
++    }
++  } else {
++    REXCPU_ERROR("  no guest stack walk: r1 0x{:08X} outside stack 0x{:08X}..0x{:08X}", ctx.r1.u32,
++                 limit, top);
++  }
+   REXCPU_FATAL("Call to invalid or unregistered function at guest address 0x{:08X}",
+                ctx.last_indirect_target);
+ }

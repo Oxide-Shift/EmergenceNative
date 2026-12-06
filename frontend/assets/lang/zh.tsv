@@ -1,0 +1,713 @@
+# English text, tab, translation. Made with tools/frontend_strings.py; \n is a line break.
+Placeholder. The real achievement appears here once this game provides its list.	這裡會在讀取遊戲的成就清單後顯示實際成就。
+Achievements	成就
+Stand-in lists for now. Each game's own achievements, with their pictures, take their place once that game is part of Emergence Native and has been played.	目前顯示的是範例清單。各款遊戲加入 Emergence Native 後，只要玩過一次，就會顯示該遊戲的成就和圖片。
+, placeholder list	，範例清單
+Placeholder list	範例清單
+Complete	全部完成
+ to go	 個未完成
+These are stand-ins. This game's own achievements, with their pictures, replace them once it is part of Emergence Native and has been played.	目前顯示的是範例。這款遊戲加入 Emergence Native 後，只要玩過一次，就會顯示實際成就和圖片。
+Nothing yet	尚無內容
+The game's own achievements show up here, with their pictures, after it has been played once. 	玩過一次，就能在這裡看到這款遊戲的成就和圖片。 
+They come from your copy of the game.	成就資料來自你自己的遊戲檔案。
+Back	返回
+Press a card to turn it over.	按下卡片可翻面。
+Secret achievement	隱藏成就
+Secret	隱藏
+Keep playing to find it.	繼續玩，看看能解鎖什麼。
+Unlocked	已解鎖
+Locked	未解鎖
+The device's storage is not available right now. Try again in a moment.	目前無法使用裝置的儲存空間。請稍後再試。
+It stopped unexpectedly. Your file is unchanged and the game is as it was.	作業意外中止。你的檔案和遊戲都維持原狀。
+Optional. The game is complete without any of this, and you can add or remove it at any time. Each one is installed from your own copy of the add-on.	沒有追加內容也能玩完整款遊戲。想加的時候，選取你自己的檔案即可。已加入的內容隨時都能移除。
+Installing 	正在安裝 
+Stop	停止
+Stopping. Nothing half-installed is kept.	正在停止安裝。未安裝完成的檔案會一併清除。
+On this device	已在這台裝置上
+Not installed	未安裝
+Not installed, about 	未安裝，約 
+Installed	已安裝
+Add	加入
+This game has no extra content in this version.	這個版本中，這款遊戲沒有追加內容。
+No add-on is included with Emergence Native. Your own files are only read, never changed.	Emergence Native 不含任何追加內容。你的檔案只會被讀取，絕不會被更改。
+ is installed.	 已安裝。
+Close the game first, then add this.	請先關閉遊戲，再加入這項內容。
+Install the game first. Extra content is added to an installed game.	請先安裝遊戲，再加入追加內容。
+Choose your own copy of this add-on: one package file, as it comes off the console or from an Xbox 360 emulator's content folder. Emergence Native checks that it is the right one and makes its own copy.	選取你自己的 Xbox 360 追加內容套件檔。Emergence Native 會先確認檔案是否正確，再建立安裝用的副本。
+ It needs about 	 需要約 
+Choose file	選擇檔案
+Not now	稍後再說
+Close the game first, then remove this.	請先關閉遊戲，再移除這項內容。
+Remove 	移除 
+Its files are deleted from this device. The game and your saves are not touched, and it can be added again from your own copy at any time.	它的檔案會從這台裝置刪除。遊戲和你的存檔不受影響，之後隨時可以從你自己的檔案再加回來。
+Keep it	保留
+Remove	移除
+ was removed	 已移除
+Ready to download	可以下載
+Ready to open	可以開啟
+Running	執行中
+Needs your game files	需要你的遊戲檔案
+Installing · 	安裝中 · 
+Installing	安裝中
+Needs attention	需要處理
+Available	可用
+Turned off in Android	已在 Android 中停用
+Not in this version yet	這個版本尚未提供
+Download	下載
+Play now	立即遊玩
+Return to game	回到遊戲
+Set up	安裝設定
+View progress	查看進度
+Fix problem	解決問題
+App settings	應用程式設定
+Learn more	瞭解詳情
+It arrives in an update to Emergence Native. There is nothing else to install.	之後更新 Emergence Native 就能使用，無須另外安裝。
+Installing. You can look around; keep Emergence Native open.	安裝期間可以瀏覽其他選單，請保持 Emergence Native 開啟。
+In play. Progress is kept at each checkpoint.	遊戲進行中。每到一個檢查點就會存檔。
+Ready to play. Campaign performance is still being improved.	可以遊玩了。戰役的效能仍在改善中。
+Point Emergence Native at your own copy of the game to continue.	請在 Emergence Native 選取你自己的遊戲檔案以繼續。
+Part of this version. It will report its setup state here once it can.	這個版本已包含這款遊戲。能讀取安裝狀態後，就會顯示在這裡。
+The development build of this game is turned off in Android settings.	這款遊戲的開發版已在 Android 設定中停用。
+This game cannot be opened in this version.	這個版本無法開啟這款遊戲。
+Update Emergence Native.	請更新 Emergence Native。
+Development build. It does not report its setup state here yet.	這是開發版，目前無法在這裡查看安裝狀態。
+Emergence Native fetches this game's code first (	Emergence Native 會先下載這款遊戲的程式碼（
+). After that you point it at your own copy of the game.	）。下載完成後，再選取你自己的遊戲檔案。
+Act I · Anchored. Saved at the last checkpoint.	第一章 · 下錨。已在上一個檢查點存檔。
+Checking and copying your game files. You can leave this screen.	正在檢查並複製你的遊戲檔案。你可以離開這個畫面。
+Title Update 6 is missing	缺少遊戲更新 6
+This build needs the matching Title Update 6. Add it in Set up.	請在「安裝設定」選取你自己的遊戲更新 6 檔案。
+Your files are checked. Campaign performance is still being improved.	你的檔案已通過檢查。戰役的效能仍在改善中。
+Not reported	沒有資料
+Inspecting your files	正在檢查檔案
+Looking at the folder you chose	查看你選擇的資料夾
+Copying game files	正在複製遊戲檔案
+Your originals are not changed	不會更改你的原始檔案
+Applying the title update	正在套用遊戲更新
+Matching the game to this version	正在將遊戲更新到對應版本
+Checking every file	正在檢查每個檔案
+Making sure the copy is complete	確認副本完整
+Finishing	即將完成
+Putting everything in place	正在整理安裝檔案
+The install stopped unexpectedly. Your original files are unchanged.	安裝意外中止。你的原始檔案沒有變動。
+The file could not be opened.	無法開啟檔案。
+This is a different file. 	這是另一個檔案。 
+ bytes; this one is 	 位元組；這個檔案是 
+. Updates for another region or an older update will not work.	。其他地區的更新或較舊的更新無法使用。
+The size is right but the contents differ, so the file is damaged or has been changed. Copy it from the console again.	大小正確，但檔案內容不符。請選取你自己完整且未修改的檔案。
+The file could not be read.	無法讀取檔案。
+Preview	預覽
+No install is running.	目前沒有進行中的安裝。
+Time passed	經過時間
+Time left	剩餘時間
+Speed	速度
+This is a preview. Nothing is being read or copied.	這是安裝預覽，過程中不會讀取或複製檔案。
+Keep Emergence Native open until this is done. Your original files are not changed.	完成之前請保持 Emergence Native 開啟。不會更改你的原始檔案。
+Stop install	停止安裝
+Stop installing	停止安裝
+What has been copied so far is removed. Your original files and your saves stay as they are.	目前已複製的內容會被移除。你的原始檔案和存檔維持原狀。
+Keep installing	繼續安裝
+Done	完成
+Stopped	已停止
+Took 	耗時 
+Stopped after 	停止前耗時 
+ passed   ·   	 已過   ·   
+working out the time left	正在計算剩餘時間
+%,d of %,d files   ·   %s of %s   ·   %s	%,d / %,d 個檔案   ·   %s / %s   ·   %s
+Everything is in place.	安裝完成。
+The install was stopped.	安裝已停止。
+Keep Emergence Native open until this is done.	完成之前請保持 Emergence Native 開啟。
+Install stopped	安裝已停止
+Stopped here	停在這裡
+Waiting	等待中
+Working it out	計算中
+Under a minute	不到一分鐘
+About 	約 
+, on	，開啟
+, off	，關閉
+Session controls	本次遊戲選單
+This game's achievements show up here, with their pictures, once it has been played.	玩過這款遊戲後，就能在這裡看到它的成就和圖片。
+Library	遊戲庫
+Storage	儲存空間
+Settings	設定
+Your library	你的遊戲庫
+Experimental build	實驗版
+This device has no file picker.	這台裝置沒有檔案選擇器。
+The game could not be opened. Its status was refreshed.	無法啟動遊戲，已重新檢查遊戲狀態。
+Your name	你的名稱
+Player name	玩家名稱
+A name starts with a letter and uses letters, digits and spaces.	名稱以英文字母開頭，可使用英文字母、數字和空格。
+Save	儲存
+Your name in every game. 1 to 15 letters, digits or spaces, starting with a letter. Back closes this without saving.	你在所有遊戲中的名稱。1 到 15 個英文字母、數字或空格，以英文字母開頭。按返回會直接關閉而不儲存。
+Menu music, on	選單音樂，開啟
+Menu music, off	選單音樂，關閉
+Music off	音樂已關閉
+Starting	啟動中
+Language	語言
+Close the game first, then change the language.	請先關閉遊戲，再變更語言。
+Welcome to Emergence Native	歡迎使用 Emergence Native
+A home for four games you already own, running natively on this device. This takes about a minute and shows you where everything is.	你可以直接在這台裝置上玩自己擁有的四款遊戲。花一分鐘認識常用功能吧。
+Who is playing	誰要玩？
+Set your name once. Every game uses it for your profile and in its menus. Press it here whenever you want to change it.	名稱只要設定一次。每款遊戲都會把它用在你的個人檔案和選單中。想更改時在這裡按一下即可。
+Set my name now	現在設定名稱
+Your four games	你的四款遊戲
+Emergence Native ships with no game data. Each game is installed from your own copy, in any order you like. There is never a second app to install.	Emergence Native 不含遊戲資料。用你自己的檔案安裝想玩的遊戲，順序隨你選，也不用另外安裝應用程式。
+Installing a game	安裝遊戲
+Press the red button on a game and pick the folder that holds your game files. You see the stage it is at, the time passed and the time left. Gears of War 3 also needs Title Update 6: you are walked through finding the file, and it is checked before anything is changed.	按下遊戲卡上的紅色按鈕，選取自己的遊戲資料夾。畫面會顯示安裝進度、經過時間和剩餘時間。Gears of War 3 還需要你選取自己的遊戲更新 6 檔案。所有檔案都會先經過檢查。
+Every game's original achievements with their pictures and your progress, all four games in one place. They fill in from your own game the first time it runs.	四款遊戲的成就、圖片和解鎖進度都在這裡。每款遊戲第一次啟動時，就會從你的遊戲檔案載入。
+Saves and backups	存檔與備份
+Bring saves in from another Xbox 360 emulator, take them back out, and pick one folder where every save and autosave is copied by itself. Your name, settings and achievement progress are backed up beside them.	你可以匯入或匯出其他 Xbox 360 模擬器的存檔。選好備份資料夾，手動和自動存檔都會備份到那裡，連同你的名稱、設定和成就進度一起保留。
+Choose my backup folder	選擇我的備份資料夾
+That folder cannot be written to. Pick another in Saves.	無法寫入那個資料夾。請在「存檔」中選擇其他資料夾。
+Backups are on.	備份已開啟。
+While you play	遊玩時
+The Guide button on your controller, or Back, swings in the Emergence Native panel: return to the game, achievements, settings, end session. On a two-screen handheld the lower screen rests dimmed beside the game. Touch it to wake it.	按控制器的導覽鍵或返回鍵即可開啟 Emergence Native 面板。你可以回到遊戲、查看成就、調整設定或結束本次遊戲。雙螢幕掌機的下螢幕在遊玩時會變暗，輕點即可喚醒。
+Music and settings	音樂與設定
+Menu music is one press away here, or Y on a controller. Settings has motion, animation rate, the lower screen and this walkthrough, whenever you want it again.	點這裡或按控制器的 Y，即可開關選單音樂。「設定」可以調整動態效果、動畫速度和下螢幕，也能重看這段導覽。
+You are set	一切就緒
+Pick a game and press the red button. Everything else can wait until you want it.	選一款遊戲並按下紅色按鈕。其他的等你需要時再處理。
+Select	選擇
+Updates are not switched on in this build yet.	這個版本尚未支援更新功能。
+No connection. Updates are checked again later.	沒有連線。稍後會再檢查更新。
+the update could not be finished	無法完成更新
+Downloading	正在下載
+Checking	正在檢查
+Unpacking	正在解壓縮
+Saves	存檔
+Backups	備份
+Backup folder	備份資料夾
+Pick a folder once. Every save and autosave is copied there, on this device or a card	在裝置或記憶卡上選一次備份資料夾，之後手動和自動存檔都會複製到那裡
+Every save and autosave is copied here a few seconds after the game writes it	遊戲手動或自動存檔後，幾秒內就會備份到這裡
+Choose	選擇
+Back up automatically	自動備份
+Off: only when you press Back up now	關閉：只有按下「立即備份」時才備份
+Back up now	立即備份
+Nothing has been backed up yet	尚未備份任何內容
+Last backup 	上次備份： 
+Backing up...	備份中...
+The backup folder could not be written. Choose it again.	無法寫入備份資料夾。請重新選擇。
+Everything was already backed up.	所有內容都已備份過。
+Backed up 	已備份： 
+In that folder: 	在該資料夾中： 
+ > Saves holds each game's newest saves and one copy a day for the last week, laid out the way Xbox 360 emulators keep them. Profile sits beside it.	 > Saves 裡有各款遊戲的最新存檔，以及過去一週每天一份的備份，資料夾結構與 Xbox 360 模擬器相同。個人檔案則另存於同一層的 Profile。
+Profile	個人檔案
+Back up my profile	備份我的個人檔案
+Your name, settings and achievement progress. Kept apart from saves so saves stay emulator-ready	你的名稱、設定和成就進度。與存檔分開存放，讓存檔可以直接給模擬器使用
+The backup folder could not be written.	無法寫入備份資料夾。
+Profile and saves backed up.	個人檔案和存檔已備份。
+Restore my profile	還原我的個人檔案
+Reads it back from the backup folder: a new device is yours again in one press	換到新裝置時，按一下就能從備份資料夾還原你的個人檔案
+Your games	你的遊戲
+, newest 	，最新： 
+No saves handed over yet. They appear after the game has been played	還沒有存檔。玩過遊戲後就會出現
+Not in this version yet. Saves can already be brought in and wait for it	這個版本尚未提供。現在就可以先匯入存檔，等它推出
+ save is	 個存檔
+ saves are	 個存檔
+ waiting to go in at the next start	 將在下次啟動時匯入
+Bring in: point at another emulator's content folder, or any folder holding the game's saves (save files copied off a console count too), and they are found for you. Take out: a folder you can drop into another emulator's content > profile folder. It is made for emulators; a real console will not accept it. Your current saves are never deleted by either. Android does not let any app use the very top of storage or the Download folder itself: pick or make a folder inside.	匯入時，選取其他模擬器的 content 資料夾，或這款遊戲的存檔資料夾，即可自動搜尋。從主機複製的存檔也適用。匯出後，把產生的資料夾放進其他模擬器的 content > 個人檔案即可使用。這種格式僅適用於模擬器。匯入和匯出都會保留現有存檔。Android 無法選取儲存空間最上層或 Download 資料夾本身，請在裡面選取或新增一個資料夾。
+Choose a backup folder first.	請先選擇備份資料夾。
+Backup folder set. Backing up...	已設定備份資料夾。備份中...
+That folder cannot be written to. Pick another.	無法寫入那個資料夾。請選擇其他資料夾。
+No profile there	那裡沒有個人檔案
+The backup folder has no profile in it yet. Back up from the device that has your name and progress, then choose the same folder here.	備份資料夾裡還沒有個人檔案。請先在有你的名稱和進度的裝置上備份，再到這裡選擇同一個資料夾。
+The profile could not be read.	無法讀取個人檔案。
+Profile restored.	個人檔案已還原。
+Bring saves in from another Xbox 360 emulator or a backup, or take this game's saves out to use elsewhere.	從其他 Xbox 360 模擬器或備份匯入存檔，或匯出這款遊戲的存檔到別處使用。
+Bring saves in	匯入存檔
+Take saves out	匯出存檔
+Take saves out (none yet)	匯出存檔（尚無）
+This game has not handed over any saves yet.	這款遊戲還沒有任何存檔。
+Close	關閉
+Looking for saves...	正在尋找存檔...
+Could not read that folder	無法讀取那個資料夾
+Nothing was changed. Try again, or copy the saves to this device's own storage first.	沒有任何變動。請再試一次，或先把存檔複製到這台裝置自己的儲存空間。
+No saves found	找不到存檔
+That folder has no 	這個資料夾裡找不到 
+ saves in it. Look for the emulator's content folder: inside it is a folder per profile, and inside that one named 	 的存檔。請查看模擬器的 content 資料夾，每個玩家都有一個個人檔案資料夾，裡面還有一個資料夾叫 
+. Any of those three works.	。這三層任選一個都可以。
+ save found	 個存檔已找到
+ saves found	 個存檔已找到
+They go into 	匯入的存檔會在 
+ the next time it starts. The saves already in the game are kept beside them, and today's backup has them too.	 下次啟動時生效。原有存檔會保留，今天的備份裡也有一份。
+That folder cannot be written to.	無法寫入那個資料夾。
+Saves taken out	存檔已匯出
+A folder named "	你選擇的位置有一個名為「
+ saves" is in the place you chose. In another emulator, copy the 	 saves」的資料夾。若想在其他模擬器使用，請將裡面的 
+ folder inside it into content > your profile.	 資料夾複製到模擬器的 content > 個人檔案。
+Demo data	示範資料
+Sections	功能選單
+One app. Your own game files.	用你自己的遊戲檔案，一個應用程式就能玩。
+Details	詳細資料
+Set your name	設定你的名稱
+Player name, 	玩家名稱： 
+. Press to change	。按下即可更改
+Set your player name	設定你的玩家名稱
+ is still being built. 	 仍在開發中。 
+ When it is here you only point it at your own copy of the game.	 推出後，只要選取你自己的遊戲檔案即可。
+Game options	遊戲選項
+It opens inside the game	會在遊戲內開啟
+Controls	操作
+Layout, sticks and vibration	按鍵配置、搖桿和震動
+Controller settings belong to each game. This page opens here once the game shares its controller options with Emergence Native. Until then, 	每款遊戲都有獨立的控制器設定。等遊戲支援從 Emergence Native 調整後，就能直接在這裡更改。在此之前， 
+Display and performance	顯示與效能
+Graphics driver, resolution, frame rate	顯示驅動程式、解析度、影格率
+Only options the game really supports will be listed, and changes that need a restart will say so. This page is waiting on the game's status interface.	這裡只會列出遊戲支援的選項，需要重新啟動才會生效的也會標明。等遊戲能提供設定資訊後，就能使用這個頁面。
+Files and saves	檔案與存檔
+ game files · saves 	 遊戲檔案 · 存檔 
+After the game has been played	玩過遊戲之後
+Extra content	追加內容
+ and more	 等
+. Optional	。選用
+Help	說明
+Emergence Native runs your own copy of the game. No game files are included. Every game lives inside this one app and keeps its own saves and settings.	Emergence Native 使用你自己提供的遊戲檔案，不附遊戲資料。一個應用程式就能玩，各款遊戲的存檔和設定分開保留。
+Remove game	移除遊戲
+Frees its space on this device. Your own game files are not touched	釋放它在這台裝置上佔用的空間。不會動到你自己的遊戲檔案
+Original game menus remain inside the game.	遊戲原本的選單仍在遊戲內。
+Your files   Your game	你的檔案   你的遊戲
+One step at a time	一次一個步驟
+Emergence Native checks your files and makes its own copy. Your originals stay unchanged.	Emergence Native 會檢查你的檔案並製作自己的副本。你的原始檔案維持不變。
+This version needs 	這個版本需要 
+What it is, how to get it, and a check for your file	檢查你自己的遊戲更新檔
+No game files are included with Emergence Native.	Emergence Native 不含任何遊戲檔案。
+Choose game files	選擇遊戲檔案
+Folder accepted	資料夾已確認
+Select your extracted game folder	選擇解開後的遊戲資料夾
+Check title update	檢查遊戲更新
+Copying and checking · 	複製並檢查中 · 
+Matches this build	與這個版本相符
+Waiting for files	等待檔案
+Everything is in place	準備就緒
+After validation	驗證之後
+Choose folder	選擇資料夾
+free of 	可用，共 
+ on this device	 （這台裝置）
+Bring saves in from another emulator, take them out, back everything up	從其他模擬器匯入存檔、匯出存檔、備份所有內容
+Backups off	備份已關閉
+Backups on	備份已開啟
+Game files	遊戲檔案
+Shader cache	著色器快取
+Each game keeps its own files. Clearing a shader cache never removes saves; the cache is rebuilt the next time you play.	各款遊戲都有自己的檔案。清除著色器快取會保留存檔，下次遊玩時就會重建快取。
+Interface	介面
+Reduce motion	減少動態效果
+Still artwork and instant transitions	靜態圖片和立即切換
+Simplified artwork	簡化畫面
+No dust or film grain, fewer embers	關閉灰塵和底片顆粒效果，並減少火星
+Menu music	選單音樂
+, kept quiet. Y on a controller switches it from anywhere	，以小音量播放。按控制器的 Y 可在任何地方切換
+Background animation	背景動畫
+How often the embers and the hover are drawn. Lower is easier on the battery; big moments always run smooth	調整火星和浮動效果的影格率。調低可省電，主要動畫仍會流暢播放
+While playing	遊玩時
+Preview the in-game overlay	預覽遊戲內面板
+Swings in over a game on the Home button or Back	遊戲中按主畫面鍵或返回鍵即可開啟面板
+Overlay on the right	面板在右側
+The in-game overlay swings in from the right edge instead of the left	遊戲內面板從右邊而非左邊滑出
+Lower screen goes black	下螢幕全黑
+Instead of the dimmed Emergence mark	取代調暗的 Emergence 標誌
+Always show session controls	一律顯示本次遊戲選單
+Keep Return, Controller and End session visible	隨時顯示「回到遊戲」、「控制器設定」和「結束本次遊戲」
+Preview an achievement unlock	預覽成就解鎖
+The card and its sound, as they appear when you earn one	試看解鎖成就時的通知卡，並試聽音效
+Preview an install	預覽安裝
+A pretend install. Nothing is read or copied	預覽安裝畫面，不會讀取或複製任何檔案
+Preview the lower screen	預覽下螢幕
+Shows on the second display when there is one	若有第二個螢幕，預覽會顯示在該螢幕
+Player	玩家
+Your name in every game's profile and menus	你在每款遊戲的個人檔案和選單中的名稱
+Not set	未設定
+Emergence Native, and the text in every game that has this language	更改 Emergence Native 和支援此語言的遊戲文字
+Privacy	隱私權
+Anonymous player count	匿名玩家人數統計
+A random install ID, app version, Android version, language, device type, chip and graphics chip, and which games are set up. No account, no maker or model, no location, no saves.	隨機的安裝 ID、應用程式版本、Android 版本、語言、裝置類型、晶片與繪圖晶片，以及已設定的遊戲。沒有帳號、沒有廠牌或型號、沒有位置、沒有存檔。
+Crash reports	當機報告
+You are asked every time. Nothing is sent without Send.	每次當機都會先詢問你。只有按下「傳送」才會送出報告。
+Ask	詢問
+Other launchers	其他啟動器
+Artwork for other launchers	其他啟動器可用的圖片
+hero.png, icon.png and logo.png, in Pictures > 	hero.png、icon.png 和 logo.png，位於 Pictures > 
+The pictures could not be saved. Shared storage may be unavailable right now.	無法儲存圖片。共用儲存空間目前可能無法使用。
+hero.png (background), logo.png and icon.png are in Pictures > 	hero.png（背景）、logo.png 和 icon.png 位於 Pictures > 
+ saved just now).	 個剛剛儲存）。
+ Point your launcher at that folder, or pick them from the gallery. They are Emergence Native's own artwork, free to use.	 在啟動器中指定該資料夾，或從相簿選取圖片。這些圖片由 Emergence Native 製作，可自由使用。
+Updates	更新
+Emergence Native and your games, kept current from inside the app	在應用程式內讓 Emergence Native 和你的遊戲保持最新
+Show the walkthrough	顯示導覽
+The one-minute tour of names, installs, saves and achievements	一分鐘導覽：名稱、安裝、存檔和成就
+Bring saves in, take them out, choose a backup folder	匯入存檔、匯出存檔、選擇備份資料夾
+About	關於
+A home for native Android ports of four games you already own	用自己的遊戲檔案，在 Android 上玩四款原生移植遊戲
+Licences and credits	授權與致謝
+GPL-3.0. Built on the rexglue SDK.	GPL-3.0。以 rexglue SDK 為基礎。
+Emergence Native is free software under the GNU General Public License v3. It is built on the rexglue static recompilation SDK and Mesa's Turnip driver. It is an independent project and is not affiliated with or endorsed by the games' publisher. No game files are included.	Emergence Native 是採用 GNU 通用公眾授權條款第 3 版的自由軟體。它以 rexglue 靜態重新編譯 SDK 和 Mesa 的 Turnip 驅動程式為基礎。這是獨立專案，與遊戲發行商沒有關聯，也未獲其背書。不含任何遊戲檔案。
+Crash report	當機報告
+Report sent. Thank you.	報告已傳送。謝謝你。
+Send crash report	傳送當機報告
+ closed unexpectedly. You can send these technical details to the Emergence Native project. Nothing else is included, and nothing is sent unless you choose Send.	 意外關閉。按「傳送」即可將畫面上的診斷資料交給 Emergence Native 專案，只會傳送這些資料。
+Copy details	複製詳細資料
+Emergence Native diagnostics	Emergence Native 診斷資料
+Skip	略過
+Send	傳送
+End this session	要結束本次遊戲嗎？
+The game closes after it finishes saving. Progress since the last checkpoint is not kept.	遊戲會在存檔完成後關閉。上一個檢查點之後的進度不會保留。
+End session	結束本次遊戲
+Keep playing	繼續遊玩
+Emergence Native restarts to change it. A game uses it the next time it starts, when its copy has that language.	變更語言後，Emergence Native 會重新啟動。支援這個語言的遊戲會在下次啟動時套用。
+Games only. Emergence Native stays in English	僅限遊戲。Emergence Native 維持英文
+In use	使用中
+Remove this game	移除這款遊戲
+This game still runs from its separate development build. Android will ask you to confirm; uninstalling it removes its copy of the game files, its saves and its settings.	這款遊戲仍從獨立的開發版執行。Android 會請你確認；解除安裝會移除它的遊戲檔案副本、存檔和設定。
+Its copy of the game files, the title update and its caches are deleted from this device	這台裝置上的遊戲檔案副本、你提供的遊戲更新和快取都會刪除
+, and so is the extra content you added	，你加入的追加內容也會刪除
+. The files you installed it from are yours and are not touched.	。你用來安裝的原始檔案都會保留。
+Keep the game	保留遊戲
+Uninstall	解除安裝
+Android could not open the uninstall screen.	Android 無法開啟解除安裝畫面。
+Remove and keep my saves	移除但保留我的存檔
+Remove everything	全部移除
+. Your saves were kept	。你的存檔已保留
+The download was damaged. Try again.	下載的檔案已損毀。請再試一次。
+That file is not Emergence Native from the same maker. Nothing was installed.	這個檔案和原本的 Emergence Native 簽章不同，已取消安裝。
+The update could not be started.	無法開始更新。
+Achievements    	成就    
+Controller settings	控制器設定
+Controller settings open here once the game shares its mapping.	等遊戲提供按鍵配置後，就能在這裡調整控制器設定。
+More settings	更多設定
+Display and performance, audio and lower-screen appearance.	顯示與效能、音訊和下螢幕外觀。
+Progress is saved at the game's checkpoints.	每到一個檢查點就會存檔。
+Next	下一步
+Start	開始
+Achievement unlocked, 	成就已解鎖， 
+This game needs no title update in this version.	這個版本無須另外提供遊戲更新檔。
+Version 	版本 
+The last patch	需要的遊戲更新
+The final update the game received on Xbox Live. Emergence Native is built for exactly this version of the game, so it needs this file and no other.	Emergence Native 需要這個版本的遊戲更新才能執行這款遊戲。請選取你自己持有的檔案。
+It is not included and Emergence Native does not download it. It comes from your own console.	請選取你自己的遊戲更新檔，Emergence Native 未隨附這個檔案。
+The file	檔案
+%.1f MB   ·   fingerprint %s…%s	%.1f MB   ·   檔案指紋 %s…%s
+Update the game on your Xbox 360	確認你自己的 Xbox 360 遊戲更新檔
+Start it while signed in to Xbox Live and accept the update. If it starts without asking, you already have it	請準備你自己持有、符合這款遊戲的遊戲更新檔
+Copy the update off the console	選擇自己的遊戲更新檔
+It is kept in the Cache folder of the console's hard drive. Reading that drive on a PC needs a tool for Xbox 360 drives	請確認你自己的 Xbox 360 遊戲更新檔符合畫面顯示的版本
+Put it with your game files	準備自己的檔案
+Same folder as your extracted game, with the file name unchanged	請核對要提供的遊戲更新檔名稱
+Choose that folder in Set up	在「安裝設定」選取自己的檔案
+The file is checked before anything is copied	開始複製前會先檢查你選取的檔案
+Check my file	檢查我的檔案
+That is the one	檔案相符
+This file is 	檢查結果： 
+, complete and unchanged. Keep it in the folder with your game files and choose that folder in Set up.	，檔案完整且未修改。請在「安裝設定」選取這個檔案。
+Not this file	不是這個檔案
+Looking for updates...	正在尋找更新...
+Checked 	檢查時間： 
+Check again	再次檢查
+Update now	立即更新
+Update everything	全部更新
+This app	這個應用程式
+ is ready. Android asks once, then the app restarts	 已可安裝。在 Android 上確認後，應用程式會重新啟動
+You have the newest version	目前已是最新版本
+Update  	更新  
+Games	遊戲
+ needs a newer Emergence Native. Update the app first	 需要較新版的 Emergence Native，請先更新應用程式
+Not on this device yet. Fetch it, then point it at your own copy of the game	這台裝置還沒安裝。請先下載遊戲程式碼，再選取自己的遊戲檔案
+Get  	取得  
+Up to date	已是最新
+. Press to go back to the version before	。按下可回到上一個版本
+Games update inside the app: nothing else to install, and nothing to close but the game itself. Every download is checked against Emergence Native's own signature before it is used.	關閉遊戲後，就能直接在應用程式內更新。每個下載檔都會先驗證 Emergence Native 的簽章。
+ was not updated	 未更新
+ The version you had is untouched.	 你原本的版本沒有變動。
+Downloading Emergence Native	正在下載 Emergence Native
+Downloading Emergence Native  	正在下載 Emergence Native  
+Emergence Native was not updated	Emergence Native 未更新
+Android is finishing the update. The app restarts by itself.	Android 正在完成更新，應用程式隨後會自動重新啟動。
+Everything is up to date.	應用程式和遊戲都已是最新版本。
+Go back a version	回到上一個版本
+Puts back the version that was in use before the last update. Saves are not touched. The newer version can be fetched again here at any time.	還原上次更新之前使用的版本。存檔不受影響。較新的版本隨時可以在這裡重新下載。
+Keep this version	保留這個版本
+Go back	回到上一版
+The earlier version is back.	已回到較早的版本。
+There is no earlier version to go back to.	沒有可以回復的較早版本。
+Hope Runs Deep	希望深藏地底
+Rendezvous with Death	與死亡有約
+Brothers to the End	至死都是弟兄
+Orders Be Damned	去他的命令
+Finish what was started	結束這場未竟的戰鬥
+Found here instead: {0}.	這裡找到的是：{0}。
+Choose a folder, not a single file: the folder that contains default.xex.	請選擇資料夾，而不是單一檔案：也就是含有 default.xex 的資料夾。
+This folder holds a disc image. Extract the disc image to a folder first, then choose the folder that contains default.xex.	這個資料夾裡是光碟映像檔。請先把映像檔解開到資料夾，再選擇含有 default.xex 的資料夾。
+No Gears of War 3 files were found here. Choose the folder that contains default.xex and the GearGame folder.	這裡找不到 Gears of War 3 的檔案。請選擇含有 default.xex 和 GearGame 資料夾的資料夾。
+default.xex is here but the GearGame folder beside it is missing. Choose the folder of the complete extracted disc.	這裡有 default.xex，但旁邊缺少 GearGame 資料夾。請選擇完整解開的光碟資料夾。
+This copy of Gears of War 3 is a different pressing or version than this build was made for, and cannot be installed yet. If you report it, include: media ID {0}, {1} bytes, fingerprint {2}.	這份 Gears of War 3 的光碟批次或版本與此版本支援的不同，目前無法安裝。回報時請附上媒體 ID {0}、{1} 位元組和檔案指紋 {2}。
+Title Update 6 was not found. Put the file {0} (3,399,680 bytes, from your console) in the folder you chose and try again.	找不到 Title Update 6。請選取你自己的 {0} 檔案（3,399,680 位元組）後再試一次。
+The title update file is not Title Update 6 for this game, or it is damaged. Copy {0} from the console again.	這個檔案與 Title Update 6 不符，或已損毀。請重新選取你自己的完整檔案 {0}。
+The title update could not be unpacked correctly. Copy {0} from the console again.	無法解開遊戲更新檔。請重新選取你自己的完整檔案 {0}。
+Not enough free space: the game needs {0} GB and {1} GB is free.	可用空間不足：遊戲需要 {0} GB，目前可用 {1} GB。
+A file changed or could not be read completely while copying: {0}	複製時有檔案發生變動或無法完整讀取：{0}
+A copied file did not read back correctly ({0}). The device's storage may be failing or full. Your original files are unchanged.	無法正確讀回複製的檔案（{0}）。裝置的儲存空間可能已滿或發生故障。你的原始檔案維持不變。
+Unknown extra content.	不明的追加內容。
+Install Gears of War 3 first; extra content is added to the installed game.	若要加入你自己的追加內容檔，請先安裝 Gears of War 3。
+That file can no longer be read. Pick it again.	已無法讀取那個檔案。請重新選擇。
+That file could not be opened. Pick it again.	無法開啟那個檔案。請重新選擇。
+This is not an Xbox 360 content package. Pick the {0} file as it was copied from the console, not a .zip or a folder.	這不是 Xbox 360 內容套件。請選取你自己的 {0} 檔案，無須選擇 .zip 或資料夾。
+This package belongs to another game, not Gears of War 3.	這個套件屬於另一款遊戲，不是 Gears of War 3。
+This file is "{0}". Install it from its own entry.	這是「{0}」的檔案。請從對應的項目選取這個檔案。
+This is Gears of War 3 content ("{0}"), but not {1}.	這是 Gears of War 3 的內容（「{0}」），但不是 {1}。
+The package is damaged ({0}). Copy it again and retry.	套件檔已損毀（{0}）。請選取你自己完整的檔案後再試一次。
+The game's storage cannot be written.	無法寫入遊戲的儲存空間。
+Not enough free space: {0} needs {1} MB, {2} MB are free.	可用空間不足：{0} 需要 {1} MB，目前可用 {2} MB。
+The install stopped: {0}. Check free space and that the file is complete, then try again.	安裝已中止：{0}。請確認可用空間以及檔案是否完整，然後再試一次。
+The unpacked content could not be put in place.	無法安裝解開後的內容。
+A story campaign set before the first game, with its own arcade mode	故事發生在系列第一作之前，另有專屬的街機模式
+Set up 	安裝設定 
+Title update	遊戲更新
+ of 	 / 
+of 	/ 
+ across 	 · 
+ games	 款遊戲
+ gamerscore	 玩家分數
+ gamerscore. 	 玩家分數。
+ freed.	 已釋放。
+ freed	 已釋放
+ is 	 為 
+ bytes	 位元組
+ left	 剩餘
+ h 	 小時 
+ min	 分鐘
+ for 	，適用於 
+Sample report	報告範例
+This title update file is for a different pressing of the disc (media ID {0}). Your disc is media ID {1} and needs the file {2}.	這個遊戲更新檔適用於另一批次的光碟（媒體 ID {0}）。請選取符合你自己光碟（媒體 ID {1}）的檔案 {2}。
+This device is tested	已測試這台裝置
+This device should work	這台裝置應可執行
+This device may be too slow	這台裝置的效能可能不足
+This device is not supported	此裝置不受支援
+an unknown graphics chip	未知的繪圖晶片
+The games have been run on this graphics chip ({0}).	遊戲已在此繪圖晶片（{0}）上執行過。
+{0} is in the family the games are built for, but nobody has tried it yet. If you play, tell us how it runs.	{0} 屬於支援的晶片系列，但還沒在這款晶片上測試過。玩過之後，歡迎告訴我們跑得如何。
+{0} is older or smaller than the chips the games were tried on. They may start, and will probably run slowly.	{0} 比測試遊戲所用的晶片更舊或更弱。遊戲也許能啟動，但很可能跑得很慢。
+The games need about 8 GB of memory. This device has {0} GB.	遊戲需要約 8 GB 記憶體。此裝置有 {0} GB。
+The games need a Snapdragon chip with an Adreno graphics chip. This device has {0}; there the picture stays black or the game stops at start.	遊戲需要搭載 Adreno 繪圖晶片的 Snapdragon 晶片。此裝置是 {0}；在這類裝置上畫面會全黑，或遊戲在啟動時關閉。
+No controller found	找不到控制器
+The games are played with a controller and have no touch controls. Connect one, then play.	遊戲需要用控制器遊玩，沒有觸控操作。請連接控制器後再開始。
+Play anyway	仍要遊玩
+Try anyway	仍要嘗試
+The graphics driver that comes with the games does not know {0} yet. A newer driver pack may add it.	目前隨附的顯示驅動程式還不支援 {0}，較新的驅動程式套件可能會加入支援。
+Its achievements appear here after you first play it	第一次遊玩後，這款遊戲的成就會顯示在這裡
+Game settings	遊戲設定
+Gameplay options are in the game	請到遊戲內調整選項
+Use the game's own Options menu for controls and graphics in this build. They will appear here once the game shares them.	這個版本請到遊戲內的「選項」調整操作和畫面。之後遊戲支援時，也能在這裡更改。
+Your files	你的檔案
+Bring saves in, take them out, see backup status	匯入、匯出存檔並查看備份狀態
+Game files and storage	遊戲檔案與儲存空間
+Game files, title update and cache	遊戲檔案、遊戲更新與快取
+Progress and content	進度與內容
+They appear after you first play it	第一次遊玩後就會出現
+Version and help	版本與說明
+Version and updates	版本與更新
+This build	此版本
+Help for this game	此遊戲的說明
+Setup, save safety and common problems	安裝設定、存檔保護和常見問題
+Emergence Native runs your own copy of the game; no game files are included.	Emergence Native 使用你自己提供的遊戲檔案，不附遊戲資料。
+This version needs {0}, from your console. Set up checks the file before anything is changed.	這個版本需要 {0}。請在「安裝設定」選取你自己的檔案，系統會先確認檔案是否相符。
+Saves are kept per game and survive removing the game when you choose to keep them. Turn on a backup folder in Saves to copy every save by itself.	各款遊戲的存檔分開保存。移除遊戲時可以選擇保留存檔。在「存檔」指定備份資料夾後，每次存檔都會自動備份。
+If it does not start, check the device line on its Set up screen, and send the crash report when Emergence Native offers one.	如果遊戲無法啟動，請先查看「安裝設定」裡的裝置資訊。若 Emergence Native 顯示當機報告，請按「傳送」。
+Paste your API key	貼上你的 API 金鑰
+Game artwork	遊戲圖片
+Artwork needs a free key	取得遊戲圖片需要免費金鑰
+IGDB could not provide the game pictures. A free SteamGridDB key brings them in instead. It takes about a minute:	無法從 IGDB 載入遊戲圖片。你可以改用免費的 SteamGridDB 金鑰，設定大約需要一分鐘。
+1. On another device, open steamgriddb.com and sign in with your Steam account.	1. 在另一台裝置上開啟 steamgriddb.com，並用 Steam 帳號登入。
+2. Open your profile, then Preferences, then API, and generate a key.	2. 開啟個人資料，再依序開啟偏好設定、API，產生金鑰。
+3. Type or paste the 32 letters and digits here.	3. 在這裡輸入或貼上那 32 個英數字元。
+A key is 32 letters and digits.	金鑰由 32 個英數字元組成。
+Checking...	檢查中...
+SteamGridDB did not accept this key.	SteamGridDB 不接受這個金鑰。
+Key saved. The artwork arrives in a moment.	金鑰已儲存，遊戲圖片稍後就會顯示。
+Game artwork from IGDB	IGDB 遊戲圖片
+One picture per game is downloaded once from IGDB.com and kept on this device. Off: the art from your own game files.	每款遊戲只會從 IGDB.com 下載一張圖片，並保存在這台裝置上。關閉後會改用你自己遊戲檔案裡的圖片。
+SteamGridDB key	SteamGridDB 金鑰
+Used only when IGDB cannot provide a picture	只在 IGDB 無法提供圖片時使用
+Set	已設定
+Music volume	音樂音量
+Drag the dial, or press left and right	拖曳旋鈕，或按左右方向鍵
+Prepared for this device. Clearing it makes the next start longer	已為這台裝置準備好著色器。清除後，下次啟動會花較久
+Clear shader cache	清除著色器快取
+All games	所有遊戲
+The shaders prepared for this device are deleted	將刪除為這台裝置準備的著色器
+). The next start prepares them again, which takes longer once. Saves, settings and the game's list of shaders are kept.	）。下次啟動會重新準備著色器，只有那一次會花較久。存檔、設定和遊戲的著色器清單都會保留。
+End the game's session first, then clear its shaders.	請先結束本次遊戲，再清除著色器。
+ cleared. The next start prepares shaders again.	 已清除。下次啟動時會重新準備著色器。
+For every game: the next start of each prepares its shaders again	每款遊戲都會在下次啟動時重新準備著色器
+A newer version replaced it while this page was open. The list is fresh again: press Update once more.	你查看這個頁面時已有新版推出。清單已重新整理，請再按一次「更新」。
+Preparing shaders	正在準備著色器
+Loading	載入中
+Elapsed	經過時間
+Shaders	著色器
+Only on the first start after an install or update. Next time it takes about 10 seconds.	只在安裝或更新後的第一次啟動時出現。下次大約只需 10 秒。
+About %d min	約 %d 分鐘
+Starting game	正在啟動遊戲
+Estimated time left	預估剩餘時間
+%s elapsed	已用 %s
+Prepared	已準備
+Preparing graphics for this device. Future launches may be quicker while the cache remains valid.	正在為這台裝置準備繪圖資料。只要快取仍可使用，之後啟動就可能更快。
+About %d min	約 %d 分鐘
+About %d sec	約 %d 秒
+Estimating time	正在估算時間
+Still preparing	仍在準備
+Achievement unlocked	成就已解鎖
+Brightness	亮度
+Welcome	歡迎
+You	你
+Playing	遊玩
+Where things are	功能導覽
+Welcome to the squad, fresh meat	歡迎加入小隊，菜鳥
+Emergence Native is a home for four Gears of War games that run natively on this device, from copies you provide. This walkthrough shows you how to set them up and where everything lives. A to go on, B to go back, Skip whenever you like: it is always in Settings > Help.	用你自己的遊戲檔案，就能透過 Emergence Native 在這台裝置上原生執行四款 Gears of War 遊戲。跟著導覽認識安裝流程和常用功能。按 A 繼續，按 B 返回。你可以隨時略過，再從「設定 > 說明」重看。
+Your language	語言
+Emergence Native, and the text in every game that has your language. Change it here at any time.	語言設定會套用到 Emergence Native 和支援該語言的遊戲。你可以隨時在這裡更改。
+Choose a language	選擇語言
+Four games, any order	四款遊戲，順序隨你
+Gears of War, Gears of War 2, Gears of War 3 and Gears of War: Judgment. Emergence Native includes none of their game data: each one is set up from files you provide, in any order, whenever you want. There is never a second app to install.	Gears of War、Gears of War 2、Gears of War 3 和 Gears of War: Judgment。Emergence Native 不含遊戲資料。用你自己的檔案安裝想玩的遊戲，順序隨你選，也不用另外安裝應用程式。
+What each game needs	每款遊戲需要什麼
+Two things, both yours to locate and provide: the game's own files, and the title update the game expects. A title update is the official patch that brought a game to its final version. Each game here was built from one exact update, so that is the one it checks for:	請自行選取你持有的遊戲檔案和對應的遊戲更新檔。各款遊戲需要的遊戲更新版本如下。
+Gears of War: Title Update 5	Gears of War：遊戲更新 5
+Gears of War 2: Title Update 6	Gears of War 2：遊戲更新 6
+Gears of War 3: Title Update 6	Gears of War 3：遊戲更新 6
+Gears of War: Judgment: Title Update 4	Gears of War: Judgment：遊戲更新 4
+RAAM's Shadow for Gears of War 3 is optional: the game is complete without it. If you want it, locate and provide your own and add it from the game's Details page.	RAAM's Shadow 是 Gears of War 3 的選用內容。若要加入，請在「詳細資料」選取你自己的檔案。
+Setting up a game	設定遊戲
+Press the red button on a game. First its code downloads by itself. Then you point it at the folder with your game files, and at your title update file. Both are checked before anything is copied, and your originals are never changed. You see each stage, the time passed and the time left.	按下遊戲卡上的紅色按鈕，系統會先下載遊戲程式碼。接著選取你自己的遊戲資料夾和遊戲更新檔。檔案會先檢查再複製，原始檔案會保留。畫面會顯示安裝階段、經過時間和剩餘時間。
+The first start	第一次啟動
+The first time a game starts, it prepares its graphics for this device: a few minutes, with a bar, the time left and a count. After that a start takes about ten seconds. It happens again only after an update.	遊戲首次啟動時，會花幾分鐘為這台裝置準備著色器。你可以看到進度、剩餘時間和已準備的數量。之後啟動約需十秒，更新後才會再準備一次。
+Screen brightness	螢幕亮度
+The in-game panel has a brightness slider for your screen. Android asks for one permission for that, called Modify system settings. Press below, switch it on for Emergence Native, then come back here.	若要在遊戲內面板調整亮度，請先允許 Android 的「修改系統設定」權限。按下方按鈕，為 Emergence Native 開啟權限後再返回。
+Allow brightness control	允許調整亮度
+The Guide button on your controller, or Back, swings in the Emergence Native panel: return to the game, brightness, achievements, settings and End session. On a two-screen handheld the lower screen rests dimmed beside the game; touch it to wake it.	遊戲中按控制器的導覽鍵或返回鍵，即可開啟 Emergence Native 面板。你可以回到遊戲、調整亮度、查看成就和設定，或結束本次遊戲。雙螢幕掌機的下螢幕在遊玩時會變暗，輕點即可喚醒。
+Every game's achievements with their pictures and your progress, all four games in one place. When you earn one in a game, it lands on screen with its medal and gamerscore.	四款遊戲的成就、圖片和解鎖進度都在這裡。解鎖成就時，畫面會顯示獎章和玩家分數。
+Menu music is one press away here, or Y on a controller. Settings holds motion, the lower screen, privacy and this walkthrough.	點這裡或按控制器的 Y，即可開關選單音樂。「設定」可以調整動態效果、下螢幕和隱私權，也能重看這段導覽。
+Staying up to date	保持最新
+Settings > Updates keeps Emergence Native and every game current from inside the app. When something new is ready, it says so here. Only the parts that changed are downloaded, everything is checked against Emergence Native's own signature, and if an update misbehaves you can go back to the version before.	在「設定 > 更新」即可更新 Emergence Native 和各款遊戲。有新版本時，這裡會顯示通知。系統只會下載有變更的部分，並驗證 Emergence Native 的簽章。更新後若遇到問題，可以回到上一版。
+You are ready	準備就緒
+Pick a game and press the red button. Everything else can wait until you want it. This walkthrough is in Settings > Help as Fresh Meat.	選一款遊戲，按下紅色按鈕。其他功能等需要時再設定。你可以從「設定 > 說明 > 新兵訓練」重看導覽。
+Fresh Meat	新兵訓練
+The walkthrough again: installing your games and their title updates, where everything is, updates	重看導覽，了解如何選取自己的遊戲檔案和遊戲更新檔、瀏覽選單及更新應用程式
+You only need the games you want to play: one is enough. The next steps show you how to set one up.	只安裝你想玩的遊戲，一款就夠了。接下來帶你完成安裝。
+Emergence Native runs four Gears of War games natively on this device. This walkthrough shows you how to set them up and where everything is.\n\nA: next.  B: back.  Skip any time. It's also in Settings > Help.	Emergence Native 在這台裝置上原生執行四款 Gears of War 遊戲。這份導覽會教你如何設定，以及各項功能在哪裡。\n\nA：下一步。B：返回。隨時可以略過。也可在「設定 > 說明」找到。
+Who's playing?	誰在玩？
+Set your name once. Every game uses it for your profile. Press it here to change it any time.	設定一次，所有遊戲的個人檔案就會使用這個名稱。想改名時，點這裡即可。
+Set my name	設定名稱
+Sets the language for Emergence Native and for every game that supports it.	設定 Emergence Native 與所有支援該語言的遊戲使用的語言。
+Pick your fight	選擇你的戰場
+Gears of War, Gears of War 2, Gears of War 3 and Judgment. Install only the ones you want to play, in any order. One is enough.\n\nEmergence Native doesn't include any game data.	Gears of War、Gears of War 2、Gears of War 3 與 Judgment。只安裝你想玩的，順序不限。一款就夠了。\n\nEmergence Native 不含任何遊戲資料。
+What you'll need	你需要準備
+To install a game, provide your own:\n•  the game's files\n•  its title update\n\nA title update is the official patch that took the game to its final version. Each game expects one:	安裝時，請自行選取你持有的檔案：\n•  遊戲檔案\n•  對應的遊戲更新檔\n\n各款遊戲需要的遊戲更新版本如下。
+RAAM's Shadow for Gears of War 3 is optional. To add it, provide your own copy on the game's Details page.	RAAM's Shadow 是 Gears of War 3 的選用內容。若要加入，請在「詳細資料」選取你自己的檔案。
+Gear up	整裝待發
+Press the red button on a game:\n1.  The game's code downloads.\n2.  Choose the folder with your game files.\n3.  Choose your title update file.\n\nEverything is checked before it's copied. Your files are never changed.	按下遊戲卡上的紅色按鈕：\n1.  系統會下載遊戲程式碼。\n2.  選取你自己的遊戲資料夾。\n3.  選取你自己的遊戲更新檔。\n\n檔案會先檢查再複製，原始檔案會保留。
+The first time you play, the game prepares its graphics for this device. That takes a few minutes, once. After that it starts in about 10 seconds.	第一次遊玩時，遊戲會花幾分鐘準備這台裝置的繪圖資料。之後啟動約需 10 秒。
+You can change screen brightness without leaving a game. Android needs one permission for this. Press below, turn it on for Emergence Native, then come back.	你可以直接在遊戲內調整亮度。按下方按鈕，在 Android 中允許 Emergence Native 調整亮度後再返回。
+Mid-mission	任務進行中
+Press Guide or Back in a game to open the Emergence Native panel: brightness, achievements, settings and End session.\n\nOn two-screen handhelds, the lower screen dims while you play. Touch it to wake it.	遊戲中按導覽鍵或返回鍵即可開啟 Emergence Native 面板。你可以調整亮度、查看成就或設定，或結束本次遊戲。\n\n雙螢幕掌機的下螢幕在遊玩時會變暗，輕點即可喚醒。
+Every game's achievements and your progress, in one place. Earn one in a game and it lands on screen with its medal.	所有遊戲的成就和解鎖進度都在這裡。解鎖成就時，螢幕上就會出現獎章。
+Bring saves in from other Xbox 360 emulators, or take them out. Choose a backup folder and every save is copied there automatically.	你可以匯入或匯出其他 Xbox 360 模擬器的存檔。選好備份資料夾後，每次存檔都會自動備份。
+Choose backup folder	選擇備份資料夾
+Turn menu music on or off here, or press Y. Everything else is in Settings, including this walkthrough.	點這裡或按 Y 即可開關選單音樂。其他功能都在「設定」裡，也能在那裡重看導覽。
+Settings > Updates keeps the app and your games current. Only what changed is downloaded. If an update causes trouble, you can roll back.	「設定 > 更新」讓應用程式與遊戲保持最新。只下載有變更的部分。若更新出問題，可以還原。
+Squad's ready	小隊就緒
+Pick a game and press the red button. Replay this any time from Settings > Help > Fresh Meat.	選一款遊戲，按下紅色按鈕。隨時可從「設定 > 說明 > 新兵訓練」重看導覽。
+Achievements unlocked	已解鎖多項成就
+ more	 項成就
+Test achievement card	測試成就通知卡
+Choose your own copy of this add-on: one package file. Emergence Native checks that it is the right one and makes its own copy.	選取你自己的追加內容套件檔。Emergence Native 會先確認檔案是否正確，再建立安裝用的副本。
+Your Gears games, together in one place. Let's get you set up.\n\nA: next.  B: back.  Skip any time.	你的 Gears 遊戲都在這裡。現在就來設定吧。\n\n按 A 繼續。按 B 返回。隨時可以略過。
+Each card is one game. Add only the ones you want, in any order. You can add the rest later.	每張卡片是一款遊戲。只加入你想玩的，順序不限。其餘的之後再加。
+Each game needs two things you provide yourself:\n•  the game's files\n•  its title update, the game's final official patch\n\nEach game expects this one:	每款遊戲都需要你自行提供兩樣檔案：\n•  遊戲檔案\n•  對應的遊戲更新檔\n\n各款遊戲需要的遊戲更新版本如下。
+RAAM's Shadow for Gears of War 3 is optional.	RAAM's Shadow 是 Gears of War 3 的選用內容。
+Put the title update in the same folder as your game files. Then press the game's main button and choose that folder when asked.\n\nEverything is checked before it's copied. Your files are never changed.	按下遊戲卡上的主要按鈕，選取你自己的遊戲資料夾和遊戲更新檔。\n\n檔案會先檢查再複製，原始檔案會保留。
+Change brightness from inside a game, without leaving it. Android asks once: press below, switch it on for Emergence Native, then come back. You can skip this and still play.	你可以直接在遊戲中調整亮度。按下方按鈕，在 Android 中允許 Emergence Native 調整亮度後再返回。只需授權一次，也可以略過，照常遊玩。
+Control, this is Delta.	指揮部，這裡是德爾塔。
+Squad's ready to move. Choose a game to set up or play, and open Details for its options. In a game, press Guide or Back for your controls.\n\nReplay this from Settings > Help > Quick start.	小隊就緒，準備出發。選一款遊戲來安裝或遊玩，在「詳細資料」查看遊戲選項。遊戲中按導覽鍵或返回鍵即可開啟面板。\n\n你可以從「設定 > 說明 > 快速入門」重看導覽。
+Quick start	快速入門
+Fresh Meat: a short tour of your library and game setup	新兵訓練：帶你快速認識遊戲庫和安裝設定
+The game's final official update. Emergence Native is built for exactly this version of the game, so it needs this file and no other. Provide your own copy.	Emergence Native 需要這個版本的遊戲更新。請選取你自己持有的檔案。
+Provide your own copy	提供你自己的檔案
+This exact file, complete and unchanged. Check my file confirms it is the right one	請選取你自己完整且未修改的檔案。按「檢查我的檔案」即可確認版本是否相符
+Needs its title update	需要遊戲更新
+Add title update	加入遊戲更新
+The game is installed. Add its title update to play.	遊戲已安裝。加入你自己的遊戲更新檔即可遊玩。
+The size is right but the contents differ, so the file is damaged or has been changed. Provide a complete, unchanged copy.	大小正確但內容不同，檔案已損壞或被修改。請提供完整且未經修改的副本。
+The game is installed. Add its title update to play: choose a folder that holds it from the game's Set up.	遊戲已安裝。請在「安裝設定」選取你自己的遊戲更新檔，即可遊玩。
+Put the title update in the same folder as your game files. Then press the game's main button and choose that folder when asked.\n\nNo title update yet? Install the game now and add it later.\n\nEverything is checked first. Your files are never changed.	按下遊戲卡上的主要按鈕，選取你自己的遊戲資料夾和遊戲更新檔。\n\n還沒準備好遊戲更新檔？可以先安裝遊戲，之後再加入。\n\n檔案會先經過檢查，原始檔案會保留。
+Title Update 6 was not found. Put the file {0} (3,399,680 bytes) in the folder you choose.	找不到 Title Update 6。請選取你自己的 {0} 檔案（3,399,680 位元組）。
+The title update file is not Title Update 6 for this game, or it is damaged. Provide a complete, unchanged copy of {0}.	檔案與 Title Update 6 不符，或已損毀。請選取你自己完整且未修改的檔案 {0}。
+The title update could not be unpacked correctly. Provide a complete, unchanged copy of {0}.	無法解開遊戲更新檔。請選取你自己完整且未修改的檔案 {0}。
+This is not an Xbox 360 content package. Pick the {0} file itself, not a .zip or a folder.	這不是 Xbox 360 內容套件。請選取你自己的 {0} 檔案，無須選擇 .zip 或資料夾。
+This version needs {0}. Set up checks the file before anything is changed.	這個版本需要 {0}。請在「安裝設定」選取你自己的檔案，系統會先確認檔案是否相符。
+What it is, and a check for your file	檢查你自己的檔案
+Choose the folder that holds 	選擇存放以下檔案的資料夾：
+Move out	出發
+It is not included, and Emergence Native does not download it.	Emergence Native 未隨附這個檔案，請選取你自己的檔案。
+The installed game files are not the ones this build expects. Set the game up again from your game folder, with the title update in it.	已安裝的遊戲檔案與這個版本不符。請選取你自己的遊戲資料夾和遊戲更新檔，重新安裝遊戲。
+Installed and ready. Add 	遊戲已安裝。加入自己的 
+ to play.	 即可遊玩。
+its title update	它的遊戲更新
+Your game is installed and ready to go. To play, it needs 	遊戲已安裝。開始遊玩前還需要 
+. Locate and provide your own copy, then choose Add title update on the game.	。請在遊戲卡上按「加入遊戲更新」，選取你自己的檔案。
+Press the game's main button. Choose your game folder, then your title update file.\n\nNo title update yet? Install the game now and add it later. The game tells you which one it needs.\n\nEverything is checked first. Your files are never changed.	按下遊戲卡上的主要按鈕。先選取你自己的遊戲資料夾，再選取你的遊戲更新檔。\n\n還沒準備好遊戲更新檔？可以先安裝遊戲，之後再加入。遊戲會顯示需要的版本。\n\n檔案會先經過檢查，原始檔案會保留。
+Choose your 	選取你自己的 
+ file	 檔案
+Then your 	接著選取自己的 
+Step 2 of 2	第 2 步，共 2 步
+Now the title update	選擇遊戲更新檔
+ needs this exact title update to play. Choose your copy of the file.	 需要這個版本的遊戲更新才能遊玩。請選取你自己的檔案。
+What is it?	這是什麼？
+I don't have it yet	我還沒有
+Add 	加入 
+Your game is installed and ready. Choose your copy of this file to play.	遊戲已安裝。選取你自己持有的這個檔案即可遊玩。
+Install the game now	現在安裝遊戲
+We'll install your game and keep it ready to go. To play, you'll need 	遊戲會先安裝好。開始遊玩前還需要 
+Install game	安裝遊戲
+The file could not be copied. Check free space and try again.	無法複製檔案。請檢查可用空間後再試一次。
+Cancel	取消
+Choose again	重新選擇
+What's a title update?	什麼是遊戲更新？
+And a check for your file	確認自己的檔案是否相符
+Controls, display and audio for this game open here in a coming version.	之後的版本將可在這裡調整這款遊戲的操作、畫面和音效。
+Achievements  	成就  
+Xbox 360 shaders are rebuilt for this device's graphics chip. It happens once; later starts are quick.	首次啟動會為這台裝置的繪圖晶片重建 Xbox 360 著色器。只需一次，之後就能更快啟動。
+This takes a few minutes the first time	第一次需要幾分鐘
+Did you know	你知道嗎
+Every game here was translated from Xbox 360 code into code this device runs directly.	這裡的每款遊戲都已從 Xbox 360 程式碼轉換成此裝置可直接執行的程式碼。
+A shader is a small program that tells the graphics chip how a surface looks. One chapter can use thousands.	著色器是小型程式，告訴繪圖晶片該怎麼畫出物體表面。光是一個章節就可能用上好幾千個。
+The Xbox 360's graphics chip spoke its own shader language. Each shader is rebuilt for this device, once.	Xbox 360 的繪圖晶片使用自己的著色器語言。每個著色器都會為此裝置重新建置一次。
+The Xbox 360 drew each frame in two halves to fit its 10 MB of fast video memory.	Xbox 360 會把每個影格分成兩半繪製，以配合 10 MB 的高速顯示記憶體。
+The 360 placed its anti-aliasing samples in its own pattern. Matching it exactly keeps faces and armour lit correctly.	360 以自己的圖樣擺放反鋸齒取樣點。精確對應它，能讓臉部和盔甲的光照保持正確。
+New areas get their shaders built while the level loads, before you walk in.	關卡載入時，就會先準備好新區域的著色器。
+Press Home during play to pause, change brightness, or end your session.	遊戲中按主畫面鍵即可暫停、調整亮度或結束本次遊戲。
+Your achievements from all four games live together in Emergence Native.	四款遊戲的成就都集中在 Emergence Native。
+The menu music, Year Zero, was made for Emergence Native.	選單音樂 Year Zero 是為 Emergence Native 創作的。
+Graphics	畫面
+Graphics quality	畫面品質
+High is the full picture. Medium and Low ease the load on the graphics chip. Recommended picks for this device. Used from the next game start	「高」會使用完整畫質，「中」和「低」可減輕繪圖晶片的負擔。「建議」會依裝置選擇畫質，下次啟動遊戲時生效
+Resolution	解析度
+Every game draws at its own 720p, as on the console	所有遊戲都以主機原生的 720p 解析度繪製
+Native	原生
+Low	低
+Medium	中
+High	高
+Recommended: 	建議：
+Close game	關閉遊戲
+Close this game	關閉此遊戲
+The game closes now. Progress since the last checkpoint is not kept.	遊戲會立即關閉。上一個檢查點之後的進度不會保留。
+Keep it open	保持開啟
+Interface sounds	介面音效
+Soft sounds for moving, selecting and going back with a controller	使用控制器移動、選擇和返回時的柔和音效
+Controller rumble	控制器震動
+A light rumble as you move and select in the menus	在選單中移動和選擇時輕微震動
+Title Update 6	遊戲更新 6
+updates ready	項更新可安裝
+Performance reports	效能報告
+After you play, Emergence Native sends a short performance summary to the project: frame rates, slow moments and their causes, which map you were on, shaders that were missing, and your device's chip. No account, no saves, no names. It helps us fix slowdowns in later updates. You can turn it off in Settings, under Privacy.	遊戲結束後，Emergence Native 會傳送一份簡短的效能摘要給開發團隊，內容包括影格率、遊戲在哪些時候變慢及其原因、當時所在的地圖、缺少的著色器和裝置的晶片資訊。報告不含帳號資料、存檔或玩家名稱。這些資料能幫助我們在後續更新中改善遊戲變慢的問題。你可以在「設定 > 隱私權」關閉報告傳送功能。
+1 update ready	有 1 項更新可安裝
+ready	項待更新
+After you play: frame rates, slow moments and their causes, which map, missing shaders and your chip. No account, no saves, no names. Helps fix slowdowns in later updates.	遊戲結束後會傳送影格率、遊戲變慢的時段及原因、當時所在的地圖、缺少的著色器和裝置的晶片資訊。報告不含帳號資料、存檔或玩家名稱，有助於在後續更新中改善遊戲變慢的問題。
+Show a performance report	預覽效能報告
+Exactly what would be sent for your last session of the selected game	查看所選遊戲上次遊玩後會傳送哪些資料
+No session of a minute or more to report yet.	目前還沒有玩滿一分鐘的遊戲紀錄可供回報。
+The report could not be made: 	無法產生報告： 
+Performance report	效能報告

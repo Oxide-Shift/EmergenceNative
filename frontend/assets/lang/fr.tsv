@@ -1,0 +1,713 @@
+# English text, tab, translation. Made with tools/frontend_strings.py; \n is a line break.
+Placeholder. The real achievement appears here once this game provides its list.	Ce succès est un exemple. Celui du jeu s'affichera ici dès que sa liste sera disponible.
+Achievements	Succès
+Stand-in lists for now. Each game's own achievements, with their pictures, take their place once that game is part of Emergence Native and has been played.	Ces listes sont provisoires. Dès qu'un jeu sera disponible dans Emergence Native, lance-le une fois pour voir ses succès et leurs images.
+, placeholder list	, liste provisoire
+Placeholder list	Liste provisoire
+Complete	Terminé
+ to go	 à déverrouiller
+These are stand-ins. This game's own achievements, with their pictures, replace them once it is part of Emergence Native and has been played.	Ces succès sont provisoires. Quand ce jeu sera disponible dans Emergence Native, lance-le une fois pour voir ses succès et leurs images.
+Nothing yet	Rien pour l'instant
+The game's own achievements show up here, with their pictures, after it has been played once. 	Lance le jeu une première fois pour voir ici ses succès et leurs images. 
+They come from your copy of the game.	Ils proviennent de ta propre copie du jeu.
+Back	Retour
+Press a card to turn it over.	Touche une carte pour la retourner.
+Secret achievement	Succès secret
+Secret	Secret
+Keep playing to find it.	Continue à jouer pour le découvrir.
+Unlocked	Déverrouillé
+Locked	Verrouillé
+The device's storage is not available right now. Try again in a moment.	Le stockage de l'appareil est indisponible. Réessaie dans un instant.
+It stopped unexpectedly. Your file is unchanged and the game is as it was.	L'installation s'est interrompue. Ton fichier et le jeu sont intacts.
+Optional. The game is complete without any of this, and you can add or remove it at any time. Each one is installed from your own copy of the add-on.	Les extensions sont facultatives. Tu peux les ajouter ou les retirer à tout moment. Pour en ajouter une, sélectionne ton propre fichier.
+Installing 	Installation de 
+Stop	Arrêter
+Stopping. Nothing half-installed is kept.	Arrêt en cours. Les fichiers incomplets seront supprimés.
+On this device	Sur cet appareil
+Not installed	Non installé
+Not installed, about 	Non installé, environ 
+Installed	Installé
+Add	Ajouter
+This game has no extra content in this version.	Ce jeu n'a pas de contenu supplémentaire dans cette version.
+No add-on is included with Emergence Native. Your own files are only read, never changed.	Emergence Native ne contient aucune extension. Choisis ton propre fichier. L'original reste intact.
+ is installed.	 est installé.
+Close the game first, then add this.	Ferme d'abord le jeu pour ajouter cette extension.
+Install the game first. Extra content is added to an installed game.	Installe d'abord le jeu pour y ajouter une extension.
+Choose your own copy of this add-on: one package file, as it comes off the console or from an Xbox 360 emulator's content folder. Emergence Native checks that it is the right one and makes its own copy.	Choisis ton propre fichier d'extension au format Xbox 360. Emergence Native le vérifiera avant de le copier.
+ It needs about 	 Il faut environ 
+Choose file	Choisir un fichier
+Not now	Plus tard
+Close the game first, then remove this.	Ferme d'abord le jeu pour retirer cette extension.
+Remove 	Retirer 
+Its files are deleted from this device. The game and your saves are not touched, and it can be added again from your own copy at any time.	Les fichiers de cette extension seront supprimés de l'appareil. Le jeu et tes sauvegardes resteront intacts. Tu pourras la réinstaller avec ton propre fichier.
+Keep it	Conserver
+Remove	Retirer
+ was removed	 a été retiré
+Ready to download	Prêt à télécharger
+Ready to open	Prêt à lancer
+Running	En cours
+Needs your game files	Fichiers du jeu requis
+Installing · 	Installation · 
+Installing	Installation
+Needs attention	À vérifier
+Available	Disponible
+Turned off in Android	Désactivé dans Android
+Not in this version yet	Pas encore dans cette version
+Download	Télécharger
+Play now	Jouer
+Return to game	Retour au jeu
+Set up	Configurer
+View progress	Voir la progression
+Fix problem	Résoudre le problème
+App settings	Paramètres de l'appli
+Learn more	En savoir plus
+It arrives in an update to Emergence Native. There is nothing else to install.	Ce jeu arrivera dans une mise à jour d'Emergence Native. Tu n'as rien d'autre à installer.
+Installing. You can look around; keep Emergence Native open.	Tu peux parcourir les menus pendant l'installation. Garde Emergence Native ouvert.
+In play. Progress is kept at each checkpoint.	Partie en cours. Le jeu enregistre ta progression à chaque point de contrôle.
+Ready to play. Campaign performance is still being improved.	Prêt à jouer. Nous améliorons encore les performances de la campagne.
+Point Emergence Native at your own copy of the game to continue.	Pour continuer, indique à Emergence Native où se trouvent tes fichiers du jeu.
+Part of this version. It will report its setup state here once it can.	Ce jeu est inclus. L'état de son installation s'affichera ici dès qu'il sera disponible.
+The development build of this game is turned off in Android settings.	La version de développement de ce jeu est désactivée dans les paramètres Android.
+This game cannot be opened in this version.	Ce jeu ne peut pas être lancé dans cette version.
+Update Emergence Native.	Mets à jour Emergence Native.
+Development build. It does not report its setup state here yet.	Version de développement. Elle n'indique pas encore ici l'état de sa configuration.
+Emergence Native fetches this game's code first (	Emergence Native télécharge d'abord le code de ce jeu (
+). After that you point it at your own copy of the game.	). Choisis ensuite tes propres fichiers du jeu.
+Act I · Anchored. Saved at the last checkpoint.	Acte I · Amarrés. Partie enregistrée au dernier point de contrôle.
+Checking and copying your game files. You can leave this screen.	Vérification et copie des fichiers du jeu. Tu peux quitter cet écran.
+Title Update 6 is missing	Mise à jour du jeu 6 manquante
+This build needs the matching Title Update 6. Add it in Set up.	Cette version nécessite la mise à jour du jeu 6. Sélectionne ton fichier dans « Configurer ».
+Your files are checked. Campaign performance is still being improved.	Fichiers vérifiés. Nous améliorons encore les performances de la campagne.
+Not reported	Non indiqué
+Inspecting your files	Analyse des fichiers
+Looking at the folder you chose	Lecture du dossier choisi
+Copying game files	Copie des fichiers du jeu
+Your originals are not changed	Les fichiers d'origine restent intacts
+Applying the title update	Installation de la mise à jour du jeu
+Matching the game to this version	Installation de la version du jeu requise
+Checking every file	Vérification de chaque fichier
+Making sure the copy is complete	Vérification de l'intégrité de la copie
+Finishing	Finalisation
+Putting everything in place	Mise en place des fichiers
+The install stopped unexpectedly. Your original files are unchanged.	L'installation s'est interrompue. Tes fichiers d'origine restent intacts.
+The file could not be opened.	Impossible d'ouvrir le fichier.
+This is a different file. 	Ce n'est pas le bon fichier. 
+ bytes; this one is 	 octets ; celui-ci en fait 
+. Updates for another region or an older update will not work.	. Sélectionne ton propre fichier de mise à jour du jeu pour la version et la région indiquées.
+The size is right but the contents differ, so the file is damaged or has been changed. Copy it from the console again.	La taille est correcte, mais le contenu diffère. Sélectionne ta propre copie du fichier, complète et intacte.
+The file could not be read.	Impossible de lire le fichier.
+Preview	Aperçu
+No install is running.	Aucune installation en cours.
+Time passed	Temps écoulé
+Time left	Temps restant
+Speed	Vitesse
+This is a preview. Nothing is being read or copied.	Ceci est un aperçu. Rien n'est lu ni copié.
+Keep Emergence Native open until this is done. Your original files are not changed.	Laisse Emergence Native ouvert jusqu'à la fin. Tes fichiers d'origine restent intacts.
+Stop install	Arrêter l'installation
+Stop installing	Arrêter l'installation
+What has been copied so far is removed. Your original files and your saves stay as they are.	Les fichiers déjà copiés seront supprimés. Tes fichiers d'origine et tes sauvegardes resteront intacts.
+Keep installing	Continuer l'installation
+Done	Terminé
+Stopped	Arrêtée
+Took 	Durée : 
+Stopped after 	Arrêtée après 
+ passed   ·   	 de traitement   ·   
+working out the time left	calcul du temps restant
+%,d of %,d files   ·   %s of %s   ·   %s	Fichiers : %,d sur %,d   ·   %s sur %s   ·   %s
+Everything is in place.	Tout est en place.
+The install was stopped.	L'installation a été arrêtée.
+Keep Emergence Native open until this is done.	Laisse Emergence Native ouvert jusqu'à la fin.
+Install stopped	Installation arrêtée
+Stopped here	Étape interrompue
+Waiting	En attente
+Working it out	Calcul en cours
+Under a minute	Moins d'une minute
+About 	Environ 
+, on	, activé
+, off	, désactivé
+Session controls	Commandes de session
+This game's achievements show up here, with their pictures, once it has been played.	Lance le jeu une première fois pour voir ici ses succès et leurs images.
+Library	Bibliothèque
+Storage	Stockage
+Settings	Paramètres
+Your library	Ta bibliothèque
+Experimental build	Version expérimentale
+This device has no file picker.	Aucun sélecteur de fichiers sur cet appareil.
+The game could not be opened. Its status was refreshed.	Impossible de lancer le jeu. Son état a été actualisé.
+Your name	Ton pseudo
+Player name	Pseudo
+A name starts with a letter and uses letters, digits and spaces.	Commence par une lettre. Tu peux utiliser des lettres, des chiffres et des espaces.
+Save	Enregistrer
+Your name in every game. 1 to 15 letters, digits or spaces, starting with a letter. Back closes this without saving.	Ton pseudo s'affiche dans tous les jeux. Utilise de 1 à 15 caractères, en commençant par une lettre. Les lettres, chiffres et espaces sont acceptés. Retour ferme la fenêtre sans enregistrer.
+Menu music, on	Musique du menu, activée
+Menu music, off	Musique du menu, désactivée
+Music off	Musique coupée
+Starting	Démarrage
+Language	Langue
+Close the game first, then change the language.	Ferme d'abord le jeu pour changer de langue.
+Welcome to Emergence Native	Bienvenue dans Emergence Native
+A home for four games you already own, running natively on this device. This takes about a minute and shows you where everything is.	Retrouve ici quatre jeux auxquels tu joues avec tes propres fichiers, directement sur cet appareil. Prends une minute pour découvrir les menus.
+Who is playing	Qui joue
+Set your name once. Every game uses it for your profile and in its menus. Press it here whenever you want to change it.	Choisis ton pseudo. Il s'affichera dans le profil et les menus de chaque jeu. Touche-le ici pour le modifier.
+Set my name now	Choisir mon pseudo
+Your four games	Tes quatre jeux
+Emergence Native ships with no game data. Each game is installed from your own copy, in any order you like. There is never a second app to install.	Installe chaque jeu à partir de ta propre copie, dans l'ordre de ton choix. Emergence Native ne contient aucun fichier de jeu. Une seule appli suffit.
+Installing a game	Installer un jeu
+Press the red button on a game and pick the folder that holds your game files. You see the stage it is at, the time passed and the time left. Gears of War 3 also needs Title Update 6: you are walked through finding the file, and it is checked before anything is changed.	Appuie sur le bouton rouge du jeu et choisis le dossier contenant tes fichiers. Tu verras l'étape en cours, le temps écoulé et le temps restant. Pour Gears of War 3, sélectionne aussi ton fichier de mise à jour du jeu 6. L'appli le vérifiera avant toute modification.
+Every game's original achievements with their pictures and your progress, all four games in one place. They fill in from your own game the first time it runs.	Retrouve les succès des quatre jeux, leurs images et ta progression au même endroit. Les succès de chaque jeu apparaissent à son premier lancement.
+Saves and backups	Sauvegardes et copies de secours
+Bring saves in from another Xbox 360 emulator, take them back out, and pick one folder where every save and autosave is copied by itself. Your name, settings and achievement progress are backed up beside them.	Importe tes sauvegardes depuis un autre émulateur Xbox 360 ou exporte-les. Choisis un dossier pour y copier automatiquement chaque sauvegarde, même automatique, ainsi que ton pseudo, tes paramètres et ta progression dans les succès.
+Choose my backup folder	Choisir mon dossier de sauvegarde
+That folder cannot be written to. Pick another in Saves.	Impossible d'écrire dans ce dossier. Choisis-en un autre dans Sauvegardes.
+Backups are on.	Les copies de secours sont activées.
+While you play	Pendant le jeu
+The Guide button on your controller, or Back, swings in the Emergence Native panel: return to the game, achievements, settings, end session. On a two-screen handheld the lower screen rests dimmed beside the game. Touch it to wake it.	Appuie sur Guide ou Retour pour ouvrir le panneau Emergence Native. Tu peux reprendre la partie, consulter tes succès, ouvrir les paramètres ou terminer la session. Sur une console à deux écrans, touche l'écran du bas pour le rallumer quand il s'assombrit.
+Music and settings	Musique et paramètres
+Menu music is one press away here, or Y on a controller. Settings has motion, animation rate, the lower screen and this walkthrough, whenever you want it again.	Active ou coupe la musique ici, ou avec Y sur la manette. Dans les paramètres, tu peux régler les animations, leur fluidité et l'écran du bas, ou revoir ce guide.
+You are set	C'est prêt
+Pick a game and press the red button. Everything else can wait until you want it.	Choisis un jeu et appuie sur le bouton rouge. Le reste peut attendre.
+Select	Choisir
+Updates are not switched on in this build yet.	Les mises à jour ne sont pas encore activées dans cette version.
+No connection. Updates are checked again later.	Pas de connexion. Les mises à jour seront vérifiées plus tard.
+the update could not be finished	la mise à jour n'a pas pu se terminer
+Downloading	Téléchargement de
+Checking	Vérification de
+Unpacking	Décompression de
+Saves	Sauvegardes
+Backups	Copies de secours
+Backup folder	Dossier de sauvegarde
+Pick a folder once. Every save and autosave is copied there, on this device or a card	Choisis un dossier sur cet appareil ou sur une carte mémoire. Toutes les sauvegardes, même automatiques, y seront copiées
+Every save and autosave is copied here a few seconds after the game writes it	Chaque sauvegarde, même automatique, est copiée ici quelques secondes après son enregistrement
+Choose	Choisir
+Back up automatically	Copier automatiquement
+Off: only when you press Back up now	Si l'option est désactivée, utilise le bouton « Copier maintenant »
+Back up now	Copier maintenant
+Nothing has been backed up yet	Aucune copie pour l'instant
+Last backup 	Dernière copie : 
+Backing up...	Copie en cours...
+The backup folder could not be written. Choose it again.	Impossible d'écrire dans le dossier de sauvegarde. Sélectionne-le à nouveau.
+Everything was already backed up.	Les copies sont déjà à jour.
+Backed up 	Copié : 
+In that folder: 	Dans ce dossier : 
+ > Saves holds each game's newest saves and one copy a day for the last week, laid out the way Xbox 360 emulators keep them. Profile sits beside it.	 > Saves contient les dernières sauvegardes de chaque jeu et une copie par jour pour la semaine écoulée, au format des émulateurs Xbox 360. Le dossier Profile se trouve à côté.
+Profile	Profil
+Back up my profile	Sauvegarder mon profil
+Your name, settings and achievement progress. Kept apart from saves so saves stay emulator-ready	Ton pseudo, tes paramètres et ta progression dans les succès. Le profil est conservé à part pour que les sauvegardes restent compatibles avec les émulateurs
+The backup folder could not be written.	Impossible d'écrire dans le dossier de sauvegarde.
+Profile and saves backed up.	Profil et sauvegardes copiés.
+Restore my profile	Restaurer mon profil
+Reads it back from the backup folder: a new device is yours again in one press	Retrouve ton profil sur un nouvel appareil en un geste grâce au dossier de sauvegarde
+Your games	Tes jeux
+, newest 	, la plus récente : 
+No saves handed over yet. They appear after the game has been played	Aucune sauvegarde pour l'instant. Elles apparaissent une fois le jeu lancé
+Not in this version yet. Saves can already be brought in and wait for it	Ce jeu arrivera dans une prochaine version. Tu peux déjà importer ses sauvegardes pour les retrouver dès son arrivée
+ save is	 sauvegarde
+ saves are	 sauvegardes
+ waiting to go in at the next start	 en attente d'importation au prochain lancement
+Bring in: point at another emulator's content folder, or any folder holding the game's saves (save files copied off a console count too), and they are found for you. Take out: a folder you can drop into another emulator's content > profile folder. It is made for emulators; a real console will not accept it. Your current saves are never deleted by either. Android does not let any app use the very top of storage or the Download folder itself: pick or make a folder inside.	Pour importer tes sauvegardes, choisis le dossier de contenu d'un autre émulateur ou un dossier contenant les sauvegardes du jeu, même celles copiées depuis une console. Pour les exporter, copie le dossier obtenu dans le dossier de ton profil sous content dans l'autre émulateur. L'export est compatible avec les émulateurs uniquement. Tes sauvegardes actuelles restent intactes. Sur Android, choisis ou crée un sous-dossier dans l'espace de stockage ou dans Download.
+Choose a backup folder first.	Choisis d'abord un dossier de sauvegarde.
+Backup folder set. Backing up...	Dossier de sauvegarde sélectionné. Copie en cours...
+That folder cannot be written to. Pick another.	Impossible d'écrire dans ce dossier. Choisis-en un autre.
+No profile there	Aucun profil à cet endroit
+The backup folder has no profile in it yet. Back up from the device that has your name and progress, then choose the same folder here.	Le dossier ne contient pas encore de profil. Sur l'appareil où se trouvent ton pseudo et ta progression, crée une copie, puis choisis le même dossier ici.
+The profile could not be read.	Impossible de lire le profil.
+Profile restored.	Profil restauré.
+Bring saves in from another Xbox 360 emulator or a backup, or take this game's saves out to use elsewhere.	Importe les sauvegardes d'un autre émulateur Xbox 360 ou d'une copie de secours. Tu peux aussi exporter celles de ce jeu pour les utiliser ailleurs.
+Bring saves in	Importer des sauvegardes
+Take saves out	Exporter les sauvegardes
+Take saves out (none yet)	Exporter les sauvegardes (aucune)
+This game has not handed over any saves yet.	Aucune sauvegarde disponible pour ce jeu.
+Close	Fermer
+Looking for saves...	Recherche de sauvegardes...
+Could not read that folder	Impossible de lire ce dossier
+Nothing was changed. Try again, or copy the saves to this device's own storage first.	Aucune modification. Réessaie ou copie d'abord les sauvegardes dans la mémoire de l'appareil.
+No saves found	Aucune sauvegarde trouvée
+That folder has no 	Aucune sauvegarde de 
+ saves in it. Look for the emulator's content folder: inside it is a folder per profile, and inside that one named 	 dans ce dossier. Ouvre le dossier de contenu de l'émulateur. Chaque profil y a son dossier, qui contient un sous-dossier nommé 
+. Any of those three works.	. Tu peux choisir l'un de ces trois dossiers.
+ save found	 sauvegarde trouvée
+ saves found	 sauvegardes trouvées
+They go into 	Elles iront dans 
+ the next time it starts. The saves already in the game are kept beside them, and today's backup has them too.	 au prochain lancement. Tes sauvegardes actuelles seront conservées. La copie du jour les contient aussi.
+That folder cannot be written to.	Impossible d'écrire dans ce dossier.
+Saves taken out	Sauvegardes exportées
+A folder named "	Tu trouveras le dossier «
+ saves" is in the place you chose. In another emulator, copy the 	 saves » à l'emplacement choisi. Pour utiliser ces sauvegardes dans un autre émulateur, copie le dossier 
+ folder inside it into content > your profile.	 qu'il contient dans le dossier de ton profil sous content.
+Demo data	Données de démonstration
+Sections	Sections
+One app. Your own game files.	Une appli pour tes propres jeux.
+Details	Détails
+Set your name	Choisir ton pseudo
+Player name, 	Pseudo, 
+. Press to change	. Appuie pour le modifier
+Set your player name	Choisir ton pseudo
+ is still being built. 	 est en cours de développement. 
+ When it is here you only point it at your own copy of the game.	 À sa sortie, tu n'auras qu'à indiquer où se trouvent tes fichiers du jeu.
+Game options	Options du jeu
+It opens inside the game	Cela s'ouvre dans le jeu
+Controls	Commandes
+Layout, sticks and vibration	Touches, sticks et vibrations
+Controller settings belong to each game. This page opens here once the game shares its controller options with Emergence Native. Until then, 	Chaque jeu a ses propres paramètres de manette. Tu pourras les modifier ici quand le jeu les rendra accessibles à Emergence Native. En attendant, 
+Display and performance	Affichage et performances
+Graphics driver, resolution, frame rate	Pilote graphique, résolution, images par seconde
+Only options the game really supports will be listed, and changes that need a restart will say so. This page is waiting on the game's status interface.	Tu verras ici les options prises en charge dès que le jeu pourra les communiquer. Celles qui nécessitent un redémarrage seront signalées.
+Files and saves	Fichiers et sauvegardes
+ game files · saves 	 de fichiers de jeu · sauvegardes 
+After the game has been played	Après une première partie
+Extra content	Contenu supplémentaire
+ and more	 et plus
+. Optional	. Facultatif
+Help	Aide
+Emergence Native runs your own copy of the game. No game files are included. Every game lives inside this one app and keeps its own saves and settings.	Emergence Native lance tes propres copies des jeux. Aucun fichier de jeu n'est inclus. Chaque jeu a ses propres sauvegardes et paramètres dans l'appli.
+Remove game	Retirer le jeu
+Frees its space on this device. Your own game files are not touched	Libère l'espace occupé sur l'appareil. Tes fichiers d'origine restent intacts
+Original game menus remain inside the game.	Les menus d'origine sont accessibles en jeu.
+Your files   Your game	Tes fichiers   Ton jeu
+One step at a time	Une étape à la fois
+Emergence Native checks your files and makes its own copy. Your originals stay unchanged.	Emergence Native vérifie tes fichiers et en fait une copie. Les originaux restent intacts.
+This version needs 	Fichier requis pour cette version : 
+What it is, how to get it, and a check for your file	Sélectionne ton fichier pour le vérifier
+No game files are included with Emergence Native.	Aucun fichier de jeu n'est fourni avec Emergence Native.
+Choose game files	Choisir les fichiers du jeu
+Folder accepted	Dossier accepté
+Select your extracted game folder	Choisis le dossier contenant les fichiers extraits du jeu
+Check title update	Vérifier la mise à jour du jeu
+Copying and checking · 	Copie et vérification · 
+Matches this build	Correspond à cette version
+Waiting for files	En attente des fichiers
+Everything is in place	Tout est en place
+After validation	Après validation
+Choose folder	Choisir un dossier
+free of 	libres sur 
+ on this device	 sur cet appareil
+Bring saves in from another emulator, take them out, back everything up	Importer et exporter tes sauvegardes, créer une copie de secours
+Backups off	Copies désactivées
+Backups on	Copies activées
+Game files	Fichiers du jeu
+Shader cache	Cache des shaders
+Each game keeps its own files. Clearing a shader cache never removes saves; the cache is rebuilt the next time you play.	Chaque jeu a ses propres fichiers. Si tu vides le cache des shaders, tes sauvegardes restent intactes. Le jeu recréera le cache au prochain lancement.
+Interface	Interface
+Reduce motion	Réduire les animations
+Still artwork and instant transitions	Images fixes et transitions instantanées
+Simplified artwork	Décor simplifié
+No dust or film grain, fewer embers	Sans poussière ni grain, moins de braises
+Menu music	Musique du menu
+, kept quiet. Y on a controller switches it from anywhere	, à faible volume. Appuie sur Y pour l'activer ou la couper depuis n'importe quel menu
+Background animation	Animation du fond
+How often the embers and the hover are drawn. Lower is easier on the battery; big moments always run smooth	Règle la fluidité des braises et du mouvement des cartes. Une cadence plus basse économise la batterie. Les animations importantes restent fluides
+While playing	Pendant le jeu
+Preview the in-game overlay	Aperçu du panneau en jeu
+Swings in over a game on the Home button or Back	Appuie sur Accueil ou Retour pendant une partie pour ouvrir le panneau
+Overlay on the right	Panneau à droite
+The in-game overlay swings in from the right edge instead of the left	Le panneau en jeu arrive par le bord droit au lieu du gauche
+Lower screen goes black	Éteindre l'affichage du bas en jeu
+Instead of the dimmed Emergence mark	Au lieu du symbole Emergence atténué
+Always show session controls	Toujours afficher les commandes de session
+Keep Return, Controller and End session visible	Afficher les boutons de reprise, de manette et de fin de session
+Preview an achievement unlock	Aperçu d'un succès déverrouillé
+The card and its sound, as they appear when you earn one	La carte et le son que tu découvriras en déverrouillant un succès
+Preview an install	Aperçu d'une installation
+A pretend install. Nothing is read or copied	Simulation d'installation. Aucun fichier ne sera lu ni copié
+Preview the lower screen	Aperçu de l'écran du bas
+Shows on the second display when there is one	S'affiche sur le second écran quand il y en a un
+Player	Joueur
+Your name in every game's profile and menus	Ton pseudo dans le profil et les menus de chaque jeu
+Not set	Non défini
+Emergence Native, and the text in every game that has this language	Langue d'Emergence Native et des textes des jeux compatibles
+Privacy	Confidentialité
+Anonymous player count	Comptage anonyme des joueurs
+A random install ID, app version, Android version, language, device type, chip and graphics chip, and which games are set up. No account, no maker or model, no location, no saves.	Un identifiant d'installation aléatoire, les versions de l'appli et d'Android, la langue, le type d'appareil, le processeur, la puce graphique et les jeux configurés. Aucun compte, marque, modèle, emplacement ni sauvegarde.
+Crash reports	Rapports de plantage
+You are asked every time. Nothing is sent without Send.	C'est toi qui décides à chaque fois. Le rapport part uniquement si tu choisis « Envoyer ».
+Ask	Demander
+Other launchers	Autres lanceurs
+Artwork for other launchers	Illustrations pour d'autres lanceurs
+hero.png, icon.png and logo.png, in Pictures > 	hero.png, icon.png et logo.png, dans Pictures > 
+The pictures could not be saved. Shared storage may be unavailable right now.	Les images n'ont pas pu être enregistrées. Le stockage partagé est peut-être indisponible pour le moment.
+hero.png (background), logo.png and icon.png are in Pictures > 	hero.png (fond), logo.png et icon.png sont dans Pictures > 
+ saved just now).	 enregistrées à l'instant).
+ Point your launcher at that folder, or pick them from the gallery. They are Emergence Native's own artwork, free to use.	 Sélectionne ce dossier dans ton lanceur ou choisis les images dans la galerie. Tu peux utiliser librement ces illustrations d'Emergence Native.
+Updates	Mises à jour
+Emergence Native and your games, kept current from inside the app	Mettre à jour Emergence Native et tes jeux depuis l'appli
+Show the walkthrough	Revoir la visite
+The one-minute tour of names, installs, saves and achievements	Une minute pour découvrir le profil, l'installation des jeux, les sauvegardes et les succès
+Bring saves in, take them out, choose a backup folder	Importer et exporter des sauvegardes, choisir un dossier de sauvegarde
+About	À propos
+A home for native Android ports of four games you already own	Une appli Android pour jouer en natif à quatre jeux à partir de tes propres copies
+Licences and credits	Licences et crédits
+GPL-3.0. Built on the rexglue SDK.	GPL-3.0. Utilise le SDK rexglue.
+Emergence Native is free software under the GNU General Public License v3. It is built on the rexglue static recompilation SDK and Mesa's Turnip driver. It is an independent project and is not affiliated with or endorsed by the games' publisher. No game files are included.	Emergence Native est un logiciel libre sous licence publique générale GNU v3. Il utilise le SDK de recompilation statique rexglue et le pilote Turnip de Mesa. Ce projet indépendant n'est ni affilié à l'éditeur des jeux ni approuvé par lui. Aucun fichier de jeu n'est inclus.
+Crash report	Rapport de plantage
+Report sent. Thank you.	Rapport envoyé. Merci.
+Send crash report	Envoyer le rapport de plantage
+ closed unexpectedly. You can send these technical details to the Emergence Native project. Nothing else is included, and nothing is sent unless you choose Send.	 s'est fermé de manière inattendue. Tu peux envoyer ces informations techniques à l'équipe d'Emergence Native. Le rapport ne contient rien d'autre. Pour l'envoyer, choisis « Envoyer ».
+Copy details	Copier les détails
+Emergence Native diagnostics	Diagnostic Emergence Native
+Skip	Passer
+Send	Envoyer
+End this session	Terminer cette session
+The game closes after it finishes saving. Progress since the last checkpoint is not kept.	Le jeu se fermera après la sauvegarde en cours. Tu perdras ta progression depuis le dernier point de contrôle.
+End session	Terminer la session
+Keep playing	Continuer à jouer
+Emergence Native restarts to change it. A game uses it the next time it starts, when its copy has that language.	Emergence Native redémarrera pour appliquer la langue choisie. Les jeux qui la proposent l'utiliseront à leur prochain lancement.
+Games only. Emergence Native stays in English	Jeux uniquement. Emergence Native reste en anglais
+In use	Utilisée
+Remove this game	Retirer ce jeu
+This game still runs from its separate development build. Android will ask you to confirm; uninstalling it removes its copy of the game files, its saves and its settings.	Ce jeu utilise encore une version de développement séparée. Android te demandera de confirmer sa désinstallation. Ses fichiers du jeu, ses sauvegardes et ses paramètres seront supprimés.
+Its copy of the game files, the title update and its caches are deleted from this device	Les fichiers du jeu, la mise à jour du jeu et les caches seront supprimés de l'appareil
+, and so is the extra content you added	, ainsi que les extensions que tu as ajoutées
+. The files you installed it from are yours and are not touched.	. Tes fichiers d'installation d'origine resteront intacts.
+Keep the game	Conserver le jeu
+Uninstall	Désinstaller
+Android could not open the uninstall screen.	Android n'a pas pu ouvrir l'écran de désinstallation.
+Remove and keep my saves	Retirer et garder mes sauvegardes
+Remove everything	Tout retirer
+. Your saves were kept	. Tes sauvegardes ont été conservées
+The download was damaged. Try again.	Le fichier téléchargé est endommagé. Réessaie.
+That file is not Emergence Native from the same maker. Nothing was installed.	Ce fichier n'est pas signé par le même éditeur qu'Emergence Native. Rien n'a été installé.
+The update could not be started.	La mise à jour n'a pas pu démarrer.
+Achievements    	Succès    
+Controller settings	Paramètres de la manette
+Controller settings open here once the game shares its mapping.	Tu retrouveras ici les paramètres de la manette dès que le jeu communiquera la disposition des touches.
+More settings	Autres paramètres
+Display and performance, audio and lower-screen appearance.	Affichage et performances, audio et apparence de l'écran du bas.
+Progress is saved at the game's checkpoints.	La progression est sauvegardée aux points de contrôle du jeu.
+Next	Suivant
+Start	Commencer
+Achievement unlocked, 	Succès déverrouillé, 
+This game needs no title update in this version.	Cette version ne nécessite aucun fichier de mise à jour du jeu.
+Version 	Version 
+The last patch	La mise à jour du jeu
+The final update the game received on Xbox Live. Emergence Native is built for exactly this version of the game, so it needs this file and no other.	Sélectionne ton propre fichier de mise à jour du jeu pour la version indiquée dans Emergence Native.
+It is not included and Emergence Native does not download it. It comes from your own console.	Dans Emergence Native, indique où se trouve ton propre fichier de mise à jour du jeu.
+The file	Le fichier
+%.1f MB   ·   fingerprint %s…%s	%.1f Mo   ·   empreinte %s…%s
+Update the game on your Xbox 360	Ta mise à jour du jeu Xbox 360
+Start it while signed in to Xbox Live and accept the update. If it starts without asking, you already have it	Sélectionne ton propre fichier pour la version indiquée
+Copy the update off the console	Sélectionne ton fichier
+It is kept in the Cache folder of the console's hard drive. Reading that drive on a PC needs a tool for Xbox 360 drives	Choisis ta propre copie du fichier de mise à jour du jeu Xbox 360
+Put it with your game files	Ton fichier de mise à jour du jeu
+Same folder as your extracted game, with the file name unchanged	Sélectionne ta copie complète du fichier, avec son nom d'origine
+Choose that folder in Set up	Sélectionne ton fichier dans « Configurer »
+The file is checked before anything is copied	Le fichier est vérifié avant toute copie
+Check my file	Vérifier mon fichier
+That is the one	C'est le bon
+This file is 	Fichier reconnu : 
+, complete and unchanged. Keep it in the folder with your game files and choose that folder in Set up.	. Fichier complet et intact. Sélectionne ta copie dans « Configurer ».
+Not this file	Pas ce fichier
+Looking for updates...	Recherche de mises à jour...
+Checked 	Vérifié : 
+Check again	Vérifier de nouveau
+Update now	Mettre à jour
+Update everything	Tout mettre à jour
+This app	Cette appli
+ is ready. Android asks once, then the app restarts	 est prête. Android te demandera de confirmer, puis l'appli redémarrera
+You have the newest version	Tu as la dernière version
+Update  	Mettre à jour  
+Games	Jeux
+ needs a newer Emergence Native. Update the app first	 nécessite une version plus récente d'Emergence Native. Mets d'abord l'appli à jour
+Not on this device yet. Fetch it, then point it at your own copy of the game	Le code du jeu n'est pas encore installé. Télécharge-le, puis sélectionne tes propres fichiers du jeu
+Get  	Télécharger  
+Up to date	À jour
+. Press to go back to the version before	. Appuie pour revenir à la version précédente
+Games update inside the app: nothing else to install, and nothing to close but the game itself. Every download is checked against Emergence Native's own signature before it is used.	Ferme le jeu pour le mettre à jour depuis l'appli. Aucun autre logiciel à installer. L'appli vérifie la signature d'Emergence Native sur chaque fichier téléchargé avant de l'utiliser.
+ was not updated	 n'a pas été mis à jour
+ The version you had is untouched.	 Ta version actuelle reste intacte.
+Downloading Emergence Native	Téléchargement d'Emergence Native
+Downloading Emergence Native  	Téléchargement d'Emergence Native  
+Emergence Native was not updated	Emergence Native n'a pas été mis à jour
+Android is finishing the update. The app restarts by itself.	Android termine la mise à jour. L'appli redémarrera automatiquement.
+Everything is up to date.	Tout est à jour.
+Go back a version	Revenir à la version précédente
+Puts back the version that was in use before the last update. Saves are not touched. The newer version can be fetched again here at any time.	Remet la version utilisée avant la dernière mise à jour. Les sauvegardes ne sont pas touchées. La version plus récente peut être retéléchargée ici à tout moment.
+Keep this version	Garder cette version
+Go back	Revenir
+The earlier version is back.	La version précédente a été restaurée.
+There is no earlier version to go back to.	Il n'y a pas de version précédente.
+Hope Runs Deep	L'espoir a des racines profondes
+Rendezvous with Death	Rendez-vous avec la mort
+Brothers to the End	Frères jusqu'au bout
+Orders Be Damned	Au diable les ordres
+Finish what was started	Termine ce qui a été commencé
+Found here instead: {0}.	Trouvé ici à la place : {0}.
+Choose a folder, not a single file: the folder that contains default.xex.	Choisis le dossier qui contient default.xex plutôt qu'un fichier seul.
+This folder holds a disc image. Extract the disc image to a folder first, then choose the folder that contains default.xex.	Ce dossier contient une image disque. Extrais-la dans un dossier, puis choisis celui qui contient default.xex.
+No Gears of War 3 files were found here. Choose the folder that contains default.xex and the GearGame folder.	Aucun fichier de Gears of War 3 ici. Choisis le dossier qui contient à la fois default.xex et le dossier GearGame.
+default.xex is here but the GearGame folder beside it is missing. Choose the folder of the complete extracted disc.	Le fichier default.xex est présent, mais le dossier GearGame manque. Choisis le dossier contenant l'intégralité du disque extrait.
+This copy of Gears of War 3 is a different pressing or version than this build was made for, and cannot be installed yet. If you report it, include: media ID {0}, {1} bytes, fingerprint {2}.	Cette édition de Gears of War 3 n'est pas encore compatible. Il peut s'agir d'un autre pressage du disque ou d'une autre version du jeu. Si tu le signales, indique l'ID du support {0}, la taille en octets {1} et l'empreinte {2}.
+Title Update 6 was not found. Put the file {0} (3,399,680 bytes, from your console) in the folder you chose and try again.	Mise à jour du jeu introuvable (Title Update 6). Sélectionne ton propre fichier {0} (3,399,680 octets) et réessaie.
+The title update file is not Title Update 6 for this game, or it is damaged. Copy {0} from the console again.	Ce fichier ne correspond pas à la mise à jour du jeu (Title Update 6) ou il est endommagé. Sélectionne ta propre copie intacte de {0}.
+The title update could not be unpacked correctly. Copy {0} from the console again.	Impossible de décompresser la mise à jour du jeu. Sélectionne ta propre copie intacte de {0}.
+Not enough free space: the game needs {0} GB and {1} GB is free.	Espace insuffisant. Espace requis : {0} Go. Espace disponible : {1} Go.
+A file changed or could not be read completely while copying: {0}	Un fichier a changé ou n'a pas pu être lu en entier pendant la copie : {0}
+A copied file did not read back correctly ({0}). The device's storage may be failing or full. Your original files are unchanged.	Impossible de relire le fichier copié ({0}). Le stockage de l'appareil est peut-être plein ou défaillant. Tes fichiers d'origine restent intacts.
+Unknown extra content.	Extension inconnue.
+Install Gears of War 3 first; extra content is added to the installed game.	Installe d'abord Gears of War 3 pour y ajouter une extension.
+That file can no longer be read. Pick it again.	Ce fichier n'est plus accessible. Sélectionne-le à nouveau.
+That file could not be opened. Pick it again.	Impossible d'ouvrir le fichier. Sélectionne-le à nouveau.
+This is not an Xbox 360 content package. Pick the {0} file as it was copied from the console, not a .zip or a folder.	Ce fichier n'est pas un pack de contenu Xbox 360. Sélectionne ton propre fichier {0}. Les fichiers .zip et les dossiers ne sont pas acceptés.
+This package belongs to another game, not Gears of War 3.	Ce pack est destiné à un autre jeu que Gears of War 3.
+This file is "{0}". Install it from its own entry.	Ce fichier correspond à « {0} ». Sélectionne-le depuis la fiche de cette extension.
+This is Gears of War 3 content ("{0}"), but not {1}.	Ce fichier contient l'extension « {0} » de Gears of War 3. Sélectionne ton propre fichier pour {1}.
+The package is damaged ({0}). Copy it again and retry.	Le pack est endommagé ({0}). Sélectionne ta propre copie intacte et réessaie.
+The game's storage cannot be written.	Impossible d'écrire dans le stockage du jeu.
+Not enough free space: {0} needs {1} MB, {2} MB are free.	Espace insuffisant pour {0}. Espace requis : {1} Mo. Espace disponible : {2} Mo.
+The install stopped: {0}. Check free space and that the file is complete, then try again.	Installation interrompue ({0}). Vérifie l'espace disponible et sélectionne ton fichier complet avant de réessayer.
+The unpacked content could not be put in place.	Impossible d'installer le contenu décompressé.
+A story campaign set before the first game, with its own arcade mode	Une campagne qui se déroule avant le premier jeu, avec son propre mode arcade
+Set up 	Configurer 
+Title update	Mise à jour du jeu
+ of 	 sur 
+of 	sur 
+ across 	 sur 
+ games	 jeux
+ gamerscore	 G
+ gamerscore. 	 G. 
+ freed.	 libérés.
+ freed	 libérés
+ is 	 fait 
+ bytes	 octets
+ left	 à attendre
+ h 	 h 
+ min	 min
+ for 	 pour 
+Sample report	Exemple de rapport
+This title update file is for a different pressing of the disc (media ID {0}). Your disc is media ID {1} and needs the file {2}.	Ce fichier de mise à jour du jeu correspond à un autre pressage (ID du support {0}). Pour ton disque (ID {1}), sélectionne ton propre fichier {2}.
+This device is tested	Appareil testé
+This device should work	Cet appareil devrait fonctionner
+This device may be too slow	Cet appareil risque d'être trop lent
+This device is not supported	Cet appareil n'est pas pris en charge
+an unknown graphics chip	une puce graphique inconnue
+The games have been run on this graphics chip ({0}).	Les jeux ont été testés sur cette puce graphique ({0}).
+{0} is in the family the games are built for, but nobody has tried it yet. If you play, tell us how it runs.	La puce {0} appartient à une famille compatible, mais elle n'a pas encore été testée. Si tu joues, dis-nous comment ça tourne.
+{0} is older or smaller than the chips the games were tried on. They may start, and will probably run slowly.	{0} est plus ancienne ou plus modeste que les puces sur lesquelles les jeux ont été essayés. Ils démarreront peut-être, et tourneront sans doute lentement.
+The games need about 8 GB of memory. This device has {0} GB.	Les jeux ont besoin d'environ 8 Go de mémoire. Cet appareil en a {0} Go.
+The games need a Snapdragon chip with an Adreno graphics chip. This device has {0}; there the picture stays black or the game stops at start.	Les jeux nécessitent un processeur Snapdragon avec une puce graphique Adreno. Sur cet appareil ({0}), l'écran reste noir ou le jeu s'arrête au démarrage.
+No controller found	Aucune manette trouvée
+The games are played with a controller and have no touch controls. Connect one, then play.	Ces jeux nécessitent une manette et ne proposent pas de commandes tactiles. Connecte une manette pour jouer.
+Play anyway	Jouer quand même
+Try anyway	Essayer quand même
+The graphics driver that comes with the games does not know {0} yet. A newer driver pack may add it.	Le pilote graphique fourni avec les jeux ne prend pas encore en charge {0}. Un pack de pilotes plus récent pourrait le prendre en charge.
+Its achievements appear here after you first play it	Ses succès apparaîtront ici après ta première partie
+Game settings	Paramètres du jeu
+Gameplay options are in the game	Les options de gameplay sont accessibles en jeu
+Use the game's own Options menu for controls and graphics in this build. They will appear here once the game shares them.	Pour régler les commandes et les graphismes, ouvre le menu Options du jeu. Ces paramètres apparaîtront ici dès que le jeu les rendra accessibles.
+Your files	Tes fichiers
+Bring saves in, take them out, see backup status	Importer, exporter et voir l'état des copies de secours
+Game files and storage	Fichiers du jeu et stockage
+Game files, title update and cache	Fichiers du jeu, mise à jour du jeu et cache
+Progress and content	Progression et contenu
+They appear after you first play it	Ils apparaissent après ta première partie
+Version and help	Version et aide
+Version and updates	Version et mises à jour
+This build	Cette version
+Help for this game	Aide pour ce jeu
+Setup, save safety and common problems	Installation, sécurité des sauvegardes et problèmes courants
+Emergence Native runs your own copy of the game; no game files are included.	Emergence Native lance ta propre copie du jeu. Aucun fichier de jeu n'est inclus.
+This version needs {0}, from your console. Set up checks the file before anything is changed.	Fichier requis : {0}. Sélectionne ta propre copie. L'appli vérifiera le fichier avant toute modification.
+Saves are kept per game and survive removing the game when you choose to keep them. Turn on a backup folder in Saves to copy every save by itself.	Chaque jeu a ses propres sauvegardes. Si tu le désinstalles, tu peux choisir de les garder. Pour en faire des copies automatiques, choisis un dossier dans Sauvegardes.
+If it does not start, check the device line on its Set up screen, and send the crash report when Emergence Native offers one.	Si le jeu ne démarre pas, vérifie la compatibilité de l'appareil dans « Configurer ». Si Emergence Native propose un rapport de plantage, tu peux l'envoyer.
+Paste your API key	Colle ta clé API
+Game artwork	Illustrations des jeux
+Artwork needs a free key	Les illustrations demandent une clé gratuite
+IGDB could not provide the game pictures. A free SteamGridDB key brings them in instead. It takes about a minute:	Les images des jeux sont indisponibles sur IGDB. Une clé SteamGridDB gratuite permet de les récupérer. Compte environ une minute :
+1. On another device, open steamgriddb.com and sign in with your Steam account.	1. Sur un autre appareil, ouvre steamgriddb.com et connecte-toi avec ton compte Steam.
+2. Open your profile, then Preferences, then API, and generate a key.	2. Ouvre ton profil, puis Preferences > API, et génère une clé.
+3. Type or paste the 32 letters and digits here.	3. Saisis ou colle ici les 32 caractères de la clé (lettres et chiffres).
+A key is 32 letters and digits.	La clé contient 32 caractères (lettres et chiffres).
+Checking...	Vérification...
+SteamGridDB did not accept this key.	SteamGridDB n'a pas accepté cette clé.
+Key saved. The artwork arrives in a moment.	Clé enregistrée. Les illustrations arrivent dans un instant.
+Game artwork from IGDB	Illustrations des jeux depuis IGDB
+One picture per game is downloaded once from IGDB.com and kept on this device. Off: the art from your own game files.	L'appli télécharge une image par jeu sur IGDB.com et la conserve sur cet appareil. Si l'option est désactivée, les images proviennent de tes fichiers de jeu.
+SteamGridDB key	Clé SteamGridDB
+Used only when IGDB cannot provide a picture	Utilisée seulement si IGDB ne peut pas fournir d'image
+Set	Définie
+Music volume	Volume de la musique
+Drag the dial, or press left and right	Fais glisser la molette ou appuie à gauche ou à droite
+Prepared for this device. Clearing it makes the next start longer	Préparé pour cet appareil. Le vider rallonge le prochain lancement
+Clear shader cache	Vider le cache des shaders
+All games	Tous les jeux
+The shaders prepared for this device are deleted	Les shaders préparés pour cet appareil sont supprimés
+). The next start prepares them again, which takes longer once. Saves, settings and the game's list of shaders are kept.	). Le jeu les préparera de nouveau au prochain lancement, qui prendra donc plus de temps. Tes sauvegardes, tes paramètres et la liste des shaders du jeu seront conservés.
+End the game's session first, then clear its shaders.	Termine d'abord la session du jeu, puis vide son cache de shaders.
+ cleared. The next start prepares shaders again.	 effacés. Le jeu préparera ses shaders au prochain lancement.
+For every game: the next start of each prepares its shaders again	Chaque jeu préparera de nouveau ses shaders à son prochain lancement
+A newer version replaced it while this page was open. The list is fresh again: press Update once more.	Une nouvelle version est arrivée pendant que cette page était ouverte. La liste est à jour. Appuie de nouveau sur « Mettre à jour ».
+Preparing shaders	Préparation des shaders
+Loading	Chargement
+Elapsed	Temps écoulé
+Shaders	Shaders
+Only on the first start after an install or update. Next time it takes about 10 seconds.	Seulement au premier lancement après une installation ou une mise à jour. La prochaine fois, environ 10 secondes.
+About %d min	Environ %d min
+Starting game	Lancement du jeu
+Estimated time left	Temps restant estimé
+%s elapsed	Temps écoulé : %s
+Prepared	Préparés
+Preparing graphics for this device. Future launches may be quicker while the cache remains valid.	Préparation des graphismes pour cet appareil. Les prochains lancements peuvent être plus rapides tant que le cache reste valide.
+About %d min	Environ %d min
+About %d sec	Environ %d s
+Estimating time	Estimation du temps
+Still preparing	Préparation en cours
+Achievement unlocked	Succès déverrouillé
+Brightness	Luminosité
+Welcome	Bienvenue
+You	Toi
+Playing	En jeu
+Where things are	Se repérer
+Welcome to the squad, fresh meat	Bienvenue dans l'escouade, la bleusaille
+Emergence Native is a home for four Gears of War games that run natively on this device, from copies you provide. This walkthrough shows you how to set them up and where everything lives. A to go on, B to go back, Skip whenever you like: it is always in Settings > Help.	Emergence Native réunit quatre jeux Gears of War. Ils tournent directement sur cet appareil à partir de tes propres copies. Ce guide t'aide à les installer et à te repérer. A pour avancer, B pour revenir. Tu peux passer le guide à tout moment et le retrouver dans Paramètres > Aide.
+Your language	Ta langue
+Emergence Native, and the text in every game that has your language. Change it here at any time.	Choisis la langue d'Emergence Native et des jeux qui la proposent. Tu peux la changer ici à tout moment.
+Choose a language	Choisir une langue
+Four games, any order	Quatre jeux, dans n'importe quel ordre
+Gears of War, Gears of War 2, Gears of War 3 and Gears of War: Judgment. Emergence Native includes none of their game data: each one is set up from files you provide, in any order, whenever you want. There is never a second app to install.	Gears of War, Gears of War 2, Gears of War 3 et Gears of War: Judgment. Installe les jeux de ton choix à partir de tes propres fichiers, dans l'ordre qui te plaît. Emergence Native ne contient aucune donnée de jeu. Une seule appli suffit.
+What each game needs	Ce qu'il faut à chaque jeu
+Two things, both yours to locate and provide: the game's own files, and the title update the game expects. A title update is the official patch that brought a game to its final version. Each game here was built from one exact update, so that is the one it checks for:	Sélectionne tes fichiers du jeu et ton propre fichier de mise à jour du jeu. Voici la version à fournir pour chaque jeu :
+Gears of War: Title Update 5	Gears of War : mise à jour du jeu 5
+Gears of War 2: Title Update 6	Gears of War 2 : mise à jour du jeu 6
+Gears of War 3: Title Update 6	Gears of War 3 : mise à jour du jeu 6
+Gears of War: Judgment: Title Update 4	Gears of War: Judgment : mise à jour du jeu 4
+RAAM's Shadow for Gears of War 3 is optional: the game is complete without it. If you want it, locate and provide your own and add it from the game's Details page.	L'extension RAAM's Shadow est facultative pour Gears of War 3. Pour l'ajouter, ouvre la fiche Détails du jeu et sélectionne ton propre fichier.
+Setting up a game	Installer un jeu
+Press the red button on a game. First its code downloads by itself. Then you point it at the folder with your game files, and at your title update file. Both are checked before anything is copied, and your originals are never changed. You see each stage, the time passed and the time left.	Appuie sur le bouton rouge du jeu. L'appli télécharge d'abord le code du jeu. Choisis ensuite ton dossier de jeu et ton propre fichier de mise à jour du jeu. L'appli vérifie tout avant la copie et garde tes originaux intacts. Tu verras chaque étape, le temps écoulé et le temps restant.
+The first start	Le premier lancement
+The first time a game starts, it prepares its graphics for this device: a few minutes, with a bar, the time left and a count. After that a start takes about ten seconds. It happens again only after an update.	Au premier lancement, le jeu prend quelques minutes pour préparer les graphismes. Suis la progression grâce à la barre, au compteur et au temps restant. Ensuite, il démarre en une dizaine de secondes, jusqu'à la prochaine mise à jour.
+Screen brightness	Luminosité de l'écran
+The in-game panel has a brightness slider for your screen. Android asks for one permission for that, called Modify system settings. Press below, switch it on for Emergence Native, then come back here.	Le panneau en jeu permet de régler la luminosité. Android demande l'autorisation « Modifier les paramètres système ». Appuie ci-dessous, active-la pour Emergence Native, puis reviens ici.
+Allow brightness control	Autoriser le réglage de luminosité
+The Guide button on your controller, or Back, swings in the Emergence Native panel: return to the game, brightness, achievements, settings and End session. On a two-screen handheld the lower screen rests dimmed beside the game; touch it to wake it.	Appuie sur Guide ou Retour pour ouvrir le panneau Emergence Native. Tu peux reprendre la partie, régler la luminosité, consulter tes succès, ouvrir les paramètres ou terminer la session. Sur une console à deux écrans, l'écran du bas s'assombrit pendant la partie. Touche-le pour le rallumer.
+Every game's achievements with their pictures and your progress, all four games in one place. When you earn one in a game, it lands on screen with its medal and gamerscore.	Tes succès, leurs images et ta progression dans les quatre jeux sont réunis ici. Quand tu déverrouilles un succès, sa médaille et ses points s'affichent à l'écran.
+Menu music is one press away here, or Y on a controller. Settings holds motion, the lower screen, privacy and this walkthrough.	Active ou coupe la musique ici, ou avec Y sur la manette. Retrouve les animations, l'écran du bas, la confidentialité et ce guide dans les paramètres.
+Staying up to date	Rester à jour
+Settings > Updates keeps Emergence Native and every game current from inside the app. When something new is ready, it says so here. Only the parts that changed are downloaded, everything is checked against Emergence Native's own signature, and if an update misbehaves you can go back to the version before.	Ouvre Paramètres > Mises à jour pour vérifier si Emergence Native ou un jeu a une nouvelle version. Seuls les éléments modifiés sont téléchargés. L'appli vérifie la signature d'Emergence Native. En cas de problème, tu peux revenir à la version précédente.
+You are ready	Tout est prêt
+Pick a game and press the red button. Everything else can wait until you want it. This walkthrough is in Settings > Help as Fresh Meat.	Choisis un jeu et appuie sur le bouton rouge. Le reste peut attendre. Tu peux revoir ce guide dans Paramètres > Aide > La bleusaille.
+Fresh Meat	La bleusaille
+The walkthrough again: installing your games and their title updates, where everything is, updates	Revoir le guide pour se repérer, installer un jeu et sélectionner son propre fichier de mise à jour du jeu
+You only need the games you want to play: one is enough. The next steps show you how to set one up.	Installe seulement les jeux qui t'intéressent. Un seul suffit. La suite du guide te montre comment faire.
+Emergence Native runs four Gears of War games natively on this device. This walkthrough shows you how to set them up and where everything is.\n\nA: next.  B: back.  Skip any time. It's also in Settings > Help.	Emergence Native fait tourner quatre jeux Gears of War directement sur cet appareil. Ce guide t'aide à les installer et à te repérer.\n\nA : suite.  B : retour.  Tu peux passer le guide à tout moment. Retrouve-le dans Paramètres > Aide.
+Who's playing?	Qui joue ?
+Set your name once. Every game uses it for your profile. Press it here to change it any time.	Choisis un pseudo pour tes profils dans tous les jeux. Touche-le ici pour le changer à tout moment.
+Set my name	Choisir mon pseudo
+Sets the language for Emergence Native and for every game that supports it.	Définit la langue d'Emergence Native et de chaque jeu qui la prend en charge.
+Pick your fight	Choisis ton combat
+Gears of War, Gears of War 2, Gears of War 3 and Judgment. Install only the ones you want to play, in any order. One is enough.\n\nEmergence Native doesn't include any game data.	Gears of War, Gears of War 2, Gears of War 3 et Judgment. Installe uniquement les jeux qui t'intéressent, dans l'ordre de ton choix. Un seul suffit.\n\nEmergence Native ne contient aucune donnée de jeu.
+What you'll need	Ce qu'il te faut
+To install a game, provide your own:\n•  the game's files\n•  its title update\n\nA title update is the official patch that took the game to its final version. Each game expects one:	Pour installer un jeu, sélectionne :\n•  tes propres fichiers du jeu\n•  ton fichier de mise à jour du jeu\n\nVoici la version à fournir pour chaque jeu :
+RAAM's Shadow for Gears of War 3 is optional. To add it, provide your own copy on the game's Details page.	L'extension RAAM's Shadow est facultative pour Gears of War 3. Pour l'ajouter, sélectionne ton propre fichier dans les détails du jeu.
+Gear up	En position
+Press the red button on a game:\n1.  The game's code downloads.\n2.  Choose the folder with your game files.\n3.  Choose your title update file.\n\nEverything is checked before it's copied. Your files are never changed.	Appuie sur le bouton rouge du jeu :\n1.  L'appli télécharge le code du jeu.\n2.  Choisis le dossier contenant tes fichiers du jeu.\n3.  Sélectionne ton fichier de mise à jour du jeu.\n\nL'appli vérifie tout avant la copie. Tes originaux restent intacts.
+The first time you play, the game prepares its graphics for this device. That takes a few minutes, once. After that it starts in about 10 seconds.	Au premier lancement, le jeu prend quelques minutes pour préparer les graphismes. Les prochains démarrages prennent environ 10 secondes.
+You can change screen brightness without leaving a game. Android needs one permission for this. Press below, turn it on for Emergence Native, then come back.	Tu peux régler la luminosité en pleine partie. Android demande une autorisation. Appuie ci-dessous, active-la pour Emergence Native, puis reviens ici.
+Mid-mission	En pleine mission
+Press Guide or Back in a game to open the Emergence Native panel: brightness, achievements, settings and End session.\n\nOn two-screen handhelds, the lower screen dims while you play. Touch it to wake it.	En jeu, appuie sur Guide ou Retour pour ouvrir le panneau Emergence Native. Tu peux y régler la luminosité, voir tes succès, ouvrir les paramètres ou terminer la session.\n\nSur une console à deux écrans, l'écran du bas s'assombrit pendant la partie. Touche-le pour le rallumer.
+Every game's achievements and your progress, in one place. Earn one in a game and it lands on screen with its medal.	Retrouve ici tes succès et ta progression dans chaque jeu. Quand tu en déverrouilles un, sa médaille apparaît à l'écran.
+Bring saves in from other Xbox 360 emulators, or take them out. Choose a backup folder and every save is copied there automatically.	Importe tes sauvegardes depuis d'autres émulateurs Xbox 360 ou exporte-les. Choisis un dossier de sauvegarde pour y copier automatiquement chaque nouvelle sauvegarde.
+Choose backup folder	Choisir le dossier de sauvegarde
+Turn menu music on or off here, or press Y. Everything else is in Settings, including this walkthrough.	Active ou coupe la musique du menu ici, ou avec Y. Tu retrouveras le reste dans les paramètres, y compris ce guide.
+Settings > Updates keeps the app and your games current. Only what changed is downloaded. If an update causes trouble, you can roll back.	Dans Paramètres > Mises à jour, tu peux actualiser l'appli et les jeux. Seuls les éléments modifiés sont téléchargés. En cas de problème, tu peux revenir à la version précédente.
+Squad's ready	L'escouade est prête
+Pick a game and press the red button. Replay this any time from Settings > Help > Fresh Meat.	Choisis un jeu et appuie sur le bouton rouge. Revois ce guide à tout moment dans Paramètres > Aide > La bleusaille.
+Achievements unlocked	Succès déverrouillés
+ more	 de plus
+Test achievement card	Tester la carte de succès
+Choose your own copy of this add-on: one package file. Emergence Native checks that it is the right one and makes its own copy.	Choisis ton propre fichier pour cette extension. Emergence Native le vérifiera avant de le copier.
+Your Gears games, together in one place. Let's get you set up.\n\nA: next.  B: back.  Skip any time.	Tes jeux Gears au même endroit. On commence ?\n\nA : suite.  B : retour.  Tu peux passer à tout moment.
+Each card is one game. Add only the ones you want, in any order. You can add the rest later.	Une carte, un jeu. Ajoute les jeux qui t'intéressent, dans l'ordre de ton choix. Tu pourras ajouter les autres plus tard.
+Each game needs two things you provide yourself:\n•  the game's files\n•  its title update, the game's final official patch\n\nEach game expects this one:	Pour chaque jeu, sélectionne :\n•  tes propres fichiers du jeu\n•  ton fichier de mise à jour du jeu\n\nVoici la version à fournir pour chaque jeu :
+RAAM's Shadow for Gears of War 3 is optional.	L'extension RAAM's Shadow est facultative pour Gears of War 3.
+Put the title update in the same folder as your game files. Then press the game's main button and choose that folder when asked.\n\nEverything is checked before it's copied. Your files are never changed.	Sélectionne ton dossier de jeu contenant tes fichiers et ta propre mise à jour du jeu avec le bouton principal du jeu.\n\nL'appli vérifie tout avant la copie. Tes fichiers d'origine restent intacts.
+Change brightness from inside a game, without leaving it. Android asks once: press below, switch it on for Emergence Native, then come back. You can skip this and still play.	Tu peux régler la luminosité en pleine partie. Android demande une seule autorisation. Appuie ci-dessous, active-la pour Emergence Native, puis reviens ici. Tu peux aussi passer cette étape et jouer.
+Control, this is Delta.	Commandement, ici Delta.
+Squad's ready to move. Choose a game to set up or play, and open Details for its options. In a game, press Guide or Back for your controls.\n\nReplay this from Settings > Help > Quick start.	L'escouade est prête. Choisis un jeu à installer ou à lancer. Ses options se trouvent dans Détails. En jeu, appuie sur Guide ou Retour pour ouvrir le panneau.\n\nRetrouve ce guide dans Paramètres > Aide > Démarrage rapide.
+Quick start	Démarrage rapide
+Fresh Meat: a short tour of your library and game setup	La bleusaille : découvre ta bibliothèque et installe tes jeux
+The game's final official update. Emergence Native is built for exactly this version of the game, so it needs this file and no other. Provide your own copy.	Sélectionne ton propre fichier de mise à jour du jeu. Il doit correspondre à la version indiquée dans Emergence Native.
+Provide your own copy	Sélectionne ta propre copie
+This exact file, complete and unchanged. Check my file confirms it is the right one	Sélectionne ton propre fichier complet et intact, puis « Vérifier mon fichier »
+Needs its title update	Mise à jour du jeu requise
+Add title update	Ajouter la mise à jour du jeu
+The game is installed. Add its title update to play.	Le jeu est installé. Sélectionne ton fichier de mise à jour du jeu pour jouer.
+The size is right but the contents differ, so the file is damaged or has been changed. Provide a complete, unchanged copy.	La taille est correcte, mais le contenu diffère. Sélectionne ta propre copie du fichier, complète et intacte.
+The game is installed. Add its title update to play: choose a folder that holds it from the game's Set up.	Le jeu est installé. Dans « Configurer », sélectionne le dossier contenant ton fichier de mise à jour du jeu pour jouer.
+Put the title update in the same folder as your game files. Then press the game's main button and choose that folder when asked.\n\nNo title update yet? Install the game now and add it later.\n\nEverything is checked first. Your files are never changed.	Avec le bouton principal du jeu, sélectionne le dossier contenant tes fichiers et ta mise à jour du jeu.\n\nTu peux aussi installer le jeu maintenant et ajouter ton fichier de mise à jour du jeu plus tard.\n\nL'appli vérifie tout avant la copie. Tes originaux restent intacts.
+Title Update 6 was not found. Put the file {0} (3,399,680 bytes) in the folder you choose.	Mise à jour du jeu introuvable (Title Update 6). Sélectionne ton propre fichier {0} (3,399,680 octets).
+The title update file is not Title Update 6 for this game, or it is damaged. Provide a complete, unchanged copy of {0}.	Ce fichier ne correspond pas à la mise à jour du jeu (Title Update 6) ou il est endommagé. Sélectionne ta propre copie intacte de {0}.
+The title update could not be unpacked correctly. Provide a complete, unchanged copy of {0}.	Impossible de décompresser la mise à jour du jeu. Sélectionne ta propre copie intacte de {0}.
+This is not an Xbox 360 content package. Pick the {0} file itself, not a .zip or a folder.	Ce fichier n'est pas un pack de contenu Xbox 360. Sélectionne ton propre fichier {0}. Les fichiers .zip et les dossiers ne sont pas acceptés.
+This version needs {0}. Set up checks the file before anything is changed.	Fichier requis : {0}. Sélectionne ta propre copie. L'appli vérifiera le fichier avant toute modification.
+What it is, and a check for your file	Choisir et vérifier ton fichier
+Choose the folder that holds 	Choisis le dossier qui contient 
+Move out	En avant
+It is not included, and Emergence Native does not download it.	Sélectionne ton propre fichier dans Emergence Native.
+The installed game files are not the ones this build expects. Set the game up again from your game folder, with the title update in it.	Les fichiers installés ne correspondent pas à cette version. Relance l'installation avec tes propres fichiers du jeu et de mise à jour du jeu.
+Installed and ready. Add 	Jeu installé. Fichier requis : 
+ to play.	 pour jouer.
+its title update	sa mise à jour du jeu
+Your game is installed and ready to go. To play, it needs 	Le jeu est installé. Pour jouer, sélectionne le fichier suivant : 
+. Locate and provide your own copy, then choose Add title update on the game.	. Sélectionne ta propre copie avec « Ajouter la mise à jour du jeu » sur la fiche du jeu.
+Press the game's main button. Choose your game folder, then your title update file.\n\nNo title update yet? Install the game now and add it later. The game tells you which one it needs.\n\nEverything is checked first. Your files are never changed.	Appuie sur le bouton principal du jeu. Choisis ton dossier de jeu, puis ton fichier de mise à jour du jeu.\n\nTu peux installer le jeu maintenant et fournir la mise à jour du jeu plus tard. Le jeu indique la version requise.\n\nL'appli vérifie tout en premier. Tes fichiers d'origine restent intacts.
+Choose your 	Choisis ton fichier : 
+ file	
+Then your 	Puis ton fichier : 
+Step 2 of 2	Étape 2 sur 2
+Now the title update	Sélection de la mise à jour du jeu
+ needs this exact title update to play. Choose your copy of the file.	 nécessite cette version exacte de la mise à jour du jeu. Sélectionne ton propre fichier.
+What is it?	Qu'est-ce que c'est ?
+I don't have it yet	Je ne l'ai pas encore
+Add 	Ajouter 
+Your game is installed and ready. Choose your copy of this file to play.	Le jeu est installé. Pour jouer, sélectionne ta propre copie du fichier.
+Install the game now	Installer le jeu maintenant
+We'll install your game and keep it ready to go. To play, you'll need 	Tu peux déjà installer le jeu. Pour jouer, il te faudra ce fichier : 
+Install game	Installer le jeu
+The file could not be copied. Check free space and try again.	Impossible de copier le fichier. Vérifie l'espace disponible et réessaie.
+Cancel	Annuler
+Choose again	Choisir à nouveau
+What's a title update?	Quelle mise à jour du jeu choisir ?
+And a check for your file	Vérifie ton propre fichier
+Controls, display and audio for this game open here in a coming version.	Tu retrouveras ici les paramètres de commandes, d'affichage et de son de ce jeu dans une prochaine version.
+Achievements  	Succès  
+Xbox 360 shaders are rebuilt for this device's graphics chip. It happens once; later starts are quick.	Les shaders Xbox 360 sont compilés pour la puce graphique de cet appareil. Cette étape ne prend du temps qu'au premier lancement.
+This takes a few minutes the first time	La première fois, cela prend quelques minutes
+Did you know	Le savais-tu ?
+Every game here was translated from Xbox 360 code into code this device runs directly.	Le code Xbox 360 de chaque jeu a été converti pour que cet appareil puisse l'exécuter directement.
+A shader is a small program that tells the graphics chip how a surface looks. One chapter can use thousands.	Un shader est un petit programme qui indique à la puce graphique comment afficher une surface. Un chapitre peut en utiliser des milliers.
+The Xbox 360's graphics chip spoke its own shader language. Each shader is rebuilt for this device, once.	La puce graphique de la Xbox 360 avait son propre langage de shaders. Ici, chaque shader est recompilé une fois pour ton appareil.
+The Xbox 360 drew each frame in two halves to fit its 10 MB of fast video memory.	Pour tenir dans ses 10 Mo de mémoire vidéo rapide, la Xbox 360 dessinait chaque image en deux moitiés.
+The 360 placed its anti-aliasing samples in its own pattern. Matching it exactly keeps faces and armour lit correctly.	La 360 utilisait son propre motif d'échantillonnage pour l'anticrénelage. Le reproduire fidèlement permet d'éclairer correctement les visages et les armures.
+New areas get their shaders built while the level loads, before you walk in.	Les shaders des nouvelles zones sont compilés pendant le chargement du niveau, avant ton arrivée.
+Press Home during play to pause, change brightness, or end your session.	En jeu, appuie sur Accueil pour faire une pause, régler la luminosité ou terminer ta session.
+Your achievements from all four games live together in Emergence Native.	Tes succès des quatre jeux sont réunis dans Emergence Native.
+The menu music, Year Zero, was made for Emergence Native.	La musique du menu, Year Zero, a été créée pour Emergence Native.
+Graphics	Graphismes
+Graphics quality	Qualité graphique
+High is the full picture. Medium and Low ease the load on the graphics chip. Recommended picks for this device. Used from the next game start	Élevée affiche tous les détails. Moyenne et Basse allègent la charge graphique. L'option Recommandé choisit la qualité adaptée à ton appareil. Le changement s'applique au prochain lancement
+Resolution	Résolution
+Every game draws at its own 720p, as on the console	Chaque jeu s'affiche dans sa résolution d'origine, en 720p, comme sur la console
+Native	Native
+Low	Basse
+Medium	Moyenne
+High	Élevée
+Recommended: 	Recommandé : 
+Close game	Fermer le jeu
+Close this game	Fermer ce jeu
+The game closes now. Progress since the last checkpoint is not kept.	Le jeu se ferme maintenant. La progression depuis le dernier point de contrôle n'est pas conservée.
+Keep it open	Garder le jeu ouvert
+Interface sounds	Sons de l'interface
+Soft sounds for moving, selecting and going back with a controller	Des sons doux pour naviguer, sélectionner et revenir à la manette
+Controller rumble	Vibration de la manette
+A light rumble as you move and select in the menus	Une légère vibration quand vous naviguez et sélectionnez dans les menus
+Title Update 6	Mise à jour du jeu 6
+updates ready	à mettre à jour
+Performance reports	Rapports de performances
+After you play, Emergence Native sends a short performance summary to the project: frame rates, slow moments and their causes, which map you were on, shaders that were missing, and your device's chip. No account, no saves, no names. It helps us fix slowdowns in later updates. You can turn it off in Settings, under Privacy.	Après une session de jeu, Emergence Native envoie à l'équipe du projet un bref rapport de performances. Il indique le nombre d'images par seconde, les ralentissements et leurs causes, la carte sur laquelle tu jouais, les shaders manquants et la puce de ton appareil. Il ne contient ni données de compte, ni sauvegardes, ni noms. Ces rapports nous aident à corriger les ralentissements dans les prochaines mises à jour. Tu peux désactiver leur envoi dans Paramètres > Confidentialité.
+1 update ready	1 mise à jour disponible
+ready	à installer
+After you play: frame rates, slow moments and their causes, which map, missing shaders and your chip. No account, no saves, no names. Helps fix slowdowns in later updates.	Après une session de jeu, le rapport indique le nombre d'images par seconde, les ralentissements et leurs causes, la carte jouée, les shaders manquants et la puce de ton appareil. Il ne contient ni données de compte, ni sauvegardes, ni noms. Il nous aide à corriger les ralentissements dans les prochaines mises à jour.
+Show a performance report	Afficher un rapport de performances
+Exactly what would be sent for your last session of the selected game	Les données qui seraient envoyées pour ta dernière session dans le jeu sélectionné
+No session of a minute or more to report yet.	Aucune session d'au moins une minute à signaler pour le moment.
+The report could not be made: 	Impossible de créer le rapport : 
+Performance report	Rapport de performances

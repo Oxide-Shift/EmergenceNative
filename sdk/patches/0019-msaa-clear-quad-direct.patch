@@ -1,0 +1,616 @@
+Subject: Optional: draw 4x MSAA depth-only/stencil-only clear rectangles into the single sample target
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-27/28. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Direct3D 9 on the Xbox 360 clears depth or stencil by drawing a rectangle into a 4x MSAA
+ view of the buffer. With host render targets each such clear costs an ownership transfer to
+ a 4x render target and one back: in Gears of War 3 about 110 of 154 transfers per frame.
+ New setting gpu.xenos.msaa_clear_quad_direct (default false). When on, a three vertex
+ rectangle list with no colour writes that replaces only depth (func always) or only stencil
+ (func always, replace or zero, full write mask) in a 4x view, and whose range no 4x render
+ target owns, is drawn again with the surface registers rewritten to single sample at twice
+ the size, so it lands in the single sample render target and no transfer happens. The vertex
+ shader is run on the CPU (DrawExtentEstimator::GetAxisAlignedRectangle) to check the
+ rectangle. Rectangles that replace depth and stencil together (colour buffers cleared
+ through a depth view) are left alone: handling them broke lighting in Gears of War 3.
+ Off by default: the picture is correct on Turnip, but frame rate on the test scene was
+ 26 fps in three runs and 20.6 to 23 in two, against a steady 23 without it. Not understood yet.
+
+diff --git a/src/gpu/xenos/draw_extent_estimator.cpp b/src/gpu/xenos/draw_extent_estimator.cpp
+index 03eacf0..0c6d726 100644
+--- a/src/gpu/xenos/draw_extent_estimator.cpp
++++ b/src/gpu/xenos/draw_extent_estimator.cpp
+@@ -212,6 +212,191 @@ u32 DrawExtentEstimator::EstimateVertexMaxY(const Shader& vertex_shader) {
+          8;
+ }
+ 
++void DrawExtentEstimator::PositionExportSink::Export(xenos::ucode::ExportRegister export_register,
++                                                     const f32* value, u32 value_mask) {
++  if (export_register == xenos::ucode::ExportRegister::kVSPosition) {
++    for (u32 i = 0; i < 4; ++i) {
++      if (value_mask & (static_cast<u32>(1) << i)) {
++        position[i] = value[i];
++      }
++    }
++    position_mask |= value_mask;
++  } else if (export_register == xenos::ucode::ExportRegister::kVSPointSizeEdgeFlagKillVertex) {
++    if ((value_mask & 0b0100) && (std::bit_cast<u32>(value[2]) & ~(UINT32_C(1) << 31))) {
++      killed = true;
++    }
++  }
++}
++
++bool DrawExtentEstimator::GetAxisAlignedRectangle(const Shader& vertex_shader, f32& left_out,
++                                                  f32& top_out, f32& right_out, f32& bottom_out,
++                                                  f32& z_out) {
++  const xenos::RegisterFile& regs = register_file_;
++
++  auto vgt_draw_initiator = regs.Get<xenos::reg::VGT_DRAW_INITIATOR>();
++  if (vgt_draw_initiator.prim_type != xenos::PrimitiveType::kRectangleList ||
++      vgt_draw_initiator.num_indices != 3) {
++    return false;
++  }
++  if (vgt_draw_initiator.source_select != xenos::SourceSelect::kDMA &&
++      vgt_draw_initiator.source_select != xenos::SourceSelect::kAutoIndex) {
++    return false;
++  }
++  if (xenos::IsMajorModeExplicit(vgt_draw_initiator.major_mode, vgt_draw_initiator.prim_type) &&
++      regs.Get<xenos::reg::VGT_OUTPUT_PATH_CNTL>().path_select ==
++          xenos::VGTOutputPath::kTessellationEnable) {
++    return false;
++  }
++  if (!vertex_shader.IsUcodeAnalyzed() || !ShaderInterpreter::CanInterpretShader(vertex_shader)) {
++    return false;
++  }
++
++  auto vgt_dma_size = regs.Get<xenos::reg::VGT_DMA_SIZE>();
++  union {
++    const void* index_buffer;
++    const u16* index_buffer_16;
++    const u32* index_buffer_32;
++  };
++  index_buffer = nullptr;
++  xenos::Endian index_endian = vgt_dma_size.swap_mode;
++  if (vgt_draw_initiator.source_select == xenos::SourceSelect::kDMA) {
++    u32 index_buffer_base = regs[std::to_underlying(xenos::Register::VGT_DMA_BASE)];
++    if (vgt_draw_initiator.index_size == xenos::IndexFormat::kInt16) {
++      if (index_endian == xenos::Endian::k8in32) {
++        index_endian = xenos::Endian::k8in16;
++      } else if (index_endian == xenos::Endian::k16in32) {
++        index_endian = xenos::Endian::kNone;
++      }
++      index_buffer_base &= ~static_cast<u32>(sizeof(u16) - 1);
++    } else {
++      index_buffer_base &= ~static_cast<u32>(sizeof(u32) - 1);
++    }
++    index_buffer = GetPhysicalToEndForRead(physical_memory_, index_buffer_base);
++    if (!index_buffer || vgt_dma_size.num_words < 3) {
++      return false;
++    }
++  }
++  u32 index_offset = regs.Get<xenos::reg::VGT_INDX_OFFSET>().indx_offset;
++  u32 min_index = regs.Get<xenos::reg::VGT_MIN_VTX_INDX>().min_indx;
++  u32 max_index = regs.Get<xenos::reg::VGT_MAX_VTX_INDX>().max_indx;
++
++  auto pa_cl_vte_cntl = regs.Get<xenos::reg::PA_CL_VTE_CNTL>();
++  auto pa_cl_clip_cntl = regs.Get<xenos::reg::PA_CL_CLIP_CNTL>();
++  bool clip = !pa_cl_clip_cntl.clip_disable;
++  if (clip && (pa_cl_vte_cntl.vtx_xy_fmt || pa_cl_vte_cntl.vtx_z_fmt || pa_cl_clip_cntl.ucp_ena)) {
++    // Clipping of positions that are not in clip space, or user clip planes: not handled.
++    return false;
++  }
++
++  f32 x[3], y[3], z[3];
++  shader_interpreter_.SetShader(vertex_shader);
++  PositionExportSink sink;
++  shader_interpreter_.SetExportSink(&sink);
++  bool valid = true;
++  for (u32 i = 0; i < 3 && valid; ++i) {
++    u32 vertex_index;
++    if (vgt_draw_initiator.source_select == xenos::SourceSelect::kDMA) {
++      vertex_index = vgt_draw_initiator.index_size == xenos::IndexFormat::kInt16
++                         ? index_buffer_16[i]
++                         : index_buffer_32[i];
++      vertex_index = xenos::GPUSwap(vertex_index, index_endian) & 0xFFFFFF;
++    } else {
++      vertex_index = i;
++    }
++    vertex_index =
++        std::min(max_index, std::max(min_index, (vertex_index + index_offset) & 0xFFFFFF));
++    sink.position_mask = 0;
++    sink.killed = false;
++    shader_interpreter_.GetTempRegisters()[0] = static_cast<f32>(vertex_index);
++    shader_interpreter_.Execute();
++    if (sink.killed || sink.position_mask != 0b1111) {
++      valid = false;
++      break;
++    }
++    f32 w = sink.position[3];
++    x[i] = sink.position[0];
++    y[i] = sink.position[1];
++    z[i] = sink.position[2];
++    if (!pa_cl_vte_cntl.vtx_xy_fmt) {
++      x[i] /= w;
++      y[i] /= w;
++    }
++    if (!pa_cl_vte_cntl.vtx_z_fmt) {
++      z[i] /= w;
++    }
++    if (clip) {
++      // In front of the viewer and inside the depth range, so clipping only cuts X and Y.
++      if (!(w > 0.0f) || !(z[i] >= 0.0f && z[i] <= 1.0f)) {
++        valid = false;
++        break;
++      }
++      x[i] = std::min(1.0f, std::max(-1.0f, x[i]));
++      y[i] = std::min(1.0f, std::max(-1.0f, y[i]));
++    }
++    if (pa_cl_vte_cntl.vport_x_scale_ena) {
++      x[i] *= regs.Get<f32>(xenos::Register::PA_CL_VPORT_XSCALE);
++    }
++    if (pa_cl_vte_cntl.vport_x_offset_ena) {
++      x[i] += regs.Get<f32>(xenos::Register::PA_CL_VPORT_XOFFSET);
++    }
++    if (pa_cl_vte_cntl.vport_y_scale_ena) {
++      y[i] *= regs.Get<f32>(xenos::Register::PA_CL_VPORT_YSCALE);
++    }
++    if (pa_cl_vte_cntl.vport_y_offset_ena) {
++      y[i] += regs.Get<f32>(xenos::Register::PA_CL_VPORT_YOFFSET);
++    }
++    if (pa_cl_vte_cntl.vport_z_scale_ena) {
++      z[i] *= regs.Get<f32>(xenos::Register::PA_CL_VPORT_ZSCALE);
++    }
++    if (pa_cl_vte_cntl.vport_z_offset_ena) {
++      z[i] += regs.Get<f32>(xenos::Register::PA_CL_VPORT_ZOFFSET);
++    }
++    if (!std::isfinite(x[i]) || !std::isfinite(y[i]) || !std::isfinite(z[i])) {
++      valid = false;
++    }
++  }
++  shader_interpreter_.SetExportSink(nullptr);
++  if (!valid) {
++    return false;
++  }
++
++  if (z[0] != z[1] || z[0] != z[2]) {
++    return false;
++  }
++  f32 left = std::min(x[0], std::min(x[1], x[2]));
++  f32 right = std::max(x[0], std::max(x[1], x[2]));
++  f32 top = std::min(y[0], std::min(y[1], y[2]));
++  f32 bottom = std::max(y[0], std::max(y[1], y[2]));
++  // Three different corners of the bounding box: an axis aligned rectangle.
++  u32 corners = 0;
++  for (u32 i = 0; i < 3; ++i) {
++    if ((x[i] != left && x[i] != right) || (y[i] != top && y[i] != bottom)) {
++      return false;
++    }
++    corners |= static_cast<u32>(1) << ((x[i] == right ? 1 : 0) | (y[i] == bottom ? 2 : 0));
++  }
++  if (rex::BitCount(corners) != 3 || !(right > left) || !(bottom > top)) {
++    return false;
++  }
++
++  f32 offset_x = 0.0f, offset_y = 0.0f;
++  if (regs.Get<xenos::reg::PA_SU_VTX_CNTL>().pix_center == xenos::PixelCenter::kD3DZero) {
++    offset_x += 0.5f;
++    offset_y += 0.5f;
++  }
++  if (regs.Get<xenos::reg::PA_SU_SC_MODE_CNTL>().vtx_window_offset_enable) {
++    auto pa_sc_window_offset = regs.Get<xenos::reg::PA_SC_WINDOW_OFFSET>();
++    offset_x += static_cast<f32>(pa_sc_window_offset.window_x_offset);
++    offset_y += static_cast<f32>(pa_sc_window_offset.window_y_offset);
++  }
++  left_out = left + offset_x;
++  right_out = right + offset_x;
++  top_out = top + offset_y;
++  bottom_out = bottom + offset_y;
++  z_out = z[0];
++  return true;
++}
++
+ u32 DrawExtentEstimator::EstimateMaxY(bool try_to_estimate_vertex_max_y,
+                                       const Shader& vertex_shader) {
+   REX_PROFILE_SCOPE("gpu");
+diff --git a/src/gpu/xenos/draw_extent_estimator.h b/src/gpu/xenos/draw_extent_estimator.h
+index 0b0062d..2b25fc5 100644
+--- a/src/gpu/xenos/draw_extent_estimator.h
++++ b/src/gpu/xenos/draw_extent_estimator.h
+@@ -48,6 +48,15 @@ class DrawExtentEstimator {
+    */
+   u32 EstimateMaxY(bool try_to_estimate_vertex_max_y, const Shader& vertex_shader);
+ 
++  /**
++   * Runs the vertex shader of a 3 vertex rectangle list draw on the CPU and returns the
++   * rectangle in window pixels (before scissoring) and its depth after the viewport transform.
++   * False when the draw is anything else, when it cannot be interpreted, or when the rectangle
++   * is not axis aligned with one depth.
++   */
++  bool GetAxisAlignedRectangle(const Shader& vertex_shader, f32& left_out, f32& top_out,
++                               f32& right_out, f32& bottom_out, f32& z_out);
++
+  private:
+   class PositionYExportSink : public ShaderInterpreter::ExportSink {
+    public:
+@@ -73,6 +82,15 @@ class DrawExtentEstimator {
+     std::optional<u32> vertex_kill_;
+   };
+ 
++  class PositionExportSink : public ShaderInterpreter::ExportSink {
++   public:
++    void Export(xenos::ucode::ExportRegister export_register, const f32* value,
++                u32 value_mask) override;
++    f32 position[4] = {};
++    u32 position_mask = 0;
++    bool killed = false;
++  };
++
+   const xenos::RegisterFile& register_file_;
+   const XenosSettings& settings_;
+   IPhysicalMemory& physical_memory_;
+diff --git a/src/gpu/xenos/pipeline/render_target/cache.cpp b/src/gpu/xenos/pipeline/render_target/cache.cpp
+index 4f14f18..71ae4ae 100644
+--- a/src/gpu/xenos/pipeline/render_target/cache.cpp
++++ b/src/gpu/xenos/pipeline/render_target/cache.cpp
+@@ -950,6 +950,196 @@ bool RenderTargetCache::PrepareHostRenderTargetsResolveClear(
+   return true;
+ }
+ 
++bool RenderTargetCache::IsMsaaClearQuadForSingleSample(
++    xenos::reg::RB_DEPTHCONTROL normalized_depth_control, u32 normalized_color_mask,
++    const Shader& vertex_shader) {
++  if (GetPath() != Path::kHostRenderTargets || !settings_.msaa_clear_quad_direct.Get()) {
++    return false;
++  }
++  const xenos::RegisterFile& regs = GetRegisterFile();
++  auto rb_surface_info = regs.Get<xenos::reg::RB_SURFACE_INFO>();
++  if (rb_surface_info.msaa_samples != xenos::MSAASamples::k4X || !rb_surface_info.surface_pitch ||
++      normalized_color_mask) {
++    return false;
++  }
++  auto vgt_draw_initiator = regs.Get<xenos::reg::VGT_DRAW_INITIATOR>();
++  if (vgt_draw_initiator.prim_type != xenos::PrimitiveType::kRectangleList ||
++      vgt_draw_initiator.num_indices != 3) {
++    return false;
++  }
++
++  // What the rectangle writes. Every sample it covers must get the same value.
++  if (normalized_depth_control.z_enable &&
++      normalized_depth_control.zfunc != xenos::CompareFunction::kAlways) {
++    return false;
++  }
++  bool clear_depth = normalized_depth_control.z_enable && normalized_depth_control.z_write_enable;
++  bool clear_stencil = false;
++  if (normalized_depth_control.stencil_enable) {
++    if (normalized_depth_control.stencilfunc != xenos::CompareFunction::kAlways) {
++      return false;
++    }
++    if (normalized_depth_control.backface_enable &&
++        (normalized_depth_control.stencilfunc_bf != normalized_depth_control.stencilfunc ||
++         normalized_depth_control.stencilzpass_bf != normalized_depth_control.stencilzpass ||
++         regs.Get<xenos::reg::RB_STENCILREFMASK>(xenos::Register::RB_STENCILREFMASK_BF).value !=
++             regs.Get<xenos::reg::RB_STENCILREFMASK>().value)) {
++      return false;
++    }
++    auto rb_stencilrefmask = regs.Get<xenos::reg::RB_STENCILREFMASK>();
++    switch (normalized_depth_control.stencilzpass) {
++      case xenos::StencilOp::kKeep:
++        break;
++      case xenos::StencilOp::kZero:
++        clear_stencil = true;
++        break;
++      case xenos::StencilOp::kReplace:
++        clear_stencil = true;
++        break;
++      default:
++        return false;
++    }
++    if (clear_stencil && rb_stencilrefmask.stencilwritemask != 0xFF) {
++      if (!rb_stencilrefmask.stencilwritemask) {
++        clear_stencil = false;
++      } else {
++        return false;
++      }
++    }
++  }
++  // Exactly one of the two. A rectangle that replaces both is how the title clears a colour
++  // buffer through a depth view; that case is left to the regular path (handling it here gave
++  // wrong lighting in Gears of War 3).
++  if (clear_depth == clear_stencil) {
++    return false;
++  }
++  // The caller redraws with doubled viewport registers, which needs unclipped window positions.
++  if (!regs.Get<xenos::reg::PA_CL_CLIP_CNTL>().clip_disable) {
++    return false;
++  }
++  auto pa_su_sc_mode_cntl = regs.Get<xenos::reg::PA_SU_SC_MODE_CNTL>();
++  if (pa_su_sc_mode_cntl.cull_front || pa_su_sc_mode_cntl.cull_back) {
++    // The winding of the rectangle is not checked, so one that may be culled is left alone.
++    return false;
++  }
++  if (clear_depth &&
++      (pa_su_sc_mode_cntl.poly_offset_front_enable || pa_su_sc_mode_cntl.poly_offset_back_enable ||
++       pa_su_sc_mode_cntl.poly_offset_para_enable)) {
++    return false;
++  }
++  if ((regs[std::to_underlying(xenos::Register::PA_SC_AA_MASK)] & 0b1111) != 0b1111) {
++    return false;
++  }
++
++  f32 left, top, right, bottom, z;
++  if (!draw_extent_estimator_.GetAxisAlignedRectangle(vertex_shader, left, top, right, bottom, z)) {
++    return false;
++  }
++  if (clear_depth && !(z >= 0.0f && z <= 1.0f)) {
++    return false;
++  }
++
++  // Scissor and surface bounds, in pixels of the 4x MSAA surface.
++  u32 pitch_tiles_at_32bpp =
++      ((rb_surface_info.surface_pitch << 1) + (xenos::kEDRAMTileWidthSamples - 1)) /
++      xenos::kEDRAMTileWidthSamples;
++  auto pa_sc_window_scissor_tl = regs.Get<xenos::reg::PA_SC_WINDOW_SCISSOR_TL>();
++  auto pa_sc_window_scissor_br = regs.Get<xenos::reg::PA_SC_WINDOW_SCISSOR_BR>();
++  i32 scissor_left = static_cast<i32>(pa_sc_window_scissor_tl.tl_x);
++  i32 scissor_top = static_cast<i32>(pa_sc_window_scissor_tl.tl_y);
++  i32 scissor_right = static_cast<i32>(pa_sc_window_scissor_br.br_x);
++  i32 scissor_bottom = static_cast<i32>(pa_sc_window_scissor_br.br_y);
++  if (!pa_sc_window_scissor_tl.window_offset_disable) {
++    auto pa_sc_window_offset = regs.Get<xenos::reg::PA_SC_WINDOW_OFFSET>();
++    scissor_left += pa_sc_window_offset.window_x_offset;
++    scissor_right += pa_sc_window_offset.window_x_offset;
++    scissor_top += pa_sc_window_offset.window_y_offset;
++    scissor_bottom += pa_sc_window_offset.window_y_offset;
++  }
++  auto pa_sc_screen_scissor_tl = regs.Get<xenos::reg::PA_SC_SCREEN_SCISSOR_TL>();
++  auto pa_sc_screen_scissor_br = regs.Get<xenos::reg::PA_SC_SCREEN_SCISSOR_BR>();
++  scissor_left = std::max(scissor_left, std::max(static_cast<i32>(pa_sc_screen_scissor_tl.tl_x), 0));
++  scissor_top = std::max(scissor_top, std::max(static_cast<i32>(pa_sc_screen_scissor_tl.tl_y), 0));
++  scissor_right =
++      std::min(std::min(scissor_right, static_cast<i32>(pa_sc_screen_scissor_br.br_x)),
++               static_cast<i32>(rb_surface_info.surface_pitch));
++  scissor_bottom =
++      std::min(std::min(scissor_bottom, static_cast<i32>(pa_sc_screen_scissor_br.br_y)),
++               static_cast<i32>(GetRenderTargetHeight(pitch_tiles_at_32bpp, xenos::MSAASamples::k4X)));
++  // An edge outside the scissor is cut by it; one inside must be on a pixel boundary, as a
++  // partly covered pixel would not have all of its samples written.
++  auto edge = [](f32 value, i32 low, i32 high, i32& out) {
++    if (value <= static_cast<f32>(low)) {
++      out = low;
++      return true;
++    }
++    if (value >= static_cast<f32>(high)) {
++      out = high;
++      return true;
++    }
++    f32 rounded = std::round(value);
++    out = static_cast<i32>(rounded);
++    return std::abs(value - rounded) <= (1.0f / 64.0f);
++  };
++  i32 x0, y0, x1, y1;
++  if (scissor_right <= scissor_left || scissor_bottom <= scissor_top ||
++      !edge(left, scissor_left, scissor_right, x0) || !edge(right, scissor_left, scissor_right, x1) ||
++      !edge(top, scissor_top, scissor_bottom, y0) || !edge(bottom, scissor_top, scissor_bottom, y1) ||
++      x1 <= x0 || y1 <= y0) {
++    return false;
++  }
++
++  auto rb_depth_info = regs.Get<xenos::reg::RB_DEPTH_INFO>();
++  RenderTargetKey key;
++  key.base_tiles = rb_depth_info.depth_base;
++  key.pitch_tiles_at_32bpp = pitch_tiles_at_32bpp;
++  key.msaa_samples = xenos::MSAASamples::k1X;
++  key.is_depth = 1;
++  key.resource_format = static_cast<u32>(rb_depth_info.depth_format);
++  RenderTargetKey key_msaa = key;
++  key_msaa.msaa_samples = xenos::MSAASamples::k4X;
++
++  // Each pixel of the 4x surface is 2x2 pixels of the single sample render target.
++  Transfer::Rectangle rectangle;
++  rectangle.x_pixels = static_cast<u32>(x0) * 2;
++  rectangle.y_pixels = static_cast<u32>(y0) * 2;
++  rectangle.width_pixels = static_cast<u32>(x1 - x0) * 2;
++  rectangle.height_pixels = static_cast<u32>(y1 - y0) * 2;
++  if (rectangle.x_pixels + rectangle.width_pixels >
++          pitch_tiles_at_32bpp * xenos::kEDRAMTileWidthSamples ||
++      rectangle.y_pixels + rectangle.height_pixels >
++          GetRenderTargetHeight(pitch_tiles_at_32bpp, xenos::MSAASamples::k1X)) {
++    return false;
++  }
++  u32 start_tiles = (rectangle.y_pixels / xenos::kEDRAMTileHeightSamples) * pitch_tiles_at_32bpp +
++                    rectangle.x_pixels / xenos::kEDRAMTileWidthSamples;
++  u32 end_tiles = ((rectangle.y_pixels + rectangle.height_pixels - 1) /
++                   xenos::kEDRAMTileHeightSamples) *
++                      pitch_tiles_at_32bpp +
++                  (rectangle.x_pixels + rectangle.width_pixels - 1) / xenos::kEDRAMTileWidthSamples +
++                  1;
++  if (key.base_tiles + end_tiles > xenos::kEDRAMTileCount) {
++    // Wrapping around the end of EDRAM: left to the regular path.
++    return false;
++  }
++  // Where the title really renders with 4x MSAA, its clear stays an ordinary draw.
++  {
++    u32 extent_start = key.base_tiles + start_tiles;
++    u32 extent_end = key.base_tiles + end_tiles;
++    auto it = ownership_ranges_.upper_bound(extent_start);
++    if (it != ownership_ranges_.begin()) {
++      --it;
++    }
++    for (; it != ownership_ranges_.end() && it->first < extent_end; ++it) {
++      if (it->second.end_tiles > extent_start && it->second.render_target == key_msaa) {
++        return false;
++      }
++    }
++  }
++
++  return true;
++}
++
+ void RenderTargetCache::PixelShaderInterlockFullEDRAMBarrierPlaced() {
+   REX_ASSERT(GetPath() == Path::kPixelShaderInterlock);
+   OwnershipRange empty_range(xenos::kEDRAMTileCount, RenderTargetKey(), RenderTargetKey(),
+diff --git a/src/gpu/xenos/pipeline/render_target/cache.h b/src/gpu/xenos/pipeline/render_target/cache.h
+index 0ac22e1..eab5764 100644
+--- a/src/gpu/xenos/pipeline/render_target/cache.h
++++ b/src/gpu/xenos/pipeline/render_target/cache.h
+@@ -478,6 +478,17 @@ class REX_GPU_XENOS_API RenderTargetCache : public rex::NonCopyable {
+    * @param color_transfers_out Receives the transfers needed for the color render target.
+    * @return True when any clears need to be done (false when there are none and on error).
+    */
++  /**
++   * Recognizes the clear that titles do by drawing a depth only or stencil only rectangle into a
++   * 4x MSAA view of a buffer that they otherwise use without MSAA (Direct3D 9 on the Xbox 360
++   * clears that way). Such a draw costs an ownership transfer to the 4x render target and one
++   * back. True when the current draw is one and the range is not owned by a 4x MSAA render
++   * target: the caller can then draw it into the single sample render target instead, with the
++   * surface taken as single sample at twice the size. Nothing is changed here.
++   */
++  bool IsMsaaClearQuadForSingleSample(xenos::reg::RB_DEPTHCONTROL normalized_depth_control,
++                                      u32 normalized_color_mask, const Shader& vertex_shader);
++
+   bool PrepareHostRenderTargetsResolveClear(const draw_state::ResolveRequest& resolve_info,
+                                             Transfer::Rectangle& clear_rectangle_out,
+                                             RenderTarget*& depth_render_target_out,
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 97d4eff..57d3295 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -3618,6 +3618,97 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+       (pixel_shader != nullptr ? pixel_shader->GetUsedTextureMaskAfterTranslation() : 0);
+   texture_cache_->RequestTextures(used_texture_mask);
+ 
++  // A depth only or stencil only clearing rectangle sent to a 4x MSAA view of a single sample
++  // buffer is drawn into the single sample render target (see IsMsaaClearQuadForSingleSample).
++  if (!msaa_clear_quad_redraw_ && is_rasterization_done && !pixel_shader &&
++      !memexport_used_vertex && prim_type == xenos::PrimitiveType::kRectangleList) {
++    if (render_target_cache_->IsMsaaClearQuadForSingleSample(normalized_depth_control,
++                                                             normalized_color_mask,
++                                                             *vertex_shader)) {
++        // The same draw, with the surface taken as single sample at twice the size: every pixel
++        // of the 4x MSAA surface is 2x2 pixels there, so all window coordinates double. The
++        // half pixel of a Direct3D 9 pixel center is added after the viewport, hence one more
++        // in the offset.
++        xenos::RegisterFile& mutable_regs = *register_file_;
++        static const xenos::Register kChangedRegisters[] = {
++            xenos::Register::RB_SURFACE_INFO,         xenos::Register::PA_SU_SC_MODE_CNTL,
++            xenos::Register::PA_CL_VTE_CNTL,          xenos::Register::PA_CL_VPORT_XSCALE,
++            xenos::Register::PA_CL_VPORT_XOFFSET,     xenos::Register::PA_CL_VPORT_YSCALE,
++            xenos::Register::PA_CL_VPORT_YOFFSET,     xenos::Register::PA_SC_WINDOW_OFFSET,
++            xenos::Register::PA_SC_WINDOW_SCISSOR_TL, xenos::Register::PA_SC_WINDOW_SCISSOR_BR,
++            xenos::Register::PA_SC_SCREEN_SCISSOR_TL, xenos::Register::PA_SC_SCREEN_SCISSOR_BR,
++        };
++        u32 saved_registers[std::size(kChangedRegisters)];
++        for (size_t i = 0; i < std::size(kChangedRegisters); ++i) {
++          saved_registers[i] = mutable_regs[kChangedRegisters[i]];
++        }
++        auto rb_surface_info = regs.Get<xenos::reg::RB_SURFACE_INFO>();
++        rb_surface_info.msaa_samples = xenos::MSAASamples::k1X;
++        rb_surface_info.surface_pitch = rb_surface_info.surface_pitch * 2;
++        mutable_regs[xenos::Register::RB_SURFACE_INFO] = rb_surface_info.value;
++        auto pa_su_sc_mode_cntl = regs.Get<xenos::reg::PA_SU_SC_MODE_CNTL>();
++        pa_su_sc_mode_cntl.msaa_enable = 0;
++        mutable_regs[xenos::Register::PA_SU_SC_MODE_CNTL] = pa_su_sc_mode_cntl.value;
++        auto pa_cl_vte_cntl = regs.Get<xenos::reg::PA_CL_VTE_CNTL>();
++        f32 half_pixel =
++            regs.Get<xenos::reg::PA_SU_VTX_CNTL>().pix_center == xenos::PixelCenter::kD3DZero
++                ? 0.5f
++                : 0.0f;
++        f32 x_scale = pa_cl_vte_cntl.vport_x_scale_ena
++                          ? regs.Get<f32>(xenos::Register::PA_CL_VPORT_XSCALE)
++                          : 1.0f;
++        f32 x_offset = pa_cl_vte_cntl.vport_x_offset_ena
++                           ? regs.Get<f32>(xenos::Register::PA_CL_VPORT_XOFFSET)
++                           : 0.0f;
++        f32 y_scale = pa_cl_vte_cntl.vport_y_scale_ena
++                          ? regs.Get<f32>(xenos::Register::PA_CL_VPORT_YSCALE)
++                          : 1.0f;
++        f32 y_offset = pa_cl_vte_cntl.vport_y_offset_ena
++                           ? regs.Get<f32>(xenos::Register::PA_CL_VPORT_YOFFSET)
++                           : 0.0f;
++        mutable_regs[xenos::Register::PA_CL_VPORT_XSCALE] = std::bit_cast<u32>(x_scale * 2.0f);
++        mutable_regs[xenos::Register::PA_CL_VPORT_XOFFSET] =
++            std::bit_cast<u32>(x_offset * 2.0f + half_pixel);
++        mutable_regs[xenos::Register::PA_CL_VPORT_YSCALE] = std::bit_cast<u32>(y_scale * 2.0f);
++        mutable_regs[xenos::Register::PA_CL_VPORT_YOFFSET] =
++            std::bit_cast<u32>(y_offset * 2.0f + half_pixel);
++        pa_cl_vte_cntl.vport_x_scale_ena = 1;
++        pa_cl_vte_cntl.vport_x_offset_ena = 1;
++        pa_cl_vte_cntl.vport_y_scale_ena = 1;
++        pa_cl_vte_cntl.vport_y_offset_ena = 1;
++        mutable_regs[xenos::Register::PA_CL_VTE_CNTL] = pa_cl_vte_cntl.value;
++        auto pa_sc_window_offset = regs.Get<xenos::reg::PA_SC_WINDOW_OFFSET>();
++        pa_sc_window_offset.window_x_offset = pa_sc_window_offset.window_x_offset * 2;
++        pa_sc_window_offset.window_y_offset = pa_sc_window_offset.window_y_offset * 2;
++        mutable_regs[xenos::Register::PA_SC_WINDOW_OFFSET] = pa_sc_window_offset.value;
++        auto doubled = [](i32 value) { return std::min(value * 2, static_cast<i32>(16383)); };
++        auto window_scissor_tl = regs.Get<xenos::reg::PA_SC_WINDOW_SCISSOR_TL>();
++        window_scissor_tl.tl_x = static_cast<u32>(doubled(static_cast<i32>(window_scissor_tl.tl_x)));
++        window_scissor_tl.tl_y = static_cast<u32>(doubled(static_cast<i32>(window_scissor_tl.tl_y)));
++        mutable_regs[xenos::Register::PA_SC_WINDOW_SCISSOR_TL] = window_scissor_tl.value;
++        auto window_scissor_br = regs.Get<xenos::reg::PA_SC_WINDOW_SCISSOR_BR>();
++        window_scissor_br.br_x = static_cast<u32>(doubled(static_cast<i32>(window_scissor_br.br_x)));
++        window_scissor_br.br_y = static_cast<u32>(doubled(static_cast<i32>(window_scissor_br.br_y)));
++        mutable_regs[xenos::Register::PA_SC_WINDOW_SCISSOR_BR] = window_scissor_br.value;
++        auto screen_scissor_tl = regs.Get<xenos::reg::PA_SC_SCREEN_SCISSOR_TL>();
++        screen_scissor_tl.tl_x = doubled(screen_scissor_tl.tl_x);
++        screen_scissor_tl.tl_y = doubled(screen_scissor_tl.tl_y);
++        mutable_regs[xenos::Register::PA_SC_SCREEN_SCISSOR_TL] = screen_scissor_tl.value;
++        auto screen_scissor_br = regs.Get<xenos::reg::PA_SC_SCREEN_SCISSOR_BR>();
++        screen_scissor_br.br_x = doubled(screen_scissor_br.br_x);
++        screen_scissor_br.br_y = doubled(screen_scissor_br.br_y);
++        mutable_regs[xenos::Register::PA_SC_SCREEN_SCISSOR_BR] = screen_scissor_br.value;
++
++        msaa_clear_quad_redraw_ = true;
++        bool redraw_result = IssueDraw(prim_type, index_count, index_buffer_info, major_mode_explicit);
++        msaa_clear_quad_redraw_ = false;
++        for (size_t i = 0; i < std::size(kChangedRegisters); ++i) {
++          mutable_regs[kChangedRegisters[i]] = saved_registers[i];
++        }
++        return redraw_result;
++    }
++  }
++
+   const VulkanPipelineCache::IPipelineLayoutProvider* pipeline_layout_provider;
+   if (!render_target_cache_->Update(is_rasterization_done, normalized_depth_control,
+                                     normalized_color_mask, *vertex_shader)) {
+diff --git a/src/gpu/xenos/vulkan/command_processor.h b/src/gpu/xenos/vulkan/command_processor.h
+index 80f1c21..a3bf6cc 100644
+--- a/src/gpu/xenos/vulkan/command_processor.h
++++ b/src/gpu/xenos/vulkan/command_processor.h
+@@ -758,6 +758,8 @@ class VulkanCommandProcessor : public CommandProcessor {
+   VkRenderPass current_render_pass_;
+   const VulkanRenderTargetCache::Framebuffer* current_framebuffer_;
+   bool in_render_pass_ = false;
++  /** Set while IssueDraw redraws a 4x MSAA clearing rectangle as a single sample draw. */
++  bool msaa_clear_quad_redraw_ = false;
+ 
+   /** Exactly one of the title and external graphics pipelines is bound, the other is null. */
+   VkPipeline current_guest_graphics_pipeline_;
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.h b/src/gpu/xenos/vulkan/render_target_cache.h
+index 54a531a..a28938e 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.h
++++ b/src/gpu/xenos/vulkan/render_target_cache.h
+@@ -109,6 +109,7 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
+ 
+   bool Update(bool is_rasterization_done, xenos::reg::RB_DEPTHCONTROL normalized_depth_control,
+               u32 normalized_color_mask, const Shader& vertex_shader) override;
++  using RenderTargetCache::IsMsaaClearQuadForSingleSample;
+   RenderPassKey GetLastUpdateRenderPassKey() const { return last_update_render_pass_key_; }
+   VkRenderPass GetLastUpdateRenderPass() const { return last_update_render_pass_; }
+   const Framebuffer* GetLastUpdateFramebuffer() const { return last_update_framebuffer_; }
+diff --git a/src/gpu/xenos/xenos_settings.h b/src/gpu/xenos/xenos_settings.h
+index 3301018..600a000 100644
+--- a/src/gpu/xenos/xenos_settings.h
++++ b/src/gpu/xenos/xenos_settings.h
+@@ -67,6 +67,11 @@ class XenosSettings : public SettingOwner {
+               "Fill half pixel offset during resolution scale resolve");
+   REX_SETTING(bool, execute_unclipped_draw_vs_on_cpu, true,
+               "Execute the unclipped draw vertex shader on the CPU");
++  REX_SETTING(bool, msaa_clear_quad_direct, false,
++              "With host render targets, draw a depth only or stencil only clearing rectangle that "
++              "the title sends to a 4x MSAA view of a single sample buffer straight into the single "
++              "sample render target, which avoids two ownership transfers per clear. Experimental: "
++              "correct picture but inconsistent speed in Gears of War 3, so off by default");
+   REX_SETTING(bool, execute_unclipped_draw_vs_on_cpu_with_scissor, false,
+               "Execute the unclipped draw vertex shader on the CPU with scissor");
+   REX_SETTING(bool, clear_memory_page_state, true,

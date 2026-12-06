@@ -1,0 +1,102 @@
+Subject: occlusion: lost query uses counted by path
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-05. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 1 with its key-only tag loses 15-25% of query uses on PC (about 20,000 per 5 s on the
+ Thor), and a wider stamp reach (0132) barely changed it. "Lost" counts four different paths; the
+ "OCCLUSION uses matched to their end" line now splits them: no host query at the end, the fence
+ passed a waiting read, too many reads waiting on one record, a read whose end is no longer among
+ those kept. rex::perf::OcclusionLostCounts. Diagnostic only.
+diff --git a/include/rex/perf/frame_events.h b/include/rex/perf/frame_events.h
+index f2529bd..327b005 100644
+--- a/include/rex/perf/frame_events.h
++++ b/include/rex/perf/frame_events.h
+@@ -125,6 +125,10 @@ REX_API void OcclusionTagCountRead(int how);
+ REX_API void OcclusionTagCounts(u32* reads, u32* fresh, u32* earlier, u32* unknown);
+ /** For the log: uses matched to their end when read, when ended, by guess, and lost. */
+ REX_API void OcclusionMatchCounts(u32* at_read, u32* at_end, u32* guessed, u32* lost);
++/** SDK 0133: the uses lost since the last call, by path (4 counts): no host query at the end, the
++ * fence passed a waiting read, too many reads waiting on one record, a read whose end is no longer
++ * kept. Resets the counts. */
++REX_API void OcclusionLostCounts(u32* why);
+ /** For the log: eight counts each (under 1, 2, 4, 8, 16, 33, 66 ms, longer) of how long after
+  *  the title's read a query's result was complete, and how long after its end the host's result
+  *  came. */
+diff --git a/src/base/frame_events.cpp b/src/base/frame_events.cpp
+index 54b462f..05b7b7e 100644
+--- a/src/base/frame_events.cpp
++++ b/src/base/frame_events.cpp
+@@ -212,6 +212,9 @@ struct Registry {
+   u64 next_gen = 1;
+   u32 reads = 0, fresh = 0, earlier = 0, unknown = 0;
+   u32 matched_at_read = 0, matched_at_end = 0, guessed = 0, lost = 0;
++  // SDK 0133: lost by path: no host query at the end, the fence passed a waiting read, more than
++  // kPendingKept reads waiting on one record, a read whose end is no longer among those kept.
++  u32 lost_why[4] = {};
+   // For the log: how long after the title read a query its result was complete, and how long
+   // after the command processor ended a query the host's result came (under 1, 2, 4, 8, 16, 33,
+   // 66 ms, longer).
+@@ -287,6 +290,7 @@ struct Registry {
+     } else if (end.host == UINT32_MAX) {
+       generations.erase(gen_id);  // no host query, no result: the read stays unanswered
+       ++lost;
++      ++lost_why[0];
+     }
+   }
+ 
+@@ -382,6 +386,7 @@ void OcclusionQueryEnded(u32 record, u32 host_index) {
+       r.generations.erase(it->gen);
+       it = e.pending.erase(it);
+       ++r.lost;
++      ++r.lost_why[1];
+       continue;
+     }
+     ++it;
+@@ -500,10 +505,12 @@ bool OcclusionQueryRegister(u64 tag, const u32* records, u32 count, u32 stamp, b
+         r.generations.erase(e.pending.front().gen);
+         e.pending.pop_front();
+         ++r.lost;
++        ++r.lost_why[2];
+       }
+     } else {
+       r.generations.erase(gen_id);  // its end is gone from what is kept
+       ++r.lost;
++      ++r.lost_why[3];
+       break;
+     }
+   }
+@@ -627,6 +634,15 @@ void OcclusionMatchCounts(u32* at_read, u32* at_end, u32* guessed, u32* lost) {
+   r.matched_at_read = r.matched_at_end = r.guessed = r.lost = 0;
+ }
+ 
++void OcclusionLostCounts(u32* why) {
++  Registry& r = GetRegistry();
++  std::lock_guard lock(r.mutex);
++  for (u32 i = 0; i < 4; ++i) {
++    why[i] = r.lost_why[i];
++    r.lost_why[i] = 0;
++  }
++}
++
+ void OcclusionLateness(u32* read_to_result, u32* end_to_result) {
+   Registry& r = GetRegistry();
+   std::lock_guard lock(r.mutex);
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 6bd8a12..0637577 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -6607,9 +6607,12 @@ void VulkanCommandProcessor::LogOcclusionEarlyAnswers() {
+                 reads, fresh, earlier, unknown);
+     u32 at_read = 0, at_end = 0, guessed = 0, lost = 0;
+     rex::perf::OcclusionMatchCounts(&at_read, &at_end, &guessed, &lost);
++    u32 lost_why[4];
++    rex::perf::OcclusionLostCounts(lost_why);
+     REXGPU_INFO("OCCLUSION uses matched to their end 5 s: {} when read, {} when ended, {} "
+-                "guessed, {} lost",
+-                at_read, at_end, guessed, lost);
++                "guessed, {} lost (no host query {}, fence passed the read {}, too many waiting {}, "
++                "end no longer kept {})",
++                at_read, at_end, guessed, lost, lost_why[0], lost_why[1], lost_why[2], lost_why[3]);
+     u32 after_read[8], after_end[8];
+     rex::perf::OcclusionLateness(after_read, after_end);
+     REXGPU_INFO("OCCLUSION result after the read, under 1/2/4/8/16/33/66 ms/longer: {} {} {} {} {} {} {} {} | "

@@ -1,0 +1,158 @@
+Subject: tile merge: the picture height follows the title from frame to frame
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: 0114 learnt the picture height (how far first-tile draws are opened: tile height plus the
+ second tile's scissor bottom) from frames drawn the console's way and never again once frames
+ were merged, because second-tile twins were left out before their scissor was looked at. A
+ cutscene that letterboxes or changes its scissor would have had its first tile opened to a
+ stale bottom: rows missing if the picture grew, picture below the title's bottom if it shrank.
+ Now every second-tile draw's scissor bottom is read, twin or not, and the highest of a frame is
+ the picture height of the next. In the frame of a change: if the picture grew, a second-tile
+ draw with a twin is still drawn, with its scissor cut down to the rows the twin was not opened
+ to (exact); if it shrank, the first tile was opened too far for that one frame (inexact only
+ where the title's resolve covers rows below its own scissor). The log line counts both:
+ "picture height changes: grew in N frames (M second-tile draws completed their twins), shrank
+ in K". Nothing changes while the height is steady.
+ PC, Gears 3 (does not tile): inert. To be checked on a tiling title (Gears 1, Gears 2) before
+ it is packed.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 20e4b45..fec0dd6 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -4120,6 +4120,13 @@ Shader* VulkanCommandProcessor::LoadShader(xenos::ShaderType shader_type,
+ }
+ 
+ namespace {
++// SDK 0121: the picture height (how far first-tile draws are opened) is taken from the second
++// tile's draws of the frame before, not learnt once: a cutscene that letterboxes or changes its
++// scissor is followed. In the frame of a change, if the picture grew, a second-tile draw that has
++// a first-tile twin is still drawn, cut down to the rows its twin was not opened to; if it
++// shrank, the first tile's draws were opened too far for that one frame (the rows below the new
++// bottom hold picture where the title drew none; it shows only if the title's resolve covers
++// them). Both are counted in the log line.
+ // SDK 0114, EN_TILE_MERGE=1 (default off). A 1280x720 surface with 2x does not fit the console's
+ // EDRAM, so a title draws its scene once per screen tile: rows 0-511, a resolve, then the same
+ // packets again with the window shifted up by 512 for rows 512-719, and a second resolve. The
+@@ -4145,10 +4152,24 @@ struct EnTileMerge {
+   bool merged = false;  // this frame: a first-tile draw was opened
+   std::unordered_set<uintptr_t> first_tile;
+   u32 opened = 0, left_out = 0, moved = 0, resolves_moved = 0, resolves_learning = 0;
++  // SDK 0121: the picture height follows the title from frame to frame. frame_bottom is what this
++  // frame's first-tile draws were opened to; seen_bottom the lowest row the frame's second-tile
++  // draws asked for, which becomes the picture height of the next frame.
++  u32 frame_bottom = 0, seen_bottom = 0;
++  u32 completed = 0, grew = 0, shrank = 0;
+   std::chrono::steady_clock::time_point logged = std::chrono::steady_clock::now();
+   void Frame(u64 current) {
+     if (frame != current) {
+       frame = current;
++      if (merged && seen_bottom && frame_bottom) {
++        grew += seen_bottom > frame_bottom;
++        shrank += seen_bottom < frame_bottom;
++      }
++      if (seen_bottom) {
++        bottom = seen_bottom;
++      }
++      seen_bottom = 0;
++      frame_bottom = 0;
+       merged = false;
+       first_tile.clear();
+     }
+@@ -4281,7 +4302,8 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+         regs.Get<xenos::reg::RB_SURFACE_INFO>().msaa_samples != xenos::MSAASamples::k1X;
+   }
+   // SDK 0114, EN_TILE_MERGE=1. 1: a first-tile draw, opened to all rows; 2: a second-tile draw
+-  // with no first-tile twin, drawn below the first tile.
++  // with no first-tile twin, drawn below the first tile; 3 (SDK 0121): a second-tile draw whose
++  // twin was not opened far enough, drawn below what the twin covered.
+   u32 en_tile_action = 0;
+   if (EnTileMerge& tiles = EnTiles(); tiles.on) {
+     tiles.Frame(frame_current_);
+@@ -4295,25 +4317,36 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+             regs.Get<xenos::reg::PA_SC_WINDOW_SCISSOR_BR>().br_y == tiles.rows &&
+             regs.Get<xenos::reg::PA_SC_WINDOW_SCISSOR_TL>().tl_y < tiles.rows) {
+           tiles.merged = true;
++          if (!tiles.frame_bottom) {
++            tiles.frame_bottom = tiles.bottom;
++          }
+           tiles.first_tile.insert(en_draw_packet_);
+           en_tile_action = 1;
+           ++tiles.opened;
+         }
+       } else if (y_offset < 0) {
+         const u32 rows = static_cast<u32>(-y_offset);
++        draw_state::Scissor tile_scissor;
++        draw_state::GetScissor(regs, tile_scissor);
++        const u32 bottom = rows + tile_scissor.offset[1] + tile_scissor.extent[1];
++        if (same_surface && rows == tiles.rows && tile_scissor.extent[1] && bottom <= rows * 2) {
++          tiles.seen_bottom = std::max(tiles.seen_bottom, bottom);
++        }
+         if (tiles.merged && same_surface && rows == tiles.rows) {
+           if (tiles.first_tile.count(en_draw_packet_)) {
+-            ++tiles.left_out;
+-            g_en_draws_left_out.fetch_add(1, std::memory_order_relaxed);
+-            return true;
++            if (!tile_scissor.extent[1] || bottom <= tiles.frame_bottom || bottom > rows * 2) {
++              ++tiles.left_out;
++              g_en_draws_left_out.fetch_add(1, std::memory_order_relaxed);
++              return true;
++            }
++            en_tile_action = 3;
++            ++tiles.completed;
++          } else {
++            en_tile_action = 2;
++            ++tiles.moved;
+           }
+-          en_tile_action = 2;
+-          ++tiles.moved;
+         } else {
+           // Drawn the console's way: learn from it.
+-          draw_state::Scissor tile_scissor;
+-          draw_state::GetScissor(regs, tile_scissor);
+-          const u32 bottom = rows + tile_scissor.offset[1] + tile_scissor.extent[1];
+           if (tile_scissor.extent[1] && bottom <= rows * 2) {
+             if (tiles.rows != rows || !same_surface) {
+               tiles.rows = rows;
+@@ -4904,7 +4937,7 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     auto window_br = regs.Get<xenos::reg::PA_SC_WINDOW_SCISSOR_BR>();
+     auto screen_br = regs.Get<xenos::reg::PA_SC_SCREEN_SCISSOR_BR>();
+     if (en_tile_action == 1) {
+-      window_br.br_y = tiles.bottom;
++      window_br.br_y = tiles.frame_bottom;
+     } else {
+       auto window_offset = regs.Get<xenos::reg::PA_SC_WINDOW_OFFSET>();
+       window_offset.window_y_offset = 0;
+@@ -4913,9 +4946,14 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+         window_tl.tl_y = window_tl.tl_y + tiles.rows;
+         window_br.br_y = window_br.br_y + tiles.rows;
+       }
++      if (en_tile_action == 3 && static_cast<u32>(window_tl.tl_y) < tiles.frame_bottom) {
++        // The twin drew the rows above: only what it was not opened to.
++        window_tl.tl_y = tiles.frame_bottom;
++      }
+     }
+-    if (static_cast<u32>(screen_br.br_y) < tiles.bottom) {
+-      screen_br.br_y = tiles.bottom;
++    const u32 en_tile_lowest = std::max(std::max(tiles.bottom, tiles.frame_bottom), tiles.seen_bottom);
++    if (static_cast<u32>(screen_br.br_y) < en_tile_lowest) {
++      screen_br.br_y = en_tile_lowest;
+     }
+     tile_regs[xenos::Register::PA_SC_WINDOW_SCISSOR_TL] = window_tl.value;
+     tile_regs[xenos::Register::PA_SC_WINDOW_SCISSOR_BR] = window_br.value;
+@@ -5711,11 +5749,13 @@ bool VulkanCommandProcessor::IssueCopy() {
+       REXGPU_INFO("EN tile merge 5 s: {} first-tile draws opened to all rows, {} second-tile draws "
+                   "left out, {} drawn below the first tile, {} second-tile resolves read from below, "
+                   "{} taken the console's way | tile {} rows, picture {} rows, pitch {}, rows below "
+-                  "the tile {}",
++                  "the tile {} | picture height changes: grew in {} frames ({} second-tile draws "
++                  "completed their twins), shrank in {}",
+                   tiles.opened, tiles.left_out, tiles.moved, tiles.resolves_moved,
+                   tiles.resolves_learning, tiles.rows, tiles.bottom, tiles.pitch,
+-                  tiles.clean ? "clean" : "not cleared yet");
++                  tiles.clean ? "clean" : "not cleared yet", tiles.grew, tiles.completed, tiles.shrank);
+       tiles.opened = tiles.left_out = tiles.moved = tiles.resolves_moved = tiles.resolves_learning = 0;
++      tiles.grew = tiles.completed = tiles.shrank = 0;
+     }
+   }
+ 

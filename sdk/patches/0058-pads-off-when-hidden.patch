@@ -1,0 +1,151 @@
+Subject: XAM: controllers can read as disconnected while the game is hidden, or for a test window
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-01. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears of War 1 does not pause on the system UI notification (0055) and kept fighting
+ while the Thor slept. Console certification required every title to pause when its
+ controller disconnects. With EN_PADS_OFF_WHEN_HIDDEN=1 (a title's pack argument) the
+ controllers read as disconnected (XamInputGetState, GetCapabilities(Ex), GetKeystroke return
+ ERROR_DEVICE_NOT_CONNECTED) while the app reports the game hidden, and the input-devices-
+ changed notification (0x12) is sent when that starts and ends. EN_HID_FAKE_DISCONNECT=<s>,<d>
+ does the same for a window of d seconds starting s seconds after the first input read, to test
+ a title's reaction on the PC.
+diff --git a/src/xam/xam_input.cpp b/src/xam/xam_input.cpp
+index 1d672e7..a4becf7 100644
+--- a/src/xam/xam_input.cpp
++++ b/src/xam/xam_input.cpp
+@@ -67,6 +67,9 @@ u32 XamInputGetCapabilities_entry(u32 user_index, u32 flags, GuestPtrT<X_INPUT_C
+     return kernel::X_ERROR_DEVICE_NOT_CONNECTED;
+   }
+ 
++  if (PadsForcedOff()) {
++    return kernel::X_ERROR_DEVICE_NOT_CONNECTED;
++  }
+   const u32 actual_user_index = NormalizeUser(user_index, flags);
+   rex::hid::IInputSystem* input = GetInput();
+   if (!input || actual_user_index >= rex::hid::IInputSystem::kMaxUsers) {
+@@ -92,6 +95,9 @@ u32 XamInputGetCapabilitiesEx_entry(u32 unk, u32 user_index, u32 flags,
+   }
+ 
+   (void)unk;
++  if (PadsForcedOff()) {
++    return kernel::X_ERROR_DEVICE_NOT_CONNECTED;
++  }
+   const u32 actual_user_index = NormalizeUser(user_index, flags);
+   rex::hid::IInputSystem* input = GetInput();
+   if (!input || actual_user_index >= rex::hid::IInputSystem::kMaxUsers) {
+@@ -116,6 +122,9 @@ u32 XamInputGetState_entry(u32 user_index, u32 flags, GuestPtrT<X_INPUT_STATE> i
+     return kernel::X_ERROR_DEVICE_NOT_CONNECTED;
+   }
+ 
++  if (PadsForcedOff()) {
++    return kernel::X_ERROR_DEVICE_NOT_CONNECTED;
++  }
+   const u32 actual_user_index = NormalizeUser(user_index, flags);
+   rex::hid::IInputSystem* input = GetInput();
+   if (!input || actual_user_index >= rex::hid::IInputSystem::kMaxUsers) {
+@@ -160,7 +169,7 @@ u32 GetKeystroke(u32& user, u32 flags, GuestPtrT<X_INPUT_KEYSTROKE> keystroke) {
+   }
+   X_INPUT_KEYSTROKE* out = keystroke;
+   rex::hid::IInputSystem* input = GetInput();
+-  if (!input) {
++  if (!input || PadsForcedOff()) {
+     *out = {};
+     return kernel::X_ERROR_DEVICE_NOT_CONNECTED;
+   }
+diff --git a/src/xam/xam_notify.cpp b/src/xam/xam_notify.cpp
+index c25f232..ecf432e 100644
+--- a/src/xam/xam_notify.cpp
++++ b/src/xam/xam_notify.cpp
+@@ -22,7 +22,10 @@
+ #include <rex/kernel/object/object_table.h>
+ #include "xam/xam_bodies.h"
+ 
++#include <atomic>
++#include <chrono>
+ #include <cstdio>
++#include <cstdlib>
+ #include <filesystem>
+ 
+ #include <rex/path_settings.h>
+@@ -114,6 +117,49 @@ void XNotifyPositionUI_entry(u32 position) {
+   }
+ }
+ 
++namespace {
++std::atomic<bool> g_game_hidden{false};
++std::atomic<bool> g_pads_off_reported{false};
++}  // namespace
++
++void SetGameHidden(bool hidden) {
++  g_game_hidden.store(hidden, std::memory_order_release);
++}
++
++bool PadsForcedOff() {
++  static const bool off_when_hidden = [] {
++    const char* v = std::getenv("EN_PADS_OFF_WHEN_HIDDEN");
++    return v && v[0] == '1';
++  }();
++  // EN_HID_FAKE_DISCONNECT=<start>,<duration> in seconds, counted from the first input read.
++  static const std::pair<double, double> fake = [] {
++    std::pair<double, double> window{-1.0, 0.0};
++    if (const char* v = std::getenv("EN_HID_FAKE_DISCONNECT")) {
++      char* end = nullptr;
++      window.first = std::strtod(v, &end);
++      if (end && *end == ',') {
++        window.second = std::strtod(end + 1, nullptr);
++      }
++    }
++    return window;
++  }();
++  static const auto first_read = std::chrono::steady_clock::now();
++  bool off = off_when_hidden && g_game_hidden.load(std::memory_order_acquire);
++  if (fake.first >= 0.0) {
++    const double t =
++        std::chrono::duration<double>(std::chrono::steady_clock::now() - first_read).count();
++    off = off || (t >= fake.first && t < fake.first + fake.second);
++  }
++  if (g_pads_off_reported.exchange(off) != off) {
++    REXXAM_INFO("Controllers {} (input-devices-changed sent)",
++                off ? "read as disconnected" : "connected again");
++    if (XAMState* state = FindCurrentXAM()) {
++      state->GetTitle().notifier.BroadcastNotification(0x12, 0);
++    }
++  }
++  return off;
++}
++
+ }  // namespace xam
+ }  // namespace rex
+ 
+@@ -130,6 +176,7 @@ extern "C" JNIEXPORT void JNICALL Java_org_emergencenative_host_EnSurface_native
+   if (!state) {
+     return;
+   }
++  rex::xam::SetGameHidden(hidden);
+   REXXAM_INFO("Game {}: system UI notification {}", hidden ? "hidden" : "shown", hidden ? 1 : 0);
+   state->GetTitle().notifier.BroadcastNotification(0x9, hidden ? 1 : 0);
+ }
+diff --git a/src/xam/xam_state.h b/src/xam/xam_state.h
+index 0f2f19c..554535f 100644
+--- a/src/xam/xam_state.h
++++ b/src/xam/xam_state.h
+@@ -59,6 +59,18 @@ XAMState& CurrentXAM();
+ /** Returns the kernel interfaces of the attached title, which must exist. */
+ const XAMTitle& CurrentTitle();
+ 
++/**
++ * Whether the game's controllers read as disconnected right now: while the app is hidden
++ * (Android) when EN_PADS_OFF_WHEN_HIDDEN=1, for titles that do not pause on the system UI
++ * notification but do on a lost controller (a console certification rule); or inside the
++ * test window of EN_HID_FAKE_DISCONNECT=<seconds after the first input read>,<seconds>.
++ * Sends the input-devices-changed notification when this changes. Guest threads.
++ */
++bool PadsForcedOff();
++
++/** Set by the app when the game leaves or returns to the screen (see xam_notify.cpp). */
++void SetGameHidden(bool hidden);
++
+ /**
+  * The content, profile, achievement and app managers, the XAM heap and the input connection of
+  * one running title.

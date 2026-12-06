@@ -1,0 +1,200 @@
+Subject: Early shaders: pairs built in the form their draw asks for, bigger bursts translated faster, misses told apart
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-01. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Judgment with 0069 (PC, Act III section 3, empty store): pipelines sent to the creation
+ threads fell to 214 (452 without early shaders), and of those still not linked at their draw
+ 126 counted as "pixel shader never handed over", 28 as not made in time and 26 as built in
+ another form. The 126 appear at the section start, within seconds of the shaders being handed
+ over: they were waiting to be translated, which the log could not tell from never handed over.
+ The 26 had an interpolator mask cut by a vertex shader that writes fewer than the pixel shader
+ can read.
+ - A pixel shader handed over with its vertex shader (EarlyShaderPair) is translated with the
+   mask (its reads) AND (that vertex shader's writes), as the draw will ask.
+ - With 128 or more shaders waiting, up to 128 and 30 ms per submission go into translating.
+ - rex::perf::EarlyPixelShaderWaiting; the log has a fourth kind of miss, "handed over but not
+   translated yet", and names the first 12 pixel shaders really never handed over ("EN early
+   shader never handed over: PS ..., N dwords").
+diff --git a/include/rex/perf/frame_events.h b/include/rex/perf/frame_events.h
+index 5c0a2d8..f214db4 100644
+--- a/include/rex/perf/frame_events.h
++++ b/include/rex/perf/frame_events.h
+@@ -141,6 +141,9 @@ REX_API void EarlyShaderPair(const u32* vertex_dwords, u32 vertex_dword_count,
+ REX_API void EarlyShadersWanted(bool wanted);
+ REX_API bool EarlyShaderPop(EarlyShaders* shaders_out);  // the newest
+ REX_API size_t EarlyShadersWaiting();
++/** For the log: whether this pixel shader (its words in host order, as the graphics side keeps
++ * them; guest memory is big-endian) is among those handed over and not taken yet. */
++REX_API bool EarlyPixelShaderWaiting(const u32* dwords_host_order, u32 dword_count);
+ 
+ /** The one set of counts of the process (it lives in the base library). */
+ REX_API FrameEvents& GetFrameEvents();
+diff --git a/src/base/frame_events.cpp b/src/base/frame_events.cpp
+index 8827bc6..66acbd1 100644
+--- a/src/base/frame_events.cpp
++++ b/src/base/frame_events.cpp
+@@ -101,6 +101,27 @@ size_t EarlyShadersWaiting() {
+   return queue.waiting.size();
+ }
+ 
++bool EarlyPixelShaderWaiting(const u32* dwords_host_order, u32 dword_count) {
++  auto swapped = [](u32 v) {
++    return (v >> 24) | ((v >> 8) & 0xFF00) | ((v << 8) & 0xFF0000) | (v << 24);
++  };
++  EarlyShaderQueue& queue = GetEarlyShaderQueue();
++  std::lock_guard lock(queue.mutex);
++  for (const EarlyShaders& shaders : queue.waiting) {
++    if (shaders.pixel.size() != dword_count) {
++      continue;
++    }
++    u32 i = 0;
++    while (i < dword_count && shaders.pixel[i] == swapped(dwords_host_order[i])) {
++      ++i;
++    }
++    if (i == dword_count) {
++      return true;
++    }
++  }
++  return false;
++}
++
+ namespace {
+ 
+ // A query read by the title: how many of its records are still owed, and their results so far.
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index f03825b..949c997 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -1319,7 +1319,15 @@ bool VulkanPipelineCache::ConfigurePipeline(
+         // For the log: was this pixel shader handed over early, and in the form asked for now?
+         auto early_it = early_pixel_modifications_.find(description.pixel_shader_hash);
+         if (early_it == early_pixel_modifications_.end()) {
+-          ++early_miss_[0];
++          // Not seen here yet: either still waiting to be translated, or really never handed
++          // over (then the first 12 are logged, for the title's hooks to be checked against).
++          const auto& ucode = pixel_shader->GetShader().GetUcodeData();
++          if (rex::perf::EarlyPixelShaderWaiting(ucode.data(), static_cast<u32>(ucode.size()))) {
++            ++early_miss_[3];
++          } else if (++early_miss_[0] <= 12) {
++            REXGPU_INFO("EN early shader never handed over: PS {:016X}, {} dwords",
++                        description.pixel_shader_hash, ucode.size());
++          }
+         } else if (early_it->second == description.pixel_shader_modification) {
+           ++early_miss_[1];
+         } else {
+@@ -3929,7 +3937,8 @@ VkPipeline VulkanPipelineCache::GetLibraryPart(u32 part,
+   return library;
+ }
+ 
+-VulkanShader::VulkanTranslation* VulkanPipelineCache::GetEarlyTranslation(VulkanShader& shader) {
++VulkanShader::VulkanTranslation* VulkanPipelineCache::GetEarlyTranslation(
++    VulkanShader& shader, u32 interpolators_available) {
+   if (!shader.IsUcodeAnalyzed()) {
+     shader.AnalyzeUcode(ucode_disasm_buffer_,
+                         command_processor_.GetXenosSettings().dump_shaders.Get());
+@@ -3947,7 +3956,10 @@ VulkanShader::VulkanTranslation* VulkanPipelineCache::GetEarlyTranslation(Vulkan
+     // vertex shader that writes every interpolator this shader reads, to a 1x target.
+     modification =
+         SPIRVShaderTranslator::Modification(shader_translator_->GetDefaultPixelShaderModification(0));
+-    modification.pixel.interpolator_mask = shader.GetReadsInterpolators();
++    // Handed over with its vertex shader, the mask is cut to what that one writes, as at the
++    // draw (Judgment: 26 early libraries were in another form than their draw asked for, nearly
++    // all by a vertex shader writing fewer interpolators than the pixel shader can read).
++    modification.pixel.interpolator_mask = shader.GetReadsInterpolators() & interpolators_available;
+     modification.pixel.interpolators_by_index = 1;
+     modification.pixel.depth_stencil_mode = shader.IsImplicitEarlyZWriteAllowed()
+                                                 ? DepthStencilMode::kEarlyHint
+@@ -4031,9 +4043,12 @@ void VulkanPipelineCache::ProcessEarlyShaders() {
+   // With a backlog (a level load hands over hundreds within seconds, and their draws follow a
+   // few seconds later) more time goes into it: about a millisecond per shader here, and a
+   // library not asked for in time costs its draws far more than a longer frame while loading.
+-  const bool backlog = rex::perf::EarlyShadersWaiting() >= 16;
+-  const u32 taken_max = backlog ? 32 : 8;
+-  const auto budget = std::chrono::microseconds(backlog ? 8000 : 1500);
++  // A level load's burst (hundreds within a few seconds, drawn 2 to 10 s later, and few
++  // submissions while loading) gets more still: with 128 or more waiting, up to 30 ms.
++  const size_t waiting = rex::perf::EarlyShadersWaiting();
++  const u32 taken_max = waiting >= 128 ? 128 : (waiting >= 16 ? 32 : 8);
++  const auto budget =
++      std::chrono::microseconds(waiting >= 128 ? 30000 : (waiting >= 16 ? 8000 : 1500));
+   rex::perf::EarlyShaders shaders;
+   for (u32 taken = 0; taken < taken_max; ++taken) {
+     if (std::chrono::steady_clock::now() - start > budget || !rex::perf::EarlyShaderPop(&shaders)) {
+@@ -4042,19 +4057,23 @@ void VulkanPipelineCache::ProcessEarlyShaders() {
+     VulkanShader::VulkanTranslation* vertex = nullptr;
+     VulkanShader::VulkanTranslation* pixel = nullptr;
+     u64 vertex_hash = 0, pixel_hash = 0;
++    u32 interpolators_available = 0xFFFF;
+     if (!shaders.vertex.empty()) {
+       ++early_taken_[0];
+       VulkanShader* shader = LoadShader(xenos::ShaderType::kVertex, shaders.vertex.data(),
+                                         static_cast<u32>(shaders.vertex.size()));
+       vertex_hash = shader->GetUcodeDataHash();
+       vertex = GetEarlyTranslation(*shader);
++      if (vertex) {
++        interpolators_available = shader->GetWritesInterpolators();
++      }
+     }
+     if (!shaders.pixel.empty()) {
+       ++early_taken_[1];
+       VulkanShader* shader = LoadShader(xenos::ShaderType::kPixel, shaders.pixel.data(),
+                                         static_cast<u32>(shaders.pixel.size()));
+       pixel_hash = shader->GetUcodeDataHash();
+-      pixel = GetEarlyTranslation(*shader);
++      pixel = GetEarlyTranslation(*shader, interpolators_available);
+     }
+     if (vertex && pixel) {
+       queue_parts(vertex_hash, vertex->GetModification(), pixel_hash, pixel->GetModification(),
+@@ -4095,7 +4114,8 @@ void VulkanPipelineCache::LogLibraryCounts() {
+   if (early_shaders_) {
+     static u64 early_logged = 0;
+     const u64 early_total =
+-        early_taken_[0] + early_taken_[1] + early_miss_[0] + early_miss_[1] + early_miss_[2];
++        early_taken_[0] + early_taken_[1] + early_miss_[0] + early_miss_[1] + early_miss_[2] +
++        early_miss_[3];
+     if (early_total != early_logged) {
+       early_logged = early_total;
+       size_t library_work_waiting;
+@@ -4107,11 +4127,12 @@ void VulkanPipelineCache::LogLibraryCounts() {
+           "EN early shaders so far: {} vertex and {} pixel handed over; libraries asked for: {} "
+           "vertex, {} pixel; {} not usable; {} pixel waiting for a first draw; still to "
+           "translate {}, libraries still to make {} | pipelines not linked at the draw, by "
+-          "their pixel shader: never handed over {}, handed over in the form asked for (not "
+-          "made in time) {}, handed over in another form {}",
++          "their pixel shader: never handed over {}, handed over but not translated yet {}, "
++          "handed over in the form asked for (not made in time) {}, handed over in another "
++          "form {}",
+           early_taken_[0], early_taken_[1], early_queued_[0], early_queued_[1], early_skipped_,
+           early_pixel_shaders_waiting_.size(), rex::perf::EarlyShadersWaiting(),
+-          library_work_waiting, early_miss_[0], early_miss_[1], early_miss_[2]);
++          library_work_waiting, early_miss_[0], early_miss_[3], early_miss_[1], early_miss_[2]);
+     }
+   }
+   const u64 at_draw = library_links_at_draw_.exchange(0, std::memory_order_relaxed);
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.h b/src/gpu/xenos/vulkan/pipeline_cache.h
+index a22ee5f..ddde28b 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.h
++++ b/src/gpu/xenos/vulkan/pipeline_cache.h
+@@ -445,7 +445,8 @@ class VulkanPipelineCache {
+   // thread 0, so the first draw with them only links.
+   void ProcessEarlyShaders();
+   /** The translation a draw will most likely ask for, or nullptr when that cannot be told. */
+-  VulkanShader::VulkanTranslation* GetEarlyTranslation(VulkanShader& shader);
++  VulkanShader::VulkanTranslation* GetEarlyTranslation(VulkanShader& shader,
++                                                       u32 interpolators_available = 0xFFFF);
+   bool early_shaders_ = false;
+   /** A plain vertex shader translation seen in a draw: an early pixel shader's library is made
+    * from a description that needs some vertex shader, which is then not compiled for it. */
+@@ -461,9 +462,10 @@ class VulkanPipelineCache {
+   u64 early_skipped_ = 0;
+   /** Pixel shader -> the modification its early library was asked for with, and how pipelines
+    * that could not be linked at the draw stand to it: [0] never handed over, [1] handed over
+-   * in the form asked for, [2] in another form. Command processor thread only. */
++   * in the form asked for, [2] in another form, [3] handed over but still waiting to be
++   * translated. Command processor thread only. */
+   std::unordered_map<u64, u64> early_pixel_modifications_;
+-  u64 early_miss_[3] = {};
++  u64 early_miss_[4] = {};
+   VkPipeline GetLibraryPart(u32 part, const VkGraphicsPipelineCreateInfo& create_info,
+                             VkPipelineLayout part_layout, bool create_if_missing);
+   void DestroyLibraryParts();

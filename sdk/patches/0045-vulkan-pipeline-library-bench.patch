@@ -1,0 +1,235 @@
+Subject: Vulkan: enable VK_EXT_graphics_pipeline_library where present; timing of pipeline libraries on request
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-30. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: First step towards making a pipeline met for the first time cost close to nothing:
+ linking it from precompiled parts. The device now enables VK_KHR_pipeline_library and
+ VK_EXT_graphics_pipeline_library when the driver has them (Turnip does, with fast linking)
+ and records graphicsPipelineLibrary and graphicsPipelineLibraryFastLinking in its properties.
+ Nothing uses them yet. EN_GPL_BENCH=<n> (diagnosis, off by default): for the first n pipelines
+ created, the same pipeline is also made without the driver's cache, as its four library parts
+ (vertex input, pre-rasterization shaders, fragment shader, fragment output), and linked from
+ them both fast and with link-time optimization, and the times are logged ("GPL bench"). On
+ the PC the driver keeps its own shader cache, so only a device gives real numbers.
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_device.h b/src/gpu/xenos/host/vulkan/vulkan_device.h
+index d80cf8d..e098799 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_device.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_device.h
+@@ -176,6 +176,11 @@ class VulkanDevice : public rex::NonCopyable {
+     // VK_EXT_robustness2
+ 
+     bool nullDescriptor = false;
++
++    // VK_EXT_graphics_pipeline_library
++
++    bool graphicsPipelineLibrary = false;
++    bool graphicsPipelineLibraryFastLinking = false;
+   };
+ 
+   /**
+@@ -207,6 +212,8 @@ class VulkanDevice : public rex::NonCopyable {
+     bool ext_EXT_robustness2 = false;
+     bool ext_1_3_KHR_maintenance4 = false;
+     bool ext_1_3_KHR_dynamic_rendering = false;
++    bool ext_KHR_pipeline_library = false;
++    bool ext_EXT_graphics_pipeline_library = false;
+   };
+ 
+   const Extensions& GetExtensions() const { return extensions_; }
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_device.cpp b/src/gpu/xenos/host/vulkan/vulkan_device.cpp
+index aae5dc3..82748e2 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_device.cpp
++++ b/src/gpu/xenos/host/vulkan/vulkan_device.cpp
+@@ -178,6 +178,9 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
+       REX_VK_STRUCT_EXTENSION(EXT_custom_border_color)
+       // Required for true null descriptors in bindless texture bindings.
+       REX_VK_STRUCT_EXTENSION(EXT_robustness2)
++      // Pipelines linked from precompiled parts (a new pipeline in a fraction of the time).
++      REX_VK_STRUCT_EXTENSION(KHR_pipeline_library)
++      REX_VK_STRUCT_EXTENSION(EXT_graphics_pipeline_library)
+     }
+     if (properties.apiVersion >= VK_MAKE_API_VERSION(0, 1, 1, 0)) {
+       REX_VK_STRUCT_PROMOTED_EXTENSION(KHR_spirv_1_4, 1, 2)
+@@ -283,6 +286,12 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
+   VulkanFeatures<VkPhysicalDeviceRobustness2FeaturesEXT,
+                  VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT>
+       features_ext_robustness2;
++  VulkanFeatures<VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT,
++                 VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT>
++      features_ext_graphics_pipeline_library;
++  auto properties_ext_graphics_pipeline_library =
++      objects::BuildStructure<VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT>(
++          VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_PROPERTIES_EXT);
+ 
+   if (get_physical_device_properties2_supported) {
+     if (properties.apiVersion >= VK_MAKE_API_VERSION(0, 1, 2, 0)) {
+@@ -324,6 +333,12 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
+     if (device->extensions_.ext_EXT_robustness2) {
+       features_ext_robustness2.Link(supported_features_2, device_create_info);
+     }
++    if (device->extensions_.ext_EXT_graphics_pipeline_library &&
++        device->extensions_.ext_KHR_pipeline_library) {
++      features_ext_graphics_pipeline_library.Link(supported_features_2, device_create_info);
++      properties_ext_graphics_pipeline_library.pNext = properties_2.pNext;
++      properties_2.pNext = &properties_ext_graphics_pipeline_library;
++    }
+     ifn.vkGetPhysicalDeviceProperties2(physical_device, &properties_2);
+     ifn.vkGetPhysicalDeviceFeatures2(physical_device, &supported_features_2);
+   }
+@@ -661,6 +676,15 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
+     }
+   }
+ 
++  if (device->extensions_.ext_EXT_graphics_pipeline_library &&
++      device->extensions_.ext_KHR_pipeline_library) {
++    if (with_gpu_emulation) {
++      REX_VK_FEATURE_2(features_ext_graphics_pipeline_library, graphicsPipelineLibrary)
++      REX_VK_PROPERTY_2(properties_ext_graphics_pipeline_library,
++                        graphicsPipelineLibraryFastLinking)
++    }
++  }
++
+ #undef REX_VK_LIMIT
+ #undef REX_VK_ENUM_LIMIT
+ #undef REX_VK_FEATURE
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.h b/src/gpu/xenos/vulkan/pipeline_cache.h
+index 3c327dc..cb62f34 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.h
++++ b/src/gpu/xenos/vulkan/pipeline_cache.h
+@@ -365,6 +365,9 @@ class VulkanPipelineCache {
+    */
+   bool CreatePipeline(const PipelineCreationArguments& creation_arguments,
+                       VkShaderModule fragment_shader_override = VK_NULL_HANDLE);
++  // EN_GPL_BENCH=<n>: for the first n pipelines created, also time making the same pipeline
++  // without the driver cache, as four library parts, and linked from them (fast and optimized).
++  void BenchPipelineLibrary(const VkGraphicsPipelineCreateInfo& create_info);
+   void CreationThread(size_t thread_index);
+   void CreateQueuedPipelinesOnProcessorThread();
+   void ProcessDeferredPipelineDestructions(bool force_all);
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index 15ef493..9ba63c4 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -3278,6 +3278,9 @@ bool VulkanPipelineCache::CreatePipeline(const PipelineCreationArguments& creati
+   VkPipeline pipeline;
+   VkResult create_result = dfn.vkCreateGraphicsPipelines(device, driver_pipeline_cache_, 1,
+                                                          &pipeline_create_info, nullptr, &pipeline);
++  if (create_result == VK_SUCCESS && !creating_placeholder) {
++    BenchPipelineLibrary(pipeline_create_info);
++  }
+   if (create_result != VK_SUCCESS) {
+     u64 ps_hash = creation_arguments.pixel_shader
+                       ? creation_arguments.pixel_shader->GetShader().GetUcodeDataHash()
+@@ -3403,6 +3406,112 @@ void VulkanPipelineCache::CreateQueuedPipelinesOnProcessorThread() {
+   }
+ }
+ 
++void VulkanPipelineCache::BenchPipelineLibrary(const VkGraphicsPipelineCreateInfo& create_info) {
++  static const int limit = [] {
++    const char* v = std::getenv("EN_GPL_BENCH");
++    return v ? std::atoi(v) : 0;
++  }();
++  if (limit <= 0) {
++    return;
++  }
++  static std::atomic<int> taken{0};
++  const int index = taken.fetch_add(1);
++  if (index >= limit) {
++    return;
++  }
++  const gpu::vulkan::VulkanDevice* const vulkan_device = command_processor_.GetVulkanDevice();
++  if (!vulkan_device->GetProperties().graphicsPipelineLibrary) {
++    if (index == 0) {
++      REXGPU_INFO("GPL bench: VK_EXT_graphics_pipeline_library is not available");
++    }
++    return;
++  }
++  const gpu::vulkan::VulkanDevice::Functions& dfn = vulkan_device->GetFunctions();
++  const VkDevice device = vulkan_device->GetDevice();
++  using clock = std::chrono::steady_clock;
++  auto us = [](clock::time_point a, clock::time_point b) {
++    return static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(b - a).count());
++  };
++
++  // The whole pipeline, without the driver's cache: what a pipeline met for the first time costs.
++  VkPipeline full = VK_NULL_HANDLE;
++  auto t0 = clock::now();
++  VkResult r = dfn.vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &create_info, nullptr, &full);
++  const u64 full_us = us(t0, clock::now());
++  if (full != VK_NULL_HANDLE) {
++    dfn.vkDestroyPipeline(device, full, nullptr);
++  }
++
++  // The four parts. Each gets only the shader stages that belong to it.
++  static constexpr VkGraphicsPipelineLibraryFlagsEXT kParts[4] = {
++      VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT,
++      VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT,
++      VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT,
++      VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT};
++  VkPipeline parts[4] = {};
++  u64 part_us[4] = {};
++  bool parts_ok = r == VK_SUCCESS;
++  for (u32 p = 0; p < 4 && parts_ok; ++p) {
++    std::vector<VkPipelineShaderStageCreateInfo> stages;
++    for (u32 s = 0; s < create_info.stageCount; ++s) {
++      const VkShaderStageFlagBits stage = create_info.pStages[s].stage;
++      const bool fragment = stage == VK_SHADER_STAGE_FRAGMENT_BIT;
++      if ((p == 1 && !fragment) || (p == 2 && fragment)) {
++        stages.push_back(create_info.pStages[s]);
++      }
++    }
++    VkGraphicsPipelineLibraryCreateInfoEXT library_info = {};
++    library_info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT;
++    library_info.pNext = create_info.pNext;  // dynamic rendering formats
++    library_info.flags = kParts[p];
++    VkGraphicsPipelineCreateInfo part = create_info;
++    part.pNext = &library_info;
++    part.flags = VK_PIPELINE_CREATE_LIBRARY_BIT_KHR |
++                 VK_PIPELINE_CREATE_RETAIN_LINK_TIME_OPTIMIZATION_INFO_BIT_EXT;
++    part.stageCount = static_cast<u32>(stages.size());
++    part.pStages = stages.empty() ? nullptr : stages.data();
++    t0 = clock::now();
++    parts_ok = dfn.vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &part, nullptr,
++                                             &parts[p]) == VK_SUCCESS;
++    part_us[p] = us(t0, clock::now());
++  }
++
++  // Linked from the parts: fast (what a miss would cost) and optimized (the background one).
++  u64 fast_us = 0, optimized_us = 0;
++  bool linked = false;
++  if (parts_ok) {
++    VkPipelineLibraryCreateInfoKHR libraries = {};
++    libraries.sType = VK_STRUCTURE_TYPE_PIPELINE_LIBRARY_CREATE_INFO_KHR;
++    libraries.libraryCount = 4;
++    libraries.pLibraries = parts;
++    VkGraphicsPipelineCreateInfo link = {};
++    link.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
++    link.pNext = &libraries;
++    link.layout = create_info.layout;
++    link.basePipelineIndex = -1;
++    VkPipeline fast = VK_NULL_HANDLE, optimized = VK_NULL_HANDLE;
++    t0 = clock::now();
++    linked = dfn.vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &link, nullptr, &fast) ==
++             VK_SUCCESS;
++    fast_us = us(t0, clock::now());
++    link.flags = VK_PIPELINE_CREATE_LINK_TIME_OPTIMIZATION_BIT_EXT;
++    t0 = clock::now();
++    linked = dfn.vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &link, nullptr,
++                                           &optimized) == VK_SUCCESS && linked;
++    optimized_us = us(t0, clock::now());
++    if (fast != VK_NULL_HANDLE) dfn.vkDestroyPipeline(device, fast, nullptr);
++    if (optimized != VK_NULL_HANDLE) dfn.vkDestroyPipeline(device, optimized, nullptr);
++  }
++  for (VkPipeline part : parts) {
++    if (part != VK_NULL_HANDLE) dfn.vkDestroyPipeline(device, part, nullptr);
++  }
++  REXGPU_INFO(
++      "GPL bench {}: full {} us | parts vertex input {} us, pre-raster {} us, fragment {} us, "
++      "output {} us | fast link {} us | optimized link {} us | stages {}{}",
++      index, full_us, part_us[0], part_us[1], part_us[2], part_us[3], fast_us, optimized_us,
++      create_info.stageCount, parts_ok && linked ? "" : " (FAILED)");
++}
++
+ void VulkanPipelineCache::ProcessDeferredPipelineDestructions(bool force_all) {
+   std::vector<VkPipeline> pipelines_to_destroy;
+   u64 completed_submission = command_processor_.GetCompletedSubmission();

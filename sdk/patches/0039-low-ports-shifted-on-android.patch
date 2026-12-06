@@ -1,0 +1,104 @@
+Subject: Ports below 1024 are bound shifted on non-Windows hosts
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-30. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Android (and Linux) refuse apps a bind to a port below 1024 (EACCES); Windows allows it.
+ Gears of War 2 starts its campaign as a listen server on port 1000 ([URL] Port in
+ Xe-GearEngine.ini), so on the Thor the listen failed and the game showed "Error initializing
+ network layer" and returned to the menu. NetDll_bind now binds such a port + 49152 on
+ non-Windows hosts (one warning in the log the first time), NetDll_getsockname reports the
+ title's own port back, and closesocket forgets the mapping. Loopback connects to the title's
+ own low port are not mapped (not used by single player). Found by the Gears 2 session.
+diff --git a/src/xam/xam_net.cpp b/src/xam/xam_net.cpp
+index a2cd5f3..4b32607 100644
+--- a/src/xam/xam_net.cpp
++++ b/src/xam/xam_net.cpp
+@@ -10,10 +10,13 @@
+  */
+ 
+ #include <algorithm>
++#include <atomic>
+ #include <bit>
+ #include <cstring>
+ #include <limits>
++#include <mutex>
+ #include <span>
++#include <unordered_map>
+ #include <utility>
+ #include <vector>
+ 
+@@ -783,11 +786,22 @@ u32 NetDll_socket_entry([[maybe_unused]] u32 caller, u32 af, u32 type, u32 proto
+   return *added;
+ }
+ 
++// Ports below 1024 are privileged for apps on Android and Linux (bind fails with EACCES); a title
++// that listens on one (Gears of War 2 starts its campaign as a listen server on port 1000) gets
++// the same port + kLowPortShift on the host. getsockname reports the title's own port back.
++constexpr u16 kLowPortShift = 49152;
++std::mutex low_port_lock;
++std::unordered_map<u32, u16> low_port_sockets;  // socket handle -> the title's port
++
+ u32 NetDll_closesocket_entry([[maybe_unused]] u32 caller, u32 socket_handle) {
+   auto socket = GetSocket(socket_handle);
+   if (!socket) {
+     return -1;
+   }
++  {
++    std::lock_guard<std::mutex> lock(low_port_lock);
++    low_port_sockets.erase(socket_handle);
++  }
+ 
+   socket->CancelReceive();
+   if (!socket->Cancel() || !CurrentTitle().objects.Close(socket_handle)) {
+@@ -870,11 +884,30 @@ u32 NetDll_bind_entry([[maybe_unused]] u32 caller, u32 socket_handle, GuestPtrT<
+   }
+ 
+   N_XSOCKADDR_IN native_name(name);
++#if !defined(_WIN32)
++  const u16 title_port = native_name.sin_port;
++  bool shifted = false;
++  if (title_port != 0 && title_port < 1024) {
++    native_name.sin_port = static_cast<u16>(title_port + kLowPortShift);
++    shifted = true;
++    static std::atomic<bool> logged{false};
++    if (!logged.exchange(true)) {
++      REXSYS_WARN("NetDll_bind: port {} is privileged on this host, binding {} instead", title_port,
++                  title_port + kLowPortShift);
++    }
++  }
++#endif
+   kernel::X_STATUS status = socket->Bind(&native_name, namelen);
+   if (kernel::XFAILED(status)) {
+     CurrentThread().SetLastError(IsValidNameLength(namelen) ? CallError(*socket) : kWSAEFAULT);
+     return -1;
+   }
++#if !defined(_WIN32)
++  if (shifted) {
++    std::lock_guard<std::mutex> lock(low_port_lock);
++    low_port_sockets[socket_handle] = title_port;
++  }
++#endif
+ 
+   return 0;
+ }
+@@ -899,6 +932,20 @@ u32 NetDll_getsockname_entry([[maybe_unused]] u32 caller, u32 socket_handle,
+   }
+   name_ptr->address_family = native_name.address_family;
+   std::memcpy(name_ptr->sa_data, native_name.sa_data, sizeof(native_name.sa_data));
++  {
++    // A socket bound to a shifted low port (NetDll_bind) reports the title's port.
++    std::lock_guard<std::mutex> lock(low_port_lock);
++    auto it = low_port_sockets.find(socket_handle);
++    if (it != low_port_sockets.end()) {
++      const u8* d = reinterpret_cast<const u8*>(name_ptr->sa_data);
++      const u16 port = static_cast<u16>((d[0] << 8) | d[1]);  // network byte order
++      if (port == static_cast<u16>(it->second + kLowPortShift)) {
++        u8* out = reinterpret_cast<u8*>(name_ptr->sa_data);
++        out[0] = static_cast<u8>(it->second >> 8);
++        out[1] = static_cast<u8>(it->second);
++      }
++    }
++  }
+   *namelen_ptr = sizeof(XSOCKADDR_IN);
+   return 0;
+ }

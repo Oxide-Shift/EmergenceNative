@@ -1,0 +1,55 @@
+# Emergence Native - Gears of War: Judgment (title ID 4D530A26, disc version 0.0.0.3):
+# recompiler manifest TEMPLATE.
+#
+# tools/gowj_codegen.py fills the @PLACEHOLDERS@ and writes the real manifest to
+# private/work/gowj/ (ignored by git); see docs/OWNER_CODEGEN_GOWJ.md. Code generation is
+# run only with the owner's go-ahead, every time.
+#
+# Starting point, written 2026-11-29 before any run. Unlike Gears 3 there is no earlier
+# analysis of this image to borrow: no function hints, no switch tables, no hooks. The first
+# run is expected to report unresolved calls; each one becomes an entry under
+# [entrypoint.functions] below, with the address it was called from in a comment.
+#
+#  - sdk_version is not set: codegen writes it after its first successful run.
+#  - template_dir is not set: the pinned SDK's built-in templates are used, as for Gears 3.
+#  - hook_sources is empty: hooks are added with the title host (games/gowj/engine).
+#  - cr_as_local is false. Gears 3 uses true because a scan showed none of its code reads
+#    ctx.cr; no such scan exists for Judgment yet. true is an optimization to revisit once the
+#    game runs.
+#
+# Addresses added here are valid ONLY for the executable they were found in. If a title
+# update is added later (default.xexp beside default.xex), every address must be re-checked.
+
+[project]
+name = "gowj"
+game_root = "@GAME_ROOT@"
+hook_sources = []
+
+[entrypoint]
+file_path = "@XEX_PATH@"
+out_directory_path = "@OUT_DIR@"
+includes = []
+cr_as_local = false
+
+[entrypoint.functions]
+
+# Function reached only through a pointer table. Second PC boot, 2026-11-29: "Call to invalid or
+# unregistered function at guest address 0x828A0808" on the main thread when a new campaign
+# started loading. tools/scan_pointer_tables.py on the TU4 image finds this one target and no
+# other: it sits in a table of function pointers at 0x82168124.
+0x828A0808 = {}   # 1 table ref(s), first at 0x82168124; inside sub_828A0800 (+0x8); first word 81430090
+
+# Jump table the automatic detection cuts short (it found 4 of 11 cases). First PC boot,
+# 2026-11-29: ILLEGAL_INSTRUCTION ("Switch case out of range") on guest thread BinkAsy2 in
+# sub_830B2628, 2.4 s after start. This is the same video-decoder function as Gears 3's
+# sub_82FF0828 (games/gow3/codegen/gow3_tu6_manifest.toml.in): every generated instruction of
+# the Judgment function matches Gears 3's at the same offset, apart from six that carry outside
+# addresses. The bctr at 0x830B2718 indexes the table at 0x830B271C with r7 = 0-10. The table
+# is 11 entries (it ends where the first case begins, 0x830B2748); the labels are Gears 3's
+# case offsets from the function start applied to this function. The crash had the table entry
+# for the case it took in a register: 0x830B2D64, which is label 5 below.
+# NOT read from the image itself; confirm by the video playing after regeneration.
+[[entrypoint.switch_tables]]
+address = 0x830B2718
+register = 7
+labels = [0x830B2748, 0x830B2764, 0x830B28E4, 0x830B2A64, 0x830B2BE4, 0x830B2D64, 0x830B2EE4, 0x830B3064, 0x830B31E4, 0x830B33B0, 0x830B357C]

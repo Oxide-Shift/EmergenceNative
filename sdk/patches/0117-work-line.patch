@@ -1,0 +1,135 @@
+Subject: "EN work 5 s": what each window's frames were made of, always on
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: the owner's goal is a stable 30 fps in the worst minutes of all four games, and textures
+ and shaders managed. "EN frames 5 s" (0106) says where a game is slow; this line, printed with
+ it, says what those frames were made of, so every Thor run and every play log ranks causes
+ without a special build: per frame on average draws (the ones the tile merge left out are
+ taken off), render passes, resolves, ownership transfers, memory uploads, submissions, megapixels
+ resolved and megapixels of textures loaded; and per window what should not happen in play:
+ shaders translated, pipelines created (and queued), textures loaded (new ones apart: the rest
+ are existing textures whose memory the title changed, i.e. resolves read back and mip
+ streaming), file reads. Counting only; two counters added at the end of rex::perf::FrameEvents.
+ tools/frames_rank.py reads it next to the frames line.
+ PC, Gears 3 main menu: 389 draws, 55 passes, 26 resolves of 7.0 Mpx and 7.0 Mpx of textures
+ loaded per frame: every resolve is read back as a texture load in the same frame.
+diff --git a/include/rex/perf/frame_events.h b/include/rex/perf/frame_events.h
+index 432006a..9a5aaa1 100644
+--- a/include/rex/perf/frame_events.h
++++ b/include/rex/perf/frame_events.h
+@@ -72,6 +72,9 @@ struct FrameEvents {
+   std::atomic<u64> texture_create_us{0};
+   /** Time the graphics command thread had nothing to do: the game sent no commands. */
+   std::atomic<u64> gpu_idle_us{0};
++  /** SDK 0117: pixels copied out of render targets by resolves, and pixels of textures loaded. */
++  std::atomic<u64> resolve_pixels{0};
++  std::atomic<u64> texture_load_pixels{0};
+ };
+ 
+ /**
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 9075172..f12df65 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -60,6 +60,10 @@
+ static_assert(GLSLANG_VERSION_MAJOR == 11);
+ 
+ namespace rex::gpu::vulkan {
++namespace {
++// SDK 0117: draws the tile merge (0114) left out, for the "EN work 5 s" line.
++std::atomic<u64> g_en_draws_left_out{0};
++}  // namespace
+ 
+ namespace {
+ 
+@@ -2323,6 +2327,7 @@ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32
+     // Hitch log: what happened since the last presented frame, when that was long ago.
+     static std::chrono::steady_clock::time_point last_present{};
+     const auto now = std::chrono::steady_clock::now();
++    bool en_work_tick = false;
+     {
+       // "EN frames 5 s": one line for all presented frames, always on (counting only). The keys
+       // are read by the host's session report: do not rename or reorder them.
+@@ -2336,6 +2341,7 @@ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32
+       }
+       if (now - en_frames_logged >= std::chrono::seconds(5)) {
+         en_frames_logged = now;
++        en_work_tick = true;
+         int gpu_busy = -1, gpu_mhz = -1;
+ #if defined(__ANDROID__)
+         // Adreno (kgsl): busy and total microseconds since the file was last read, and the clock.
+@@ -2403,6 +2409,38 @@ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32
+     const u64 submission_us = events.submission_us.exchange(0);
+     events.gpu_waits.exchange(0);
+     const u64 gpu_wait_us = events.gpu_wait_us.exchange(0);
++    {
++      // SDK 0117, "EN work 5 s": what the frames of the window above were made of, always on
++      // (counting only), per frame on average: what loads the GPU (draws, render passes, resolves,
++      // ownership transfers) and what breaks passes (memory uploads); and per window what should
++      // not happen in play at all: shaders translated and pipelines created (first-use compiles),
++      // textures loaded (new host textures apart from existing ones loaded again, i.e. the title
++      // changed their memory: mip streaming) and file reads. The keys may be read by tools
++      // (tools/frames_rank.py): add at the end only.
++      static u64 w_frames = 0, w_draws = 0, w_passes = 0, w_copies = 0, w_transfers = 0, w_uploads = 0;
++      static u64 w_shaders = 0, w_pipelines = 0, w_queued = 0, w_textures = 0, w_created = 0;
++      static u64 w_reads = 0, w_read_bytes = 0, w_submissions = 0, w_resolve_px = 0, w_texture_px = 0;
++      w_resolve_px += events.resolve_pixels.exchange(0);
++      w_texture_px += events.texture_load_pixels.exchange(0);
++      ++w_frames;
++      w_draws += draws - std::min<u64>(draws, g_en_draws_left_out.exchange(0)), w_passes += render_passes, w_copies += copies, w_transfers += transfers;
++      w_uploads += uploads, w_shaders += shaders, w_pipelines += pipelines, w_queued += queued;
++      w_textures += textures, w_created += created, w_reads += reads, w_read_bytes += read_bytes;
++      w_submissions += submissions;
++      if (en_work_tick) {
++        const double f = static_cast<double>(w_frames);
++        REXGPU_INFO("EN work 5 s: per frame draws {:.0f}, passes {:.0f}, resolves {:.1f}, transfers {:.1f}, "
++                    "uploads {:.0f}, submissions {:.1f} | in the window shaders {}, pipelines {} ({} queued), "
++                    "textures loaded {} ({} new), file reads {} ({} KiB) | per frame resolved {:.2f} Mpx, "
++                    "textures loaded {:.2f} Mpx",
++                    w_draws / f, w_passes / f, w_copies / f, w_transfers / f, w_uploads / f,
++                    w_submissions / f, w_shaders, w_pipelines, w_queued, w_textures, w_created, w_reads,
++                    w_read_bytes / 1024, w_resolve_px / f / 1e6, w_texture_px / f / 1e6);
++        w_frames = w_draws = w_passes = w_copies = w_transfers = w_uploads = 0;
++        w_shaders = w_pipelines = w_queued = w_textures = w_created = w_reads = w_read_bytes = 0;
++        w_submissions = w_resolve_px = w_texture_px = 0;
++      }
++    }
+     const i32 threshold = GetVulkanSettings().hitch_log_ms.Get();
+     events.timing.store(threshold > 0, std::memory_order_relaxed);
+     if (threshold > 0 && last_present != std::chrono::steady_clock::time_point{}) {
+@@ -3941,6 +3979,7 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+         if (tiles.merged && same_surface && rows == tiles.rows) {
+           if (tiles.first_tile.count(en_draw_packet_)) {
+             ++tiles.left_out;
++            g_en_draws_left_out.fetch_add(1, std::memory_order_relaxed);
+             return true;
+           }
+           en_tile_action = 2;
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.cpp b/src/gpu/xenos/vulkan/render_target_cache.cpp
+index 68d45bb..78b7149 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.cpp
++++ b/src/gpu/xenos/vulkan/render_target_cache.cpp
+@@ -1334,6 +1334,9 @@ bool VulkanRenderTargetCache::Resolve(IPhysicalMemory& memory, VulkanSharedMemor
+                                             resolve_info.copy_dest_extent_length);
+           written_address_out = resolve_info.copy_dest_extent_start;
+           written_length_out = resolve_info.copy_dest_extent_length;
++          rex::perf::GetFrameEvents().resolve_pixels.fetch_add(
++              static_cast<u64>(resolve_info.coordinate_info.width_div_8) * 8 * resolve_info.height_div_8 * 8,
++              std::memory_order_relaxed);
+           copied = true;
+         }
+       }
+diff --git a/src/gpu/xenos/vulkan/texture_cache.cpp b/src/gpu/xenos/vulkan/texture_cache.cpp
+index bb309fc..beb50f8 100644
+--- a/src/gpu/xenos/vulkan/texture_cache.cpp
++++ b/src/gpu/xenos/vulkan/texture_cache.cpp
+@@ -1144,6 +1144,8 @@ bool VulkanTextureCache::LoadHostTextureDataFromResidentMemory(Texture& texture,
+                                     rex::perf::GetFrameEvents().textures_loaded);
+   VulkanTexture& vulkan_texture = static_cast<VulkanTexture&>(texture);
+   TextureKey texture_key = vulkan_texture.GetKey();
++  rex::perf::GetFrameEvents().texture_load_pixels.fetch_add(
++      static_cast<u64>(texture_key.GetWidth()) * texture_key.GetHeight(), std::memory_order_relaxed);
+ 
+   const HostFormatPair& host_format_pair = GetHostFormatPair(texture_key);
+   bool host_format_is_signed;

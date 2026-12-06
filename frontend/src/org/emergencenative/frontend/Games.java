@@ -1,0 +1,382 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package org.emergencenative.frontend;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+
+/**
+ * The four titles and what is true about each right now.
+ *
+ * Installed, Ready, Experimental and Running are separate facts. The primary action comes from the state and
+ * is never a fixed "Play". Without a status provider from the game the honest answer is UNKNOWN.
+ *
+ * One install: the games are built into this app, and the player never installs anything else. A title whose
+ * code is not in this version yet is COMING. A built-in title declares the activity
+ * org.emergencenative.frontend.host.&lt;Id&gt;Activity (own process) in this manifest and {@link #launch} picks it up.
+ * Development bridge only: while a title is still being merged, its separate development package
+ * (org.emergencenative.gowN/.GameActivity) is opened when present, and the interface never calls it an app.
+ */
+final class Games {
+    enum State { COMING, DISABLED, UNKNOWN, NEEDS_SETUP, IMPORTING, READY, RUNNING, ERROR }
+
+    static final class Game {
+        final String id, title, tagline;
+        final int kind, tint;
+        Game(String id, String title, int kind, int tint, String tagline) {
+            this.id = id; this.title = title; this.kind = kind; this.tint = tint; this.tagline = tagline;
+        }
+        String pkg() { return "org.emergencenative." + id; }
+    }
+
+    static final class Status {
+        State state = State.COMING;
+        boolean experimental, embedded;
+        /** Installed without its title update, which can be added later; it cannot be played until then. */
+        boolean needsUpdate;
+        String note, version, problem;
+        float progress = -1;
+        long gameBytes = -1, saveBytes = -1, cacheBytes = -1;
+        /** Size of this game's code when it is not on the device but can be fetched now (Updates); otherwise -1. */
+        long download = -1;
+
+        String label() {
+            if (state == State.COMING && download >= 0) return T.t("Ready to download");
+            switch (state) {
+                case READY: return T.t("Ready to open");
+                case RUNNING: return T.t("Running");
+                case NEEDS_SETUP: return needsUpdate ? T.t("Needs its title update") : T.t("Needs your game files");
+                case IMPORTING: return progress >= 0 ? T.t("Installing · ") + Math.round(progress * 100) + "%" : T.t("Installing");
+                case ERROR: return T.t("Needs attention");
+                case UNKNOWN: return T.t("Available");
+                case DISABLED: return T.t("Turned off in Android");
+                default: return T.t("Not in this version yet");
+            }
+        }
+        int color() {
+            switch (state) {
+                case READY: case RUNNING: return Ui.OK;
+                case NEEDS_SETUP: case IMPORTING: return Ui.WARN;
+                case ERROR: return Ui.ERR;
+                case UNKNOWN: return Ui.INFO;
+                default: return Ui.MUTED;
+            }
+        }
+        boolean busy() { return state == State.RUNNING || state == State.IMPORTING; }
+        String action() {
+            if (state == State.COMING && download >= 0) return T.t("Download");
+            switch (state) {
+                case READY: case UNKNOWN: return T.t("Play now");
+                case RUNNING: return T.t("Return to game");
+                case NEEDS_SETUP: return needsUpdate ? T.t("Add title update") : T.t("Set up");
+                case IMPORTING: return T.t("View progress");
+                case ERROR: return T.t("Fix problem");
+                case DISABLED: return T.t("App settings");
+                default: return T.t("Learn more");
+            }
+        }
+    }
+
+    static final String SOON = T.t("It arrives in an update to Emergence Native. There is nothing else to install.");
+
+    static final Game[] ALL = {
+            // Titles stay as the games are named everywhere; the taglines are in the player's language.
+            new Game("gow1", "Gears of War", Art.I, 0xFFC5B6A0, T.t("Hope Runs Deep")),
+            new Game("gow2", "Gears of War 2", Art.II, 0xFFC9AC77, T.t("Rendezvous with Death")),
+            new Game("gow3", "Gears of War 3", Art.III, 0xFFE78F86, T.t("Brothers to the End")),
+            new Game("gowj", "Gears of War: Judgment", Art.J, 0xFFB1B6B5, T.t("Orders Be Damned"))};
+
+    static Game byId(String id) {
+        for (Game g : ALL) if (g.id.equals(id)) return g;
+        return ALL[2];
+    }
+
+    private final Context app;
+    /** Name of the demo fixture, or null for real status. Demo data is always labelled on screen. */
+    final String demo;
+
+    Games(Context c, String demo) { app = c.getApplicationContext(); this.demo = demo; }
+
+    Status status(Game g) {
+        if (demo != null) return fixture(g);
+        Status s = new Status();
+        Install.Job job = Install.running(g);
+        if (job != null && !job.preview) {
+            s.state = State.IMPORTING; s.progress = job.now.fraction();
+            s.note = T.t("Installing. You can look around; keep Emergence Native open.");
+            return s;
+        }
+        Intent in = launch(g);
+        PackageManager pm = app.getPackageManager();
+        if (in.getComponent().getPackageName().equals(app.getPackageName())) {
+            s.embedded = true; s.experimental = true;
+            if (HOST.equals(in.getComponent().getClassName())) {
+                // Runs inside this app from its packs: what is known is known here, with nothing to ask anyone.
+                java.io.File home = home(app, g);
+                if (hostedRunning(app, g)) { s.state = State.RUNNING; s.note = T.t("In play. Progress is kept at each checkpoint."); }
+                else if (home != null && new java.io.File(home, "game/default.xex").isFile() && waitsForUpdate(home)) {
+                    s.state = State.NEEDS_SETUP; s.needsUpdate = true;
+                    Install.TitleUpdate tu = Install.titleUpdate(g);
+                    s.note = tu == null ? T.t("The game is installed. Add its title update to play.")
+                            : T.t("Installed and ready. Add ") + tu.name + T.t(" to play.");
+                } else if (home != null && new java.io.File(home, "game/default.xex").isFile()) {
+                    s.state = State.READY; s.note = T.t("Ready to play. Campaign performance is still being improved.");
+                } else { s.state = State.NEEDS_SETUP; s.note = T.t("Point Emergence Native at your own copy of the game to continue."); }
+                if (s.state != State.NEEDS_SETUP || s.needsUpdate) measured(app, g, s);
+                return s;
+            }
+            s.state = State.UNKNOWN;
+            s.note = T.t("Part of this version. It will report its setup state here once it can.");
+            return s;
+        }
+        try {
+            ApplicationInfo info = pm.getApplicationInfo(g.pkg(), PackageManager.MATCH_DISABLED_COMPONENTS);
+            if (!info.enabled) { s.state = State.DISABLED; s.note = T.t("The development build of this game is turned off in Android settings."); return s; }
+            try { s.version = pm.getPackageInfo(g.pkg(), 0).versionName; } catch (PackageManager.NameNotFoundException ignored) {}
+            if (pm.resolveActivity(in, 0) == null) {
+                s.state = State.ERROR; s.problem = T.t("This game cannot be opened in this version.");
+                s.note = T.t("Update Emergence Native.");
+                return s;
+            }
+            // Development bridge, no status provider yet: present is all that is known. Not "ready", not "broken".
+            s.state = State.UNKNOWN; s.experimental = true;
+            s.note = T.t("Development build. It does not report its setup state here yet.");
+        } catch (PackageManager.NameNotFoundException e) {
+            s.note = SOON;
+            // Its code is published and simply not on this device yet: that is a download, not a wait.
+            Packs.Pack p = Packs.index == null ? null : Packs.index.find("game", g.id);
+            if (p != null && p.installed == 0 && !p.needsLauncher()) {
+                s.download = p.size; s.experimental = true;
+                s.note = T.t("Emergence Native fetches this game's code first (") + size(p.size) + T.t("). After that you point it at your own copy of the game.");
+            }
+        }
+        return s;
+    }
+
+    /** The in-app host activity when this version contains one, otherwise the development package. */
+    Intent launch(Game g) {
+        Intent packed = hosted(app, g);
+        if (packed != null) return packed;
+        String host = app.getPackageName() + ".host." + Character.toUpperCase(g.id.charAt(0)) + g.id.substring(1) + "Activity";
+        Intent own = new Intent(Intent.ACTION_MAIN).setComponent(new ComponentName(app.getPackageName(), host));
+        String name = Prefs.cleanName(Prefs.get(app).getString(Prefs.PLAYER_NAME, ""));
+        if (app.getPackageManager().resolveActivity(own, 0) != null) return name.isEmpty() ? own : own.putExtra(EXTRA_PLAYER, name);
+        Intent other = new Intent(Intent.ACTION_MAIN).setComponent(new ComponentName(g.pkg(), g.pkg() + ".GameActivity"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return name.isEmpty() ? other : other.putExtra(EXTRA_PLAYER, name);
+    }
+
+    static final String HOST = "org.emergencenative.host.GameHostActivity";
+
+    // ---- Language: chosen once in Settings, handed to every game that carries it ----
+
+    /** Tag (what the game is told), the language's own name, and the suffix of the text bundle a Gears disc has for it. */
+    static final String[][] LANGUAGES = {{"en", "English", "INT"}, {"es", "Español", "ESN|ESM"}, {"pt", "Português (Brasil)", "PTB"},
+            {"fr", "Français", "FRA"}, {"de", "Deutsch", "DEU"}, {"it", "Italiano", "ITA"}, {"pl", "Polski", "POL"},
+            {"ru", "Русский", "RUS"}, {"ja", "日本語", "JPN"}, {"ko", "한국어", "KOR"}, {"zh", "繁體中文", "CHN"}};
+    // Chinese here is Traditional: that is what the console's language number 8 and the discs' CHN text are.
+    // Czech and Hungarian text is on some discs (CZE, HUN) but the console has no language number for them and
+    // how the engine reports the console's country is not known yet: not offered until the host can ask for them.
+
+    static String languageName(String tag) {
+        for (String[] l : LANGUAGES) if (l[0].equals(tag)) return l[1];
+        return LANGUAGES[0][1];
+    }
+
+    /** True when this game's installed copy has its text in that language. Regions differ: only what is there is offered. */
+    static boolean speaks(Context c, Game g, String tag) {
+        java.io.File home = home(c, g);
+        if (home == null) return false;
+        for (String[] l : LANGUAGES) if (l[0].equals(tag))
+            for (String suffix : l[2].split("\\|"))
+                if (new java.io.File(home, textBundle(g, suffix)).isFile()) return true;
+        return false;
+    }
+
+    /**
+     * Where a game keeps its text for one language, under its folder. Gears of War (2006) is an older engine:
+     * WarGame/Localization/Coalesced.int and so on, and its Chinese bundle is named CHI rather than CHN.
+     */
+    private static String textBundle(Game g, String suffix) {
+        if (g.id.equals("gow1"))
+            return "game/WarGame/Localization/Coalesced." + (suffix.equals("CHN") ? "chi" : suffix.toLowerCase(java.util.Locale.ROOT));
+        // Gears of War 2: CookedXenon, lower-case names, Chinese as CHT.
+        if (g.id.equals("gow2"))
+            return "game/GearGame/CookedXenon/Coalesced_" + (suffix.equals("CHN") ? "cht" : suffix.toLowerCase(java.util.Locale.ROOT)) + ".bin";
+        return "game/GearGame/CookedXbox360/Coalesced_" + suffix + ".bin";
+    }
+
+    /** Every language Emergence Native itself speaks, plus any other that at least one installed game has. English first. */
+    static java.util.List<String> offered(Context c) {
+        java.util.ArrayList<String> out = new java.util.ArrayList<>();
+        for (String[] l : LANGUAGES) {
+            boolean any = T.translated(l[0]);
+            for (Game g : ALL) if (!any && speaks(c, g, l[0])) any = true;
+            if (any) out.add(l[0]);
+        }
+        return out;
+    }
+
+    /** What this game is started in: the player's choice when its copy has it, otherwise English. */
+    static String language(Context c, Game g) {
+        String want = T.chosen(c);
+        return !"en".equals(want) && speaks(c, g, want) ? want : "en";
+    }
+
+    // ---- How much room a game takes: counted off the main thread, remembered, and counted again now and then ----
+
+    private static final java.util.Set<String> measuring = java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+
+    /** Fills in the remembered sizes and starts a fresh count when there is none or it is older than five minutes. */
+    private static void measured(final Context c, final Game g, Status s) {
+        final android.content.SharedPreferences p = Prefs.get(c);
+        s.gameBytes = p.getLong("size." + g.id + ".game", -1);
+        s.saveBytes = p.getLong("size." + g.id + ".saves", -1);
+        s.cacheBytes = p.getLong("size." + g.id + ".cache", -1);
+        long at = p.getLong("size." + g.id + ".at", 0), now = System.currentTimeMillis();
+        if ((s.gameBytes >= 0 && now - at < 300_000 && now >= at) || !measuring.add(g.id)) return;
+        final java.io.File home = home(c, g);
+        Thread t = new Thread(() -> {
+            try {
+                if (home == null) return;
+                // user/ holds the player's profile (saves) and, beside it, installed extra content, which can be
+                // gigabytes: that counts as game files, and only the rest is saves.
+                long extra = weigh(new java.io.File(home, "user/0000000000000000")), all = weigh(new java.io.File(home, "user"));
+                long game = weigh(new java.io.File(home, "game")) + weigh(new java.io.File(home, "update")) + extra;
+                p.edit().putLong("size." + g.id + ".game", game).putLong("size." + g.id + ".saves", Math.max(0, all - extra))
+                        .putLong("size." + g.id + ".cache", weigh(new java.io.File(home, "cache")))
+                        .putLong("size." + g.id + ".at", System.currentTimeMillis()).apply();
+            } finally { measuring.remove(g.id); }
+        }, "sizes-" + g.id);
+        t.setPriority(Thread.MIN_PRIORITY);
+        t.start();
+    }
+
+    /** Forgets the remembered sizes (after an install or a removal), so the next look counts again. */
+    static void forgetSizes(Context c, Game g) {
+        Prefs.get(c).edit().remove("size." + g.id + ".game").remove("size." + g.id + ".saves").remove("size." + g.id + ".cache")
+                .remove("size." + g.id + ".at").apply();
+    }
+
+    private static long weigh(java.io.File f) {
+        if (f.isFile()) return f.length();
+        long n = 0;
+        java.io.File[] kids = java.nio.file.Files.isSymbolicLink(f.toPath()) ? null : f.listFiles();
+        if (kids != null) for (java.io.File k : kids) n += weigh(k);
+        return n;
+    }
+
+    /** The game last started inside this app; with the ":game" process alive, that is the one in play. */
+    static volatile String lastHosted;
+
+    static boolean hostedRunning(Context c, Game g) {
+        if (lastHosted != null && !lastHosted.equals(g.id)) return false;
+        android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+        java.util.List<android.app.ActivityManager.RunningAppProcessInfo> all = am == null ? null : am.getRunningAppProcesses();
+        if (all != null) for (android.app.ActivityManager.RunningAppProcessInfo p : all)
+            if (p.processName != null && p.processName.endsWith(":game")) return true;
+        return false;
+    }
+
+    /** The game's own folder on shared app storage: game/, update/, user/, achievements/, cache/, logs/, saves-in/. */
+    /** Left by the install code when the game went in without its title update (InstallCore.NEEDS_TU). */
+    static boolean waitsForUpdate(java.io.File home) { return new java.io.File(home, "needs_title_update").isFile(); }
+
+    static java.io.File home(Context c, Game g) {
+        java.io.File ext = c.getExternalFilesDir(null);
+        return ext == null ? null : new java.io.File(ext, g.id);
+    }
+
+    /** True when the game runs inside this app from downloaded packs (its code and the runtime are both here). */
+    static boolean packed(Context c, Game g) { return hosted(c, g) != null; }
+
+    /** The pack of this kind that the game pack names in its "requires", or null when it names none or it is not here. */
+    private static java.io.File needed(Context c, java.io.File game, String kind) {
+        try {
+            org.json.JSONArray req = new org.json.JSONObject(new String(java.nio.file.Files.readAllBytes(
+                    new java.io.File(game, "pack.json").toPath()), java.nio.charset.StandardCharsets.UTF_8)).optJSONArray("requires");
+            for (int i = 0; req != null && i < req.length(); i++) {
+                org.json.JSONObject o = req.getJSONObject(i);
+                if (kind.equals(o.optString("kind"))) return Packs.current(c, kind, o.optString("id"));
+            }
+        } catch (java.io.IOException | org.json.JSONException | RuntimeException ignored) {}
+        return null;
+    }
+
+    /**
+     * The start of a game that runs inside this app, or null when its packs are not on the device. The host
+     * (host/android, own process) loads the libraries from the pack folders; the driver pack is optional.
+     */
+    static Intent hosted(Context c, Game g) {
+        java.io.File game = Packs.current(c, "game", g.id), home = home(c, g);
+        if (game == null || home == null) return null;
+        java.io.File runtime = needed(c, game, "runtime"), driver = needed(c, game, "driver");
+        if (runtime == null) return null;
+        Intent in = new Intent(Intent.ACTION_MAIN).setComponent(new ComponentName(c.getPackageName(), HOST));
+        if (c.getPackageManager().resolveActivity(in, 0) == null) return null;
+        in.putExtra("game", g.id).putExtra("game_pack", game.getPath()).putExtra("runtime_pack", runtime.getPath())
+                .putExtra("game_root", home.getPath()).putExtra("files", home.getPath());
+        if (driver != null) in.putExtra("driver_pack", driver.getPath());
+        in.putExtra(EXTRA_LANGUAGE, language(c, g));
+        in.putExtra(Graphics.EXTRA, Graphics.effective(c));
+        // Motion blur in cutscenes, only when the player chose it (off everywhere by default, 2026-12-04).
+        if (Prefs.get(c).getBoolean(Prefs.CINEMATIC_BLUR, false)) in.putExtra("en.cinematic_blur", "1");
+        // Gears of War 2's lower render scale, only when the player chose it (never picked automatically).
+        if (g.id.equals("gow2")) in.putExtra("en.render_scale", Prefs.get(c).getBoolean(Prefs.GOW2_FAST, false) ? "71" : "100");   // 71: the sharpest scale at which the scene fits one EDRAM tile (72 needs two)
+        String name = Prefs.cleanName(Prefs.get(c).getString(Prefs.PLAYER_NAME, ""));
+        if (!name.isEmpty()) in.putExtra(EXTRA_PLAYER, name);
+        return in;
+    }
+
+    /** Launch extra carrying the player's name (already cleaned: 1-15 letters, digits, spaces). The game uses it as its profile name. */
+    static final String EXTRA_PLAYER = "en.player_name";
+    /** Launch extra carrying the language the game should use: a lowercase tag from {@link #LANGUAGES}, "en" when in doubt. */
+    static final String EXTRA_LANGUAGE = "en.language";
+
+    // ---- Demo fixtures: synthetic values for design review only. Never used unless asked for by name. ----
+    private Status fixture(Game g) {
+        Status s = new Status();
+        boolean three = g.id.equals("gow3");
+        switch (demo) {
+            case "empty": break;
+            case "all":
+                s.state = State.READY; s.experimental = !three; sizes(s, g); break;
+            case "running":
+                if (three) { s.state = State.RUNNING; s.experimental = true; sizes(s, g);
+                    s.note = T.t("Act I · Anchored. Saved at the last checkpoint."); }
+                break;
+            case "importing":
+                if (three) { s.state = State.IMPORTING; s.progress = 0.62f; s.note = T.t("Checking and copying your game files. You can leave this screen."); }
+                break;
+            case "error":
+                if (three) { s.state = State.ERROR; s.problem = T.t("Title Update 6 is missing");
+                    s.note = T.t("This build needs the matching Title Update 6. Add it in Set up."); sizes(s, g); }
+                break;
+            default: // "showcase"
+                if (three) {
+                    s.state = State.READY; s.experimental = true; sizes(s, g); s.version = "0.2 bring-up";
+                    s.note = T.t("Your files are checked. Campaign performance is still being improved.");
+                } else if (g.id.equals("gowj")) {
+                    s.state = State.NEEDS_SETUP; s.experimental = true;
+                    s.note = T.t("Point Emergence Native at your own copy of the game to continue.");
+                }
+        }
+        if (s.state == State.COMING) s.note = SOON;
+        return s;
+    }
+
+    private static void sizes(Status s, Game g) {
+        long gb = 1L << 30;
+        s.gameBytes = g.id.equals("gow3") ? 7 * gb + 412 * (gb >> 10) : g.id.equals("gow2") ? 6 * gb + gb / 2 : g.id.equals("gow1") ? 5 * gb + gb / 4 : 6 * gb;
+        s.saveBytes = 3L << 20;
+        s.cacheBytes = g.id.equals("gow3") ? 486L << 20 : 120L << 20;
+    }
+
+    static String size(long bytes) {
+        if (bytes < 0) return T.t("Not reported");
+        if (bytes >= 1L << 30) return String.format(java.util.Locale.ROOT, "%.1f GB", bytes / (double) (1L << 30));
+        return Math.max(1, Math.round(bytes / (double) (1L << 20))) + " MB";   // rounded, not cut: 2.9 MB reads 3 MB
+    }
+}

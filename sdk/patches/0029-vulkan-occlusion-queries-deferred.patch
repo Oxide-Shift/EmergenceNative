@@ -1,0 +1,286 @@
+Subject: Vulkan: host occlusion queries that work for split result addresses and never wait
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-28. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Two faults in the handling of the guest's occlusion query events (EVENT_WRITE_ZPD).
+ 1. The begin and the end event had to name the same result address, otherwise host queries
+    were turned off for the rest of the run and every query got the fake "1000 samples
+    visible". Gears of War 3 names one address at begin and another, 0x20 lower, at end, so
+    this happened at its second event: nothing was ever reported hidden.
+ 2. A query that did get through ended the open submission and blocked until the GPU had
+    finished, once per query.
+ Now the address of the end event receives the result, and the result is written when the
+ submission that holds the query has completed (checked whenever completed submissions are
+ collected, when the worker waits, and every 1 ms while it is idle with results outstanding through the new
+ CommandProcessor::OnIdleTick). Until then the record keeps the "finished" marker the title
+ wrote, which is what the title polls for, as on the console. A record reused for a newer
+ query only gets that query's result. A query still open when a submission has to end is
+ closed and its end event gets the fake result; submissions are not ended early while a query
+ is open. Measured on the PC build, Gears of War 3 Act III chapter 1: about three quarters of
+ the queries report zero samples; no long frames added.
+ On the Thor the title then draws about half as much, but it waits for the results of each frame
+ before going on: Act III chapter 1 fell from 29.2 to 25.6 fps (chapter 5 unchanged at 29.5).
+ Until that wait is understood the setting gpu.xenos.occlusion_query_enable defaults to off
+ (fake results, as before in practice); turn it on to work on this.
+ The first draw after a batch of queries ends the submission, so the GPU has the batch's
+ results long before the rest of the frame is drawn (the title waits for them).
+
+diff --git a/src/gpu/xenos/command_processor.cpp b/src/gpu/xenos/command_processor.cpp
+index 1e33607..bc890bb 100644
+--- a/src/gpu/xenos/command_processor.cpp
++++ b/src/gpu/xenos/command_processor.cpp
+@@ -281,10 +281,11 @@ void CommandProcessor::WorkerThreadMain() {
+       PrepareForWait();
+       const auto idle_begin = std::chrono::steady_clock::now();
+       do {
+-        const int wait_time_ms = 5;
++        const int wait_time_ms = IdleWaitMilliseconds();
+         rex::platform::Wait(write_ptr_index_event_.get(), true,
+                             std::chrono::milliseconds(wait_time_ms));
+         write_ptr_index = write_ptr_index_.load();
++        OnIdleTick();
+       } while (worker_running_ && !HasPendingFns() &&
+                (write_ptr_index == 0xBAADF00D || read_ptr_index_ == write_ptr_index));
+       rex::perf::GetFrameEvents().gpu_idle_us.fetch_add(
+diff --git a/src/gpu/xenos/command_processor.h b/src/gpu/xenos/command_processor.h
+index 49e5819..9a741c6 100644
+--- a/src/gpu/xenos/command_processor.h
++++ b/src/gpu/xenos/command_processor.h
+@@ -263,6 +263,10 @@ class REX_GPU_XENOS_API CommandProcessor : public rex::NonCopyable {
+    */
+   virtual void SyncCoherency();
+   virtual void PrepareForWait();
++  /** Called on the worker after every wait for commands while it has none to execute. */
++  virtual void OnIdleTick() {}
++  /** How long one such wait lasts. Shorter when OnIdleTick has something to watch. */
++  virtual int IdleWaitMilliseconds() { return 5; }
+   virtual void ReturnFromWait();
+ 
+   u32 ExecutePrimaryBuffer(u32 start_index, u32 end_index);
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 6c6e003..481d4dd 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -645,21 +645,18 @@ bool VulkanCommandProcessor::ExecutePacketType3_EVENT_WRITE_ZPD(memory::RingBuff
+       sample_counts->ZFail_A == kQueryFinished || sample_counts->ZFail_B == kQueryFinished;
+   bool is_end = is_end_via_z_pass || is_end_via_z_fail;
+ 
++  // A title may name one address at the begin event and another at the end event (Gears of War 3
++  // does: the result goes to the address of the end event). The result of a query is written
++  // when the GPU has produced it, not here: the title polls the record until the "finished"
++  // marker it wrote there is replaced.
+   if (!is_end) {
+-    if (active_occlusion_query_.valid &&
+-        active_occlusion_query_.sample_count_address != sample_count_addr) {
+-      DisableHostOcclusionQueries();
+-      return write_fallback_result();
+-    }
+     if (!BeginGuestOcclusionQuery(sample_count_addr)) {
+       return write_fallback_result();
+     }
+     return true;
+   }
+ 
+-  if (!active_occlusion_query_.valid ||
+-      active_occlusion_query_.sample_count_address != sample_count_addr) {
+-    DisableHostOcclusionQueries();
++  if (!active_occlusion_query_.valid) {
+     return write_fallback_result();
+   }
+ 
+@@ -3467,6 +3464,12 @@ Shader* VulkanCommandProcessor::LoadShader(xenos::ShaderType shader_type,
+ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index_count,
+                                        IndexBuffer* index_buffer_info, bool major_mode_explicit) {
+   rex::perf::EventTimer draw_timer(rex::perf::GetFrameEvents().draw_us, rex::perf::GetFrameEvents().draws);
++  // The first draw after a batch of occlusion queries: hand the batch to the GPU now, so its
++  // results are there long before the rest of the frame has been drawn. The title waits for them.
++  if (occlusion_queries_ended_in_submission_ && !active_occlusion_query_.valid && submission_open_ &&
++      CanEndSubmissionImmediately()) {
++    EndSubmission(false);
++  }
+ #if REXGPU_FINE_GRAINED_DRAW_SCOPES
+   REX_PROFILE_SCOPE("gpu");
+ #endif  // REXGPU_FINE_GRAINED_DRAW_SCOPES
+@@ -4707,6 +4710,8 @@ void VulkanCommandProcessor::DisableHostOcclusionQueries() {
+     }
+   }
+   active_occlusion_query_ = {};
++  pending_occlusion_queries_.clear();
++  occlusion_query_latest_.clear();
+   occlusion_query_cursor_ = 0;
+   occlusion_query_resources_available_ = false;
+ }
+@@ -4716,12 +4721,19 @@ bool VulkanCommandProcessor::BeginGuestOcclusionQuery(u32 sample_count_address)
+       occlusion_query_pool_ == VK_NULL_HANDLE || occlusion_query_readback_mapping_ == nullptr) {
+     return false;
+   }
+-  if (active_occlusion_query_.valid) {
+-    REXGPU_WARN(
+-        "VulkanCommandProcessor: Occlusion query begin issued while another query is active");
+-    DisableHostOcclusionQueries();
++  if (pending_occlusion_queries_.size() + 2 >= kMaxOcclusionQueries) {
++    // Every host query is waiting for the GPU; this one gets the fake result.
+     return false;
+   }
++  if (active_occlusion_query_.valid) {
++    if (!BeginSubmission(true)) {
++      return false;
++    }
++    EndRenderPass();
++    deferred_command_buffer_.CmdVkEndQuery(occlusion_query_pool_,
++                                           active_occlusion_query_.host_index);
++    active_occlusion_query_ = {};
++  }
+ 
+   u32 host_index = 0;
+   if (!AcquireOcclusionQueryIndex(host_index)) {
+@@ -4764,13 +4776,39 @@ bool VulkanCommandProcessor::EndGuestOcclusionQuery(u32 sample_count_address) {
+       occlusion_query_pool_, host_index, 1, occlusion_query_readback_buffer_,
+       sizeof(u64) * host_index, sizeof(u64), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+ 
+-  if (!EndSubmission(false)) {
+-    return false;
++  // The result is read when this submission has completed (ResolveOcclusionQueries). Ending the
++  // submission and waiting for the GPU here, once per query, stalls the frame.
++  pending_occlusion_queries_.push_back({GetCurrentSubmission(), sample_count_address, host_index});
++  occlusion_query_latest_[sample_count_address] = host_index;
++  occlusion_queries_ended_in_submission_ = true;
++  return true;
++}
++
++void VulkanCommandProcessor::PrepareForWait() {
++  CommandProcessor::PrepareForWait();
++  if (pending_occlusion_queries_.empty()) {
++    return;
+   }
+-  if (!AwaitAllQueueOperationsCompletion()) {
+-    return false;
++  // The title may be waiting for a result that is still in the open submission.
++  if (submission_open_ && pending_occlusion_queries_.back().submission >= GetCurrentSubmission() &&
++      CanEndSubmissionImmediately()) {
++    EndSubmission(false);
++  }
++  CheckSubmissionFenceAndDeviceLoss(0);
++}
++
++void VulkanCommandProcessor::OnIdleTick() {
++  if (!pending_occlusion_queries_.empty()) {
++    CheckSubmissionFenceAndDeviceLoss(0);
+   }
++}
+ 
++void VulkanCommandProcessor::ResolveOcclusionQueries() {
++  if (pending_occlusion_queries_.empty() ||
++      pending_occlusion_queries_.front().submission > submission_completed_ ||
++      occlusion_query_readback_mapping_ == nullptr) {
++    return;
++  }
+   const gpu::vulkan::VulkanDevice* vulkan_device = GetVulkanDevice();
+   const gpu::vulkan::VulkanDevice::Functions& dfn = vulkan_device->GetFunctions();
+   const VkDevice device = vulkan_device->GetDevice();
+@@ -4788,9 +4826,19 @@ bool VulkanCommandProcessor::EndGuestOcclusionQuery(u32 sample_count_address) {
+   }
+ 
+   const u64* results = reinterpret_cast<const u64*>(occlusion_query_readback_mapping_);
+-  u64 samples = NormalizeOcclusionSamples(results[host_index]);
+-  WriteGuestOcclusionResult(sample_count_address, samples);
+-  return true;
++  while (!pending_occlusion_queries_.empty() &&
++         pending_occlusion_queries_.front().submission <= submission_completed_) {
++    const PendingOcclusionQuery query = pending_occlusion_queries_.front();
++    pending_occlusion_queries_.pop_front();
++    // A record the title has reused since for a newer query gets that query's result only.
++    auto latest = occlusion_query_latest_.find(query.sample_count_address);
++    if (latest == occlusion_query_latest_.end() || latest->second != query.host_index) {
++      continue;
++    }
++    occlusion_query_latest_.erase(latest);
++    WriteGuestOcclusionResult(query.sample_count_address,
++                              NormalizeOcclusionSamples(results[query.host_index]));
++  }
+ }
+ 
+ u64 VulkanCommandProcessor::NormalizeOcclusionSamples(u64 samples) const {
+@@ -4906,6 +4954,8 @@ void VulkanCommandProcessor::CheckSubmissionFenceAndDeviceLoss(u64 await_submiss
+ 
+   texture_cache_->CompletedSubmissionUpdated(submission_completed_);
+ 
++  ResolveOcclusionQueries();
++
+   while (!destroy_framebuffers_.empty()) {
+     const auto& destroy_pair = destroy_framebuffers_.front();
+     if (destroy_pair.first > submission_completed_) {
+@@ -4949,7 +4999,9 @@ void VulkanCommandProcessor::CheckSubmissionFenceAndDeviceLoss(u64 await_submiss
+ }
+ 
+ bool VulkanCommandProcessor::CanEndSubmissionImmediately() const {
+-  return !submission_open_ || (!scratch_buffer_used_ && !pipeline_cache_->IsCreatingPipelines());
++  // A host occlusion query has to begin and end in one command buffer.
++  return !submission_open_ || (!scratch_buffer_used_ && !pipeline_cache_->IsCreatingPipelines() &&
++                               !active_occlusion_query_.valid);
+ }
+ 
+ bool VulkanCommandProcessor::BeginSubmission(bool is_guest_command) {
+@@ -5085,6 +5137,13 @@ bool VulkanCommandProcessor::EndSubmission(bool is_swap) {
+   const gpu::vulkan::VulkanDevice::Functions& dfn = vulkan_device->GetFunctions();
+   const VkDevice device = vulkan_device->GetDevice();
+ 
++  if (submission_open_ && active_occlusion_query_.valid && occlusion_query_pool_ != VK_NULL_HANDLE) {
++    // The query cannot continue in the next command buffer; its end event gets the fake result.
++    EndRenderPass();
++    deferred_command_buffer_.CmdVkEndQuery(occlusion_query_pool_, active_occlusion_query_.host_index);
++    active_occlusion_query_ = {};
++  }
++  occlusion_queries_ended_in_submission_ = false;
+   if (submission_open_) {
+     if (fences_free_.empty()) {
+       VkFenceCreateInfo fence_create_info;
+diff --git a/src/gpu/xenos/vulkan/command_processor.h b/src/gpu/xenos/vulkan/command_processor.h
+index a3bf6cc..e8f69d7 100644
+--- a/src/gpu/xenos/vulkan/command_processor.h
++++ b/src/gpu/xenos/vulkan/command_processor.h
+@@ -278,6 +278,9 @@ class VulkanCommandProcessor : public CommandProcessor {
+   void OnGammaRamp256EntryTableValueWritten() override;
+   void OnGammaRampPWLValueWritten() override;
+   void OnPrimaryBufferEnd() override;
++  void PrepareForWait() override;
++  void OnIdleTick() override;
++  int IdleWaitMilliseconds() override { return pending_occlusion_queries_.empty() ? 5 : 1; }
+ 
+   void IssueSwap(u32 frontbuffer_ptr, u32 frontbuffer_width, u32 frontbuffer_height) override;
+ 
+@@ -722,6 +725,19 @@ class VulkanCommandProcessor : public CommandProcessor {
+     u32 host_index = UINT32_MAX;
+     bool valid = false;
+   } active_occlusion_query_;
++  /** Ended guest queries whose result the GPU has not produced yet, oldest first. */
++  struct PendingOcclusionQuery {
++    u64 submission = 0;
++    u32 sample_count_address = 0;
++    u32 host_index = UINT32_MAX;
++  };
++  std::deque<PendingOcclusionQuery> pending_occlusion_queries_;
++  /** The open submission holds ended queries and nothing has been drawn after them yet. */
++  bool occlusion_queries_ended_in_submission_ = false;
++  /** Per guest result address, the host query whose result belongs there (the newest one). */
++  std::unordered_map<u32, u32> occlusion_query_latest_;
++  /** Writes the results of the pending queries whose submission has completed. */
++  void ResolveOcclusionQueries();
+   std::unordered_map<u64, ReadbackBuffer> readback_buffers_;
+   std::unordered_map<u64, ReadbackBuffer> memexport_readback_buffers_;
+ 
+diff --git a/src/gpu/xenos/xenos_settings.h b/src/gpu/xenos/xenos_settings.h
+index 0eab9be..308bdc9 100644
+--- a/src/gpu/xenos/xenos_settings.h
++++ b/src/gpu/xenos/xenos_settings.h
+@@ -80,7 +80,9 @@ class XenosSettings : public SettingOwner {
+   REX_SETTING(bool, clear_memory_page_state, true,
+               "Refresh the page valid state from GPU written memory at frame end. Turning it off "
+               "lowers CPU cost but may break memory coherency");
+-  REX_SETTING(bool, occlusion_query_enable, true, "Enable host occlusion query handling");
++  REX_SETTING(bool, occlusion_query_enable, false,
++              "Answer the title's occlusion queries with real host queries. Off: every query reports "
++              "query_occlusion_fake_sample_count samples, so nothing is ever hidden");
+   REX_SETTING(bool, readback_resolve_half_pixel_offset, false,
+               "When draw resolution scaling is active, sample from the center of each scaled block "
+               "during resolve readback downscale");

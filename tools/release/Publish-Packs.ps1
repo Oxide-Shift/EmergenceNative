@@ -1,0 +1,99 @@
+# Publishes a signed pack set to the project's pack host (service emergence-packs on the server).
+#
+#   .\tools\release\Publish-Packs.ps1                 dry run: checks the set in out\packs and prints what would change
+#   .\tools\release\Publish-Packs.ps1 -Go             uploads and switches players to the new set
+#   .\tools\release\Publish-Packs.ps1 -Set <folder> -Key <public.pem>
+#
+# Every publish needs the owner's go-ahead: it makes the packs downloadable by anyone with the address.
+# Order on the server: new pack files first, the index last (by rename), so a player never reads an index
+# naming files that aren't there yet. The previous index is kept as index.prev.json and the files both
+# indexes name are kept; anything else in the folder is removed.
+# The server address comes from private\frontend-assets\update-index.txt (never in the source).
+param(
+    [string]$Set = (Join-Path $PSScriptRoot '..\..\out\packs'),
+    [string]$Key = (Join-Path $PSScriptRoot '..\..\private\keys\pack-release-public.pem'),
+    [string]$Ssh,   # SSH profile for the server; default: vps_ssh in tools\toolchain.local.json
+    [switch]$Go
+)
+$ErrorActionPreference = 'Stop'
+$R = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+if (-not $Ssh) { $Ssh = (Get-Content (Join-Path $R 'tools\toolchain.local.json') -Raw | ConvertFrom-Json).vps_ssh }
+if (-not $Ssh) { throw 'Set vps_ssh (the SSH profile for the server) in tools\toolchain.local.json, or pass -Ssh.' }
+$Set = (Resolve-Path $Set).Path
+$jdk = (& "$R\tools\py.cmd" -c "import sys; sys.path.insert(0, r'$R\tools'); import env; print(env.load()['jdk'])").Trim()
+$java = Join-Path $jdk 'bin\java.exe'
+$sign = Join-Path $R 'tools\packsign\PackSign.java'
+$url = (Get-Content (Join-Path $R 'private\frontend-assets\update-index.txt') -Raw).Trim()
+$cert = Join-Path $R 'private\frontend-assets\packs-host.pem'
+$remote = '/var/lib/emergence-packs/www/packs'
+$staging = '/var/lib/emergence-packs/staging'
+
+function Test-Signed([string]$file) {
+    & $java "-Djava.io.tmpdir=$R\tmp" $sign verify $Key $file | Out-Null
+    return $LASTEXITCODE -eq 0
+}
+
+# 1. The set is whole and signed with the key the release app trusts.
+$index = Join-Path $Set 'index.json'
+if (-not (Test-Path $index) -or -not (Test-Path "$index.sig")) { throw "No index.json(.sig) in $Set" }
+if (-not (Test-Signed $index)) { throw "index.json is not signed with $(Split-Path $Key -Leaf). Build the set with --key private\keys\pack-release-private.pem." }
+$ix = Get-Content $index -Raw | ConvertFrom-Json
+$files = @('index.json', 'index.json.sig')
+foreach ($p in $ix.packs) {
+    if ($p.url -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*\.zip$') { throw "Pack address must be a bare file name: $($p.url)" }
+    $f = Join-Path $Set $p.url
+    if (-not (Test-Path $f) -or -not (Test-Path "$f.sig")) { throw "Missing $($p.url) or its .sig" }
+    if ((Get-Item $f).Length -ne $p.size) { throw "$($p.url): size differs from the index" }
+    if ((Get-FileHash $f -Algorithm SHA256).Hash -ne $p.sha256.ToUpper()) { throw "$($p.url): SHA-256 differs from the index" }
+    if (-not (Test-Signed $f)) { throw "$($p.url) is not signed with the release key" }
+    $files += $p.url, "$($p.url).sig"
+}
+$mb = [math]::Round((($ix.packs | Measure-Object size -Sum).Sum) / 1MB)
+"Set checked: $($ix.packs.Count) packs, $mb MB, generated $($ix.generated), all signed with $(Split-Path $Key -Leaf)."
+$ix.packs | ForEach-Object { "  {0,-8} {1,-8} {2}  {3:N1} MB" -f $_.kind, $_.id, $_.build, ($_.size / 1MB) }
+
+# 2. What the server has now.
+$now = & curl.exe --silent --max-time 15 --cacert $cert $url
+$live = $null
+if ($LASTEXITCODE -eq 0 -and $now) { try { $live = $now | ConvertFrom-Json } catch {} }
+if ($live) {
+    "Live now: generated $($live.generated)"
+    $live.packs | ForEach-Object { "  {0,-8} {1,-8} {2}" -f $_.kind, $_.id, $_.build }
+} else { "Live now: nothing published." }
+
+if (-not $Go) { "Dry run. Add -Go to publish (owner's go-ahead required)."; return }
+
+# 3. Upload to staging, then put files in place with the index last.
+$list = ($files | Sort-Object -Unique)
+ssh -o BatchMode=yes $Ssh "rm -rf $staging && install -d -m 755 $staging $remote"
+if ($LASTEXITCODE) { throw 'Could not prepare the server.' }
+$paths = $list | ForEach-Object { Join-Path $Set $_ }
+scp -o BatchMode=yes @paths "${Ssh}:$staging/"
+if ($LASTEXITCODE) { throw 'Upload failed; nothing was switched.' }
+$script = @"
+set -e
+cd $staging
+for f in *; do case "`$f" in index.json|index.json.sig) ;; *) chmod 644 "`$f"; mv -f "`$f" $remote/ ;; esac; done
+[ -f $remote/index.json ] && cp -f $remote/index.json $remote/index.prev.json && cp -f $remote/index.json.sig $remote/index.prev.json.sig || true
+chmod 644 index.json index.json.sig
+mv -f index.json.sig $remote/index.json.sig.new && mv -f index.json $remote/index.json.new
+mv -f $remote/index.json.sig.new $remote/index.json.sig && mv -f $remote/index.json.new $remote/index.json
+keep=`$(python3 -c "import json,sys
+names=set()
+for f in ('$remote/index.json','$remote/index.prev.json'):
+    try:
+        for p in json.load(open(f))['packs']: names.update([p['url'], p['url']+'.sig'])
+    except Exception: pass
+print(' '.join(sorted(names)))")
+cd $remote
+for f in *; do case " index.json index.json.sig index.prev.json index.prev.json.sig `$keep " in *" `$f "*) ;; *) rm -f "`$f" ;; esac; done
+rm -rf $staging
+ls -la $remote
+"@
+$script -replace "`r", '' | ssh -o BatchMode=yes $Ssh 'bash -s'
+if ($LASTEXITCODE) { throw 'Switching on the server failed; check the folder by hand.' }
+
+# 4. Read it back the way the app does.
+$back = & curl.exe --silent --max-time 15 --cacert $cert $url | ConvertFrom-Json
+if ($back.generated -ne $ix.generated) { throw 'The server does not serve the new index.' }
+"Published: index generated $($back.generated) is live."

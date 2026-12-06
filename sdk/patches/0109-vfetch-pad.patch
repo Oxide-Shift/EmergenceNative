@@ -1,0 +1,47 @@
+Subject: EN_VFETCH_PAD: a draw can ask for a few bytes past the end of its vertex buffers
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: with the preload on, Gears 2 on the Thor draws a dark column in a cutscene close-up; 0108
+ showed that every preloaded page a draw asked for held exactly what guest memory held (0 stale of
+ 211,000 to 269,000 pages per 5 s), and the column was still there. So the wrong vertices are not in
+ the pages the draw asked for. Hoisting (0034) had the same symptom and needed a guard for draws
+ that read "a little beyond the size they declared". Suspicion: such a draw reads into the next
+ page, which nobody requested for it; what the GPU holds there depends on when some other draw last
+ caused it to be uploaded, and the preload (like hoisting) changes that moment. The same would give
+ one frame of stray triangles without any preload whenever a neighbouring page is refreshed at
+ the wrong time (the Gears 3 stalks and new areas).
+ EN_VFETCH_PAD=<bytes> (environment, default 0 = unchanged): each vertex buffer range a draw
+ requests is lengthened by that many bytes, so the bytes past the end are uploaded with it.
+Reference build, Gears 3 with 64: runs, mid-frame uploads 241 a frame without the preload and 24
+ with it. A TEST SWITCH: whether it removes the column has to be seen on the device.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 905f87e..5207827 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -4503,8 +4503,23 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+                       vfetch_index, vfetch_constant.dword_0, vfetch_constant.dword_1);
+           return false;
+       }
+-      if (!shared_memory_->RequestRangeForDraw(vfetch_constant.address << 2,
+-                                              vfetch_constant.size << 2)) {
++      // EN_VFETCH_PAD=<bytes> (default 0): a draw may read a little past the size its vertex buffer
++      // declares (the last vertex fetched in a wider format than the stride leaves room for). Those
++      // bytes lie in memory the draw never asked for, so what the GPU holds there is whatever some
++      // other draw last caused to be uploaded: usually old and harmless, but when that neighbouring
++      // page is refreshed at a different moment (the preload, hoisting, or simply another draw's
++      // request) the draw gets vertices from another time: one frame of stray triangles or a wrong
++      // quad. With the pad the draw asks for those bytes too and reads what memory holds, as the
++      // console does.
++      static const u32 en_vfetch_pad = [] {
++        const char* value = std::getenv("EN_VFETCH_PAD");
++        return value ? static_cast<u32>(std::strtoul(value, nullptr, 10)) : 0u;
++      }();
++      const u32 en_vfetch_start = vfetch_constant.address << 2;
++      const u32 en_vfetch_size = static_cast<u32>(std::min<u64>(
++          static_cast<u64>(vfetch_constant.size << 2) + en_vfetch_pad,
++          SharedMemory::kBufferSize - std::min<u64>(en_vfetch_start, SharedMemory::kBufferSize)));
++      if (!shared_memory_->RequestRangeForDraw(en_vfetch_start, en_vfetch_size)) {
+         REXGPU_FAIL(false,
+                     "Failed to request vertex buffer at 0x{:08X} (size {}) in the shared "
+                     "memory",

@@ -1,0 +1,55 @@
+Subject: EN_PREPASS_DEPTH_PUSH: depth-only prepass draws pushed back by a few depth units
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-05. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 2's black bars come from its depth-only prepass (either big group left out clears
+ them), and its colour pass draws the same surfaces again with the same compare (greater-equal,
+ depth written). Where two near-coplanar surfaces from the two groups meet, the prepass depth of
+ one can beat the colour depth of the other by a rounding step on the host while the console's
+ were bit-identical. With EN_PREPASS_DEPTH_PUSH=<units> (default 0) a depth-only draw (colour mask
+ 0) writing depth on the depth buffer at EN_SKIP_DEPTH_ONLY_BASE (default 0) gets that many units
+ of the depth format's resolution of depth bias away from passing, so the colour pass always
+ lands on its own prepass. A remedy candidate that leaves nothing out. PC, Gears 3: picture right.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 3f717fc..8277bcb 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -8058,6 +8058,38 @@ void VulkanCommandProcessor::UpdateDynamicState(
+           break;
+       }
+     }
++    // SDK 0150, EN_PREPASS_DEPTH_PUSH=<units> (default 0): a depth-only draw (colour mask 0)
++    // writing depth on the depth buffer at EN_SKIP_DEPTH_ONLY_BASE (default 0) is moved that many
++    // units of the depth format's resolution away from passing, so the colour pass that draws the
++    // same surfaces afterwards with the same compare always lands on its own prepass depth even
++    // when the host rounds the two vertex shaders' positions differently (Gears 2's black bars).
++    {
++      static const f32 en_push = [] {
++        const char* v = std::getenv("EN_PREPASS_DEPTH_PUSH");
++        return v ? static_cast<f32>(std::atof(v)) : 0.0f;
++      }();
++      static const u32 en_push_base = [] {
++        const char* v = std::getenv("EN_SKIP_DEPTH_ONLY_BASE");
++        return v ? static_cast<u32>(std::atoi(v)) : 0u;
++      }();
++      if (en_push != 0.0f && normalized_depth_control.z_enable &&
++          normalized_depth_control.z_write_enable &&
++          !(regs.Get<u32>(xenos::Register::RB_COLOR_MASK) & 0xFFFF) &&
++          static_cast<u32>(regs.Get<xenos::reg::RB_DEPTH_INFO>().depth_base) == en_push_base) {
++        switch (normalized_depth_control.zfunc) {
++          case xenos::CompareFunction::kGreater:
++          case xenos::CompareFunction::kGreaterEqual:
++            depth_bias_constant_factor -= en_push;
++            break;
++          case xenos::CompareFunction::kLess:
++          case xenos::CompareFunction::kLessEqual:
++            depth_bias_constant_factor += en_push;
++            break;
++          default:
++            break;
++        }
++      }
++    }
+     // EN_LOG_DEPTH_BIAS=1: every 5 s, how many draws tested depth without writing it, how many
+     // got the slack and the last constant factor set; in a traced frame (EN_FRAME_TRACE_AT) also
+     // one "EN ftz" line per draw with the bias it ran with.

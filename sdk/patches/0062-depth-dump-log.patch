@@ -1,0 +1,56 @@
+Subject: Diagnosis: log the depth dumps a resolve reads (EN_LOG_DUMPS)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-01. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 1's face and back shadows still test against one raw 2x sample with
+ gpu.vulkan.depth_2x_centre (0041) on. EN_LOG_DUMPS=1 logs the depth dumps by sample count and
+ whether 0041's centre rule is built in (first 40 one by one with base, pitch and rows, then a
+ total every 5 s), to find out whether the resolve the game restores from goes through it.
+ (Replaces an earlier 0062 that centred 2x-to-1x depth transfers; those copy the EDRAM layout
+ faithfully, and it did not change the fault.)
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.cpp b/src/gpu/xenos/vulkan/render_target_cache.cpp
+index caa13d7..b2f40d7 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.cpp
++++ b/src/gpu/xenos/vulkan/render_target_cache.cpp
+@@ -5697,6 +5697,41 @@ bool VulkanRenderTargetCache::DumpRenderTargets(u32 dump_base, u32 dump_row_leng
+     RenderTargetKey rt_key = vulkan_rt.GetKey();
+     DumpPipelineKey pipeline_key = invocation.pipeline_key;
+     VkPipeline pipeline = GetDumpPipeline(pipeline_key);
++    // EN_LOG_DUMPS=1 (diagnosis): depth dumps (the EDRAM copy a resolve reads), by sample count,
++    // and whether 0041's centre rule is built into the pipeline; every 5 s, plus the first 40
++    // one by one with their tile span.
++    {
++      static const bool en_log_dumps = [] {
++        const char* v = std::getenv("EN_LOG_DUMPS");
++        return v && v[0] == '1';
++      }();
++      if (en_log_dumps && rt_key.is_depth) {
++        static std::chrono::steady_clock::time_point since = std::chrono::steady_clock::now();
++        static u64 by_msaa[3] = {}, centred = 0, missing = 0, single = 0;
++        u32 m = static_cast<u32>(rt_key.msaa_samples);
++        by_msaa[m < 3 ? m : 2]++;
++        bool centre = rt_key.msaa_samples == xenos::MSAASamples::k2X &&
++                      command_processor_.GetVulkanSettings().depth_2x_centre.Get();
++        centred += centre;
++        missing += !pipeline;
++        if (single < 40) {
++          ++single;
++          REXGPU_INFO(
++              "EN dump depth: msaa {} base {} pitch {} rows {}+{} "
++              "format {} centre {} pipeline {}",
++              1u << m, static_cast<u32>(rt_key.base_tiles), rt_key.GetPitchTiles(), rectangle.row_first,
++              rectangle.rows,
++              static_cast<u32>(rt_key.resource_format), centre ? 1 : 0, pipeline ? 1 : 0);
++        }
++        auto now = std::chrono::steady_clock::now();
++        if (now - since >= std::chrono::seconds(5)) {
++          REXGPU_INFO("EN dump depth 5 s: 1x {} 2x {} 4x {}; centre rule {}; no pipeline {}",
++                      by_msaa[0], by_msaa[1], by_msaa[2], centred, missing);
++          since = now;
++          by_msaa[0] = by_msaa[1] = by_msaa[2] = centred = missing = 0;
++        }
++      }
++    }
+     if (!pipeline) {
+       all_pipelines_available = false;
+       continue;

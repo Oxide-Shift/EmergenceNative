@@ -1,0 +1,83 @@
+Subject: Start-up: a marker file when the first frame is presented
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-30. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The host application's start-up picture covers the game until the shaders are ready;
+ it needs a firm signal for when the game shows its first frame. The pipeline cache writes an
+ empty <shader storage>/startup_done (next to startup_progress.txt) once, right before the
+ first frame that is presented (frames withheld for missing pipelines do not count), and
+ removes a stale one when its shader storage starts.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 9a26b07..f9dacc5 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -2279,6 +2279,9 @@ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32
+     return;
+   }
+ 
++  // The first frame that will be presented: the host's start-up picture may leave now.
++  pipeline_cache_->MarkFirstFramePresented();
++
+   {
+     // Hitch log: what happened since the last presented frame, when that was long ago.
+     static std::chrono::steady_clock::time_point last_present{};
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index ada2323..79abc09 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -379,7 +379,14 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+   // when that is over. A front end can show a progress bar from it without linking to this
+   // module (the graphics module is loaded by name at run time).
+   const std::filesystem::path startup_progress_path = shader_storage_root / "startup_progress.txt";
+-  auto write_startup_progress = [&startup_progress_path](size_t done, size_t total) {
++  // "startup_done" (empty file) is written when the first frame is presented
++  // (MarkFirstFramePresented); one left by an earlier run is removed here.
++  startup_done_path_ = shader_storage_root / "startup_done";
++  {
++    std::error_code done_error;
++    std::filesystem::remove(startup_done_path_, done_error);
++  }
++  auto write_startup_progress =[&startup_progress_path](size_t done, size_t total) {
+     if (std::FILE* progress =
+             std::fopen(rex::string::PathToUTF8(startup_progress_path).c_str(), "w")) {
+       std::fprintf(progress, "%zu %zu\n", done, total);
+@@ -1237,6 +1244,16 @@ bool VulkanPipelineCache::ConfigurePipeline(
+   return pipeline_out != VK_NULL_HANDLE && pipeline_layout_out != nullptr;
+ }
+ 
++void VulkanPipelineCache::MarkFirstFramePresented() {
++  if (startup_done_written_ || startup_done_path_.empty()) {
++    return;
++  }
++  startup_done_written_ = true;
++  if (std::FILE* done = std::fopen(rex::string::PathToUTF8(startup_done_path_).c_str(), "w")) {
++    std::fclose(done);
++  }
++}
++
+ bool VulkanPipelineCache::IsCreatingPipelines() const {
+   std::lock_guard<std::mutex> lock(creation_request_lock_);
+   if (creation_threads_.empty()) {
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.h b/src/gpu/xenos/vulkan/pipeline_cache.h
+index 0c0ebb7..27ccb02 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.h
++++ b/src/gpu/xenos/vulkan/pipeline_cache.h
+@@ -105,6 +105,9 @@ class VulkanPipelineCache {
+   /** gpu.vulkan.dynamic_draw_state in effect: ConfigurePipeline's draw_state_out must be set at
+    * draw time for every guest pipeline. */
+   bool UsesDynamicDrawState() const { return dynamic_draw_state_; }
++  /** Writes <shader storage>/startup_done once, at the first presented frame: the host
++   * application's start-up picture leaves on it. */
++  void MarkFirstFramePresented();
+   bool IsCreatingPipelines() const;
+   void GetPipelineAndLayoutByHandle(void* handle, VkPipeline& pipeline_out,
+                                     const IPipelineLayoutProvider*& pipeline_layout_out,
+@@ -455,6 +458,8 @@ class VulkanPipelineCache {
+   size_t creation_threads_busy_ = 0;
+   bool startup_loading_ = false;
+   bool dynamic_draw_state_ = false;
++  std::filesystem::path startup_done_path_;
++  bool startup_done_written_ = false;
+   std::unique_ptr<rex::platform::Event> creation_completion_event_;
+   bool creation_completion_set_event_ = false;
+   size_t creation_threads_shutdown_from_ = SIZE_MAX;

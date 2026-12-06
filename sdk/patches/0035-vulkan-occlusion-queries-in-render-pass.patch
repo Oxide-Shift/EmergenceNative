@@ -1,0 +1,195 @@
+Subject: Vulkan occlusion queries inside the render pass
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-29. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Patch 0029 ended the render pass at the begin and at the end of every guest occlusion
+ query, because the query reset and the copy of its result may not be recorded inside a pass.
+ Gears of War 3 issues 100 to 150 queries a frame (each one draw of a 36-index box), so after
+ patch 0034 the queries were the largest remaining source of render passes on a tiled GPU.
+ Now: the reset is recorded with the commands that run ahead of the submission (patch 0034's
+ second deferred command buffer; a free query index has not been used in the open submission),
+ the host query begins inside the render pass of the query's first draw and ends there (a query
+ may begin and end within one pass), a pass that ends first closes the query, and the result
+ copies of a submission are recorded together when it ends. A query without a draw is begun and
+ ended on the spot and reads zero.
+ Reference build, Gears of War 3, one cutscene, medians of 60 frames: 109 render passes a frame
+ at 1,573 draws with 45 copies and 25 transfers (patch 0034 alone: 220 at 2,554 draws; before
+ both: 430). The queries' results are as before (a third of them visible in that scene) and the
+ picture measures the same (pc_look.py). Not measured on a device at the time of writing.
+
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 2d70492..bf42836 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -2998,6 +2998,7 @@ void VulkanCommandProcessor::SubmitBarriersAndEnterRenderTargetCacheRenderPass(
+   }
+ 
+   if (in_render_pass_) {
++    CloseOcclusionQueryBeforePassEnd();
+     if (use_dynamic_rendering) {
+       deferred_command_buffer_.CmdVkEndRendering();
+     } else {
+@@ -3072,6 +3073,7 @@ void VulkanCommandProcessor::SubmitBarriersAndEnterRenderTargetCacheRenderPass(
+   }
+ 
+   if (in_render_pass_) {
++    CloseOcclusionQueryBeforePassEnd();
+     if (use_dynamic_rendering) {
+       deferred_command_buffer_.CmdVkEndRendering();
+     } else {
+@@ -3151,6 +3153,7 @@ void VulkanCommandProcessor::EndRenderPass() {
+   if (!in_render_pass_) {
+     return;
+   }
++  CloseOcclusionQueryBeforePassEnd();
+   if (current_render_pass_ == VK_NULL_HANDLE) {
+     deferred_command_buffer_.CmdVkEndRendering();
+   } else {
+@@ -4028,6 +4031,12 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+       render_target_cache_->GetLastUpdateRenderPass(),
+       render_target_cache_->GetLastUpdateFramebuffer());
+ 
++  if (active_occlusion_query_.valid && !active_occlusion_query_.begun) {
++    // Inside the render pass: a query may begin and end within one pass, and then costs no pass.
++    deferred_command_buffer_.CmdVkBeginQuery(occlusion_query_pool_, active_occlusion_query_.host_index, 0);
++    active_occlusion_query_.begun = true;
++  }
++
+   if (primitive_processing_result.index_buffer_type ==
+           PrimitiveProcessor::ProcessedIndexBufferType::kNone ||
+       shader_32bit_index_dma) {
+@@ -4755,9 +4764,7 @@ bool VulkanCommandProcessor::BeginGuestOcclusionQuery(u32 sample_count_address)
+     if (!BeginSubmission(true)) {
+       return false;
+     }
+-    EndRenderPass();
+-    deferred_command_buffer_.CmdVkEndQuery(occlusion_query_pool_,
+-                                           active_occlusion_query_.host_index);
++    CloseOcclusionQueryBeforePassEnd();
+     active_occlusion_query_ = {};
+   }
+ 
+@@ -4769,11 +4776,12 @@ bool VulkanCommandProcessor::BeginGuestOcclusionQuery(u32 sample_count_address)
+     return false;
+   }
+ 
+-  EndRenderPass();
+-
+-  DeferredCommandBuffer& command_buffer = GetDeferredCommandBuffer();
+-  command_buffer.CmdVkResetQueryPool(occlusion_query_pool_, host_index, 1);
+-  command_buffer.CmdVkBeginQuery(occlusion_query_pool_, host_index, 0);
++  // Neither the reset nor the begin ends the render pass (until 2026-11-29 each query ended it
++  // twice, about 85 extra render passes a frame in Gears of War 3): the reset is recorded with
++  // the commands that run ahead of the submission (the query index is free, so nothing in this
++  // submission has used it), and the query itself begins inside the pass of its first draw.
++  GetDeferredUploadCommandBuffer().CmdVkResetQueryPool(occlusion_query_pool_, host_index, 1);
++  active_occlusion_query_ = {};
+   active_occlusion_query_.sample_count_address = sample_count_address;
+   active_occlusion_query_.host_index = host_index;
+   active_occlusion_query_.valid = true;
+@@ -4790,19 +4798,26 @@ bool VulkanCommandProcessor::EndGuestOcclusionQuery(u32 sample_count_address) {
+   u32 host_index = active_occlusion_query_.host_index;
+   const u32 query_draws = active_occlusion_query_.draws;
+   const u32 query_indices = active_occlusion_query_.indices;
++
++  const bool query_begun = active_occlusion_query_.begun;
++  const bool query_closed = active_occlusion_query_.closed;
+   active_occlusion_query_ = {};
+ 
+   if (!BeginSubmission(true)) {
+     return false;
+   }
+ 
+-  EndRenderPass();
+-
+   DeferredCommandBuffer& command_buffer = GetDeferredCommandBuffer();
+-  command_buffer.CmdVkEndQuery(occlusion_query_pool_, host_index);
+-  command_buffer.CmdVkCopyQueryPoolResults(
+-      occlusion_query_pool_, host_index, 1, occlusion_query_readback_buffer_,
+-      sizeof(u64) * host_index, sizeof(u64), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
++  if (!query_begun) {
++    // Nothing was drawn inside it: an empty query, begun and ended on the spot (both inside
++    // the open pass or both outside one), reads zero samples.
++    command_buffer.CmdVkBeginQuery(occlusion_query_pool_, host_index, 0);
++    command_buffer.CmdVkEndQuery(occlusion_query_pool_, host_index);
++  } else if (!query_closed) {
++    // Still in the pass it began in: any end of that pass would have closed it.
++    command_buffer.CmdVkEndQuery(occlusion_query_pool_, host_index);
++  }
++  // The copy of the result is recorded when the submission ends (it may not be inside a pass).
+ 
+   // The result is read when this submission has completed (ResolveOcclusionQueries). Ending the
+   // submission and waiting for the GPU here, once per query, stalls the frame.
+@@ -4814,6 +4829,28 @@ bool VulkanCommandProcessor::EndGuestOcclusionQuery(u32 sample_count_address) {
+   return true;
+ }
+ 
++void VulkanCommandProcessor::CloseOcclusionQueryBeforePassEnd() {
++  if (active_occlusion_query_.valid && active_occlusion_query_.begun && !active_occlusion_query_.closed) {
++    deferred_command_buffer_.CmdVkEndQuery(occlusion_query_pool_, active_occlusion_query_.host_index);
++    active_occlusion_query_.closed = true;
++  }
++}
++
++void VulkanCommandProcessor::CopyOcclusionQueryResultsOfSubmission() {
++  if (pending_occlusion_queries_.empty() || occlusion_query_pool_ == VK_NULL_HANDLE) {
++    return;
++  }
++  const u64 submission = GetCurrentSubmission();
++  for (auto it = pending_occlusion_queries_.rbegin(); it != pending_occlusion_queries_.rend(); ++it) {
++    if (it->submission != submission) {
++      break;  // pushed in order: everything before belongs to earlier submissions
++    }
++    deferred_command_buffer_.CmdVkCopyQueryPoolResults(
++        occlusion_query_pool_, it->host_index, 1, occlusion_query_readback_buffer_,
++        sizeof(u64) * it->host_index, sizeof(u64), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
++  }
++}
++
+ void VulkanCommandProcessor::PrepareForWait() {
+   CommandProcessor::PrepareForWait();
+   if (pending_occlusion_queries_.empty()) {
+@@ -5263,8 +5300,7 @@ bool VulkanCommandProcessor::EndSubmission(bool is_swap) {
+ 
+   if (submission_open_ && active_occlusion_query_.valid && occlusion_query_pool_ != VK_NULL_HANDLE) {
+     // The query cannot continue in the next command buffer; its end event gets the fake result.
+-    EndRenderPass();
+-    deferred_command_buffer_.CmdVkEndQuery(occlusion_query_pool_, active_occlusion_query_.host_index);
++    CloseOcclusionQueryBeforePassEnd();
+     active_occlusion_query_ = {};
+   }
+   occlusion_queries_ended_in_submission_ = false;
+@@ -5396,6 +5432,7 @@ bool VulkanCommandProcessor::EndSubmission(bool is_swap) {
+     }
+ 
+     SubmitBarriers(true);
++    CopyOcclusionQueryResultsOfSubmission();
+ 
+     REX_ASSERT(!command_buffers_writable_.empty());
+     CommandBuffer command_buffer = command_buffers_writable_.back();
+diff --git a/src/gpu/xenos/vulkan/command_processor.h b/src/gpu/xenos/vulkan/command_processor.h
+index 10ba4cf..a10a6d8 100644
+--- a/src/gpu/xenos/vulkan/command_processor.h
++++ b/src/gpu/xenos/vulkan/command_processor.h
+@@ -733,6 +733,10 @@ class VulkanCommandProcessor : public CommandProcessor {
+     u32 sample_count_address = 0;
+     u32 host_index = UINT32_MAX;
+     bool valid = false;
++    /** The host query has been begun (inside the render pass of the first draw). */
++    bool begun = false;
++    /** It has been ended already, because that render pass ended before the title's query did. */
++    bool closed = false;
+     /** What the title drew inside the query: number of draws, their index counts added up. */
+     u32 draws = 0;
+     u32 indices = 0;
+@@ -773,6 +777,10 @@ class VulkanCommandProcessor : public CommandProcessor {
+   std::unordered_map<u32, u32> occlusion_last_result_;
+   /** Answers the pending queries from the last known results when the title says it cannot wait. */
+   void AnswerOverdueOcclusionQueries();
++  /** Ends the host query of the active guest query if it is open; call before a render pass ends. */
++  void CloseOcclusionQueryBeforePassEnd();
++  /** Records the result copies of the queries ended in the open submission (outside a pass). */
++  void CopyOcclusionQueryResultsOfSubmission();
+   void LogOcclusionEarlyAnswers();
+   std::unordered_map<u64, ReadbackBuffer> readback_buffers_;
+   std::unordered_map<u64, ReadbackBuffer> memexport_readback_buffers_;

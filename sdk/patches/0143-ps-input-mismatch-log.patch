@@ -1,0 +1,41 @@
+Subject: EN_LOG_PS_INPUT_MISMATCH: the shader pairs whose pixel shader reads unwritten interpolators
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-05. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The owner's Gears 2 play (set 0651) showed a long black triangle in a fixed place on the
+ screen outdoors; his log counts 8.5% of draws whose pixel shader reads interpolators the vertex
+ shader does not write ("pixel shader inputs not as its code predicts"), which read 0 here and
+ may not on the console. EN_LOG_PS_INPUT_MISMATCH=1 logs each such vertex/pixel shader pair once
+ (up to 4096), with what the vertex shader writes, what the pixel shader reads and the unwritten
+ mask, so the pair drawing the triangle can be found. Pipeline libraries path only. Diagnostic.
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index 619e104..8935f63 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -1179,6 +1179,26 @@ void VulkanPipelineCache::GetLibraryShaderModifications(
+   library_pixel_masks_.fetch_add(1, std::memory_order_relaxed);
+   if (pixel_mask != pixel_shader.GetReadsInterpolators()) {
+     library_pixel_masks_unpredicted_.fetch_add(1, std::memory_order_relaxed);
++    // SDK 0143, EN_LOG_PS_INPUT_MISMATCH=1: each shader pair whose pixel shader reads
++    // interpolators the vertex shader does not write (they read 0 here), once, with the masks.
++    static const bool en_log = [] {
++      const char* v = std::getenv("EN_LOG_PS_INPUT_MISMATCH");
++      return v && v[0] == '1';
++    }();
++    if (en_log) {
++      static std::mutex en_mutex;
++      static std::vector<u64> en_seen;
++      const u64 key = vertex_shader.GetUcodeDataHash() * 31 + pixel_shader.GetUcodeDataHash();
++      std::lock_guard<std::mutex> lock(en_mutex);
++      if (en_seen.size() < 4096 && std::find(en_seen.begin(), en_seen.end(), key) == en_seen.end()) {
++        en_seen.push_back(key);
++        REXGPU_INFO("EN ps input mismatch: vs {:016X} writes {:04X}, ps {:016X} reads {:04X}, "
++                    "unwritten {:04X}",
++                    vertex_shader.GetUcodeDataHash(), vertex_shader.GetWritesInterpolators(),
++                    pixel_shader.GetUcodeDataHash(), pixel_shader.GetReadsInterpolators(),
++                    pixel_shader.GetReadsInterpolators() & ~pixel_mask);
++      }
++    }
+   }
+ }
+ 

@@ -1,0 +1,32 @@
+Subject: Preload: only pages a draw needed as vertex or index data are uploaded at the start of a frame
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 2's Leviathan cutscene on the Thor shows a dark slab at the top left of a close-up,
+ every other frame for about 2 s, with EN_PRELOAD_UPLOADS=1 (set 1608) and not without it (set 0727);
+ the reference build does not show it. 0100 counted every requested range as "needed lately",
+ including the destinations of resolves and memory exports, which the GPU writes and whose CPU copy
+ is stale: after a write nearby made such a page invalid, the preload put the old CPU memory over
+ what the GPU had resolved there. Now only RequestRangeForDraw (a draw's vertex and index data)
+ marks pages for the preload; everything else is uploaded where it is asked for, as before 0100.
+ This is the suspected cause, NOT YET CONFIRMED on the device.
+Reference build, Gears 3 "Anchored": uploads in the middle of a frame still 206 -> 23 a frame
+ with the preload on, about 1,000 pages preloaded a frame, as before the change.
+diff --git a/src/gpu/xenos/shared_memory.cpp b/src/gpu/xenos/shared_memory.cpp
+index f85e6e1..a7f62ec 100644
+--- a/src/gpu/xenos/shared_memory.cpp
++++ b/src/gpu/xenos/shared_memory.cpp
+@@ -506,7 +506,12 @@ bool SharedMemory::RequestRanges(const std::pair<u32, u32>* ranges, size_t count
+     }
+   }
+ 
+-  if (EnPreloadOn()) {
++  // Only a draw's vertex and index data counts as "needed" for the preload. A range requested as
++  // the destination of a resolve or a memory export is written by the GPU: its CPU copy is stale,
++  // and uploading it at the start of a frame after a write nearby put old memory over what the
++  // GPU had resolved there (Gears 2, Leviathan cutscene: a dark slab at the top left of a
++  // close-up, with preload on only). Texture loads keep their own path as well.
++  if (EnPreloadOn() && en_hold_this_request) {
+     if (!en_page_age) {
+       en_page_age = new std::vector<u8>(kBufferSize >> page_size_log2_, 255);
+     }

@@ -1,0 +1,203 @@
+Subject: EN_TILE_MERGE=count: how much of a second screen tile repeats the first
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 2 draws its base pass once per screen tile, because 1280x720 with 2x does not fit
+ the console's EDRAM: at the owner's heaviest spot (atrium balcony) 736 of 1,348 draws are the two
+ tiles and the second is an exact replay of the first; on the Thor that spot is 4,300 draws at 99%
+ GPU and 23 to 26 fps. The host's targets for such a surface are already 1,024 rows tall, so the
+ first tile could be drawn over all rows and the replay skipped. Step 1, which changes nothing
+ in the picture: every draw to a multisampled surface gets a signature of what decides its result
+ (shaders, primitive and index buffer, the render state registers except the window offset and
+ the window scissor, the constants and fetch constants its shaders use); draws with the window
+ shifted (the second tile) are looked up among the unshifted draws of the same frame. Logged
+ every 5 s: EN tiles 5 s: A draws ... with the window not shifted, B with it shifted, C of those the
+ same as a first-tile draw (indices). C against B is what a merge could save; B minus C must still
+ be drawn.
+ For the first 24 second-tile draws that find no twin, the first-tile draw with the same shaders
+ and index buffer is looked up and the registers that differ are listed ("EN tiles: second-tile
+ draw ... differs from its first-tile twin in: state 2080: .. -> .."), to find what else the title
+ changes between the tiles.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 035c8a9..2e9ade4 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -11,6 +11,7 @@
+ 
+ #include <algorithm>
+ #include <array>
++#include <unordered_map>
+ #include <unordered_set>
+ #include <bit>
+ #include <cstdlib>
+@@ -4474,6 +4475,170 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     return draw_fail("update_bindings");
+   }
+ 
++  {
++    // EN_TILE_MERGE=count (step 1, nothing drawn differently): a 1280x720 surface with 2x does not
++    // fit the console's EDRAM, so a title draws its base pass once per screen tile: rows 0-511,
++    // then the window shifted up (PA_SC_WINDOW_OFFSET y below zero) for the rest. Every draw to a
++    // multisampled surface gets a signature of everything that decides its result except the window
++    // offset and the window scissor; the second tile's draws are looked up among the first tile's
++    // of the same frame. A match is a draw the host could have drawn once over all rows.
++    static const bool en_tile_count = [] {
++      const char* value = std::getenv("EN_TILE_MERGE");
++      return value && *value && *value != '0';
++    }();
++    if (en_tile_count &&
++        regs.Get<xenos::reg::RB_SURFACE_INFO>().msaa_samples != xenos::MSAASamples::k1X) {
++      static std::unordered_set<u64> en_first_tile;
++      static u64 en_tile_frame = UINT64_MAX;
++      static u64 en_a = 0, en_b = 0, en_b_same = 0, en_b_indices = 0, en_b_same_indices = 0;
++      static auto en_tile_logged = std::chrono::steady_clock::now();
++      if (en_tile_frame != frame_current_) {
++        en_tile_frame = frame_current_;
++        en_first_tile.clear();
++      }
++      // For telling what differs when a second-tile draw finds no twin: the same words, kept per
++      // part (0 render state registers, 1 bool and loop, 2 float constants, 3 fetch constants) with
++      // the register each came from, for the first-tile draw of every mesh.
++      struct EnTileParts {
++        std::vector<std::pair<u32, u32>> words[4];
++      };
++      static std::unordered_map<u64, EnTileParts> en_first_tile_parts;
++      static u32 en_tile_reports = 0;
++      if (en_first_tile.empty()) {
++        en_first_tile_parts.clear();
++      }
++      EnTileParts en_parts;
++      auto en_keep = [&](u32 part, u32 reg, u32 count) {
++        for (u32 k = 0; k < count; ++k) {
++          en_parts.words[part].emplace_back(reg + k, regs.values[reg + k]);
++        }
++      };
++      XXH3_state_t state;
++      XXH3_64bits_reset(&state);
++      const u64 shader_hashes[2] = {vertex_shader->GetUcodeDataHash(),
++                                    pixel_shader ? pixel_shader->GetUcodeDataHash() : 0};
++      XXH3_64bits_update(&state, shader_hashes, sizeof(shader_hashes));
++      const u32 draw_words[5] = {static_cast<u32>(prim_type), index_count,
++                                 index_buffer_info ? index_buffer_info->guest_base : 0,
++                                 index_buffer_info ? static_cast<u32>(index_buffer_info->format) : 0,
++                                 index_buffer_info ? static_cast<u32>(index_buffer_info->length) : 0};
++      XXH3_64bits_update(&state, draw_words, sizeof(draw_words));
++      // The render state block, without the window offset and the window scissor.
++      const u32 skip[3] = {std::to_underlying(xenos::Register::PA_SC_WINDOW_OFFSET),
++                           std::to_underlying(xenos::Register::PA_SC_WINDOW_SCISSOR_TL),
++                           std::to_underlying(xenos::Register::PA_SC_WINDOW_SCISSOR_BR)};
++      for (u32 reg = 0x2000; reg < 0x2400; ++reg) {
++        // 0x2203 is the hierarchical Z control and 0x21F9 the event initiator: the title sets them
++        // differently per tile (Gears 2, atrium: 2203 00000013 -> 14000012 in every second-tile
++        // draw, 21F9 0x19 -> 0x0F in a third), and neither changes what this host draws.
++        if (reg == skip[0] || reg == skip[1] || reg == skip[2] || reg == 0x2203 || reg == 0x21F9) {
++          continue;
++        }
++        XXH3_64bits_update(&state, &regs.values[reg], sizeof(u32));
++        en_keep(0, reg, 1);
++      }
++      en_keep(1, std::to_underlying(xenos::Register::SHADER_CONSTANT_BOOL_000_031),
++              std::to_underlying(xenos::Register::SHADER_CONSTANT_LOOP_31) -
++                  std::to_underlying(xenos::Register::SHADER_CONSTANT_BOOL_000_031) + 1);
++      XXH3_64bits_update(&state,
++                         &regs.values[std::to_underlying(xenos::Register::SHADER_CONSTANT_BOOL_000_031)],
++                         sizeof(u32) * (std::to_underlying(xenos::Register::SHADER_CONSTANT_LOOP_31) -
++                                        std::to_underlying(xenos::Register::SHADER_CONSTANT_BOOL_000_031) + 1));
++      const u32 float_base = std::to_underlying(xenos::Register::SHADER_CONSTANT_000_X);
++      const u32 fetch_base = std::to_underlying(xenos::Register::SHADER_CONSTANT_FETCH_00_0);
++      for (u32 stage = 0; stage < 2; ++stage) {
++        const VulkanShader* shader = stage ? pixel_shader : vertex_shader;
++        if (!shader) {
++          continue;
++        }
++        const Shader::ConstantRegisterMap& map = shader->GetConstantRegisterMap();
++        for (u32 word = 0; word < 4; ++word) {
++          u64 bits = map.float_bitmap[word];
++          while (bits) {
++            u32 bit;
++            rex::bit_scan_forward(bits, &bit);
++            bits &= bits - 1;
++            XXH3_64bits_update(&state, &regs.values[float_base + (stage * 256 + word * 64 + bit) * 4],
++                               sizeof(u32) * 4);
++            en_keep(2, float_base + (stage * 256 + word * 64 + bit) * 4, 4);
++          }
++        }
++        for (u32 word = 0; word < 3; ++word) {
++          u32 bits = map.vertex_fetch_bitmap[word];
++          while (bits) {
++            u32 bit;
++            rex::bit_scan_forward(bits, &bit);
++            bits &= bits - 1;
++            XXH3_64bits_update(&state, &regs.values[fetch_base + (word * 32 + bit) * 2], sizeof(u32) * 2);
++            en_keep(3, fetch_base + (word * 32 + bit) * 2, 2);
++          }
++        }
++        for (const Shader::TextureBinding& texture : shader->GetTextureBindings()) {
++          XXH3_64bits_update(&state, &regs.values[fetch_base + texture.fetch_constant * 6],
++                             sizeof(u32) * 6);
++          en_keep(3, fetch_base + texture.fetch_constant * 6, 6);
++        }
++      }
++      const u64 signature = XXH3_64bits_digest(&state);
++      const u64 en_mesh = XXH3_64bits(shader_hashes, sizeof(shader_hashes)) ^
++                          XXH3_64bits(draw_words, sizeof(draw_words));
++      if (regs.Get<xenos::reg::PA_SC_WINDOW_OFFSET>().window_y_offset == 0) {
++        en_first_tile.insert(signature);
++        en_first_tile_parts.emplace(en_mesh, std::move(en_parts));
++        ++en_a;
++      } else {
++        ++en_b;
++        en_b_indices += index_count;
++        if (en_first_tile.count(signature)) {
++          ++en_b_same;
++          en_b_same_indices += index_count;
++        } else if (en_tile_reports < 24) {
++          // The first-tile draw of the same shaders and index buffer, and what differs from it.
++          auto twin = en_first_tile_parts.find(en_mesh);
++          if (twin == en_first_tile_parts.end()) {
++            ++en_tile_reports;
++            REXGPU_INFO("EN tiles: a second-tile draw (vs {:016X}, {} indices) has no first-tile draw with "
++                        "the same shaders and index buffer", shader_hashes[0], index_count);
++          } else {
++            static const char* const part_names[4] = {"state", "bool/loop", "float", "fetch"};
++            std::string text;
++            for (u32 part = 0; part < 4; ++part) {
++              const auto& first = twin->second.words[part];
++              const auto& second = en_parts.words[part];
++              u32 shown = 0, differing = 0;
++              for (size_t k = 0; k < second.size() && k < first.size(); ++k) {
++                if (first[k] != second[k]) {
++                  ++differing;
++                  if (shown < 6) {
++                    ++shown;
++                    text += std::format(" {} {:04X}: {:08X} -> {:08X};", part_names[part], second[k].first,
++                                        first[k].second, second[k].second);
++                  }
++                }
++              }
++              if (first.size() != second.size()) {
++                text += std::format(" {} lists differ in length;", part_names[part]);
++              } else if (differing > shown) {
++                text += std::format(" {} more in {};", differing - shown, part_names[part]);
++              }
++            }
++            ++en_tile_reports;
++            REXGPU_INFO("EN tiles: second-tile draw vs {:016X}, {} indices, differs from its first-tile "
++                        "twin in:{}", shader_hashes[0], index_count, text.empty() ? " nothing kept" : text);
++          }
++        }
++      }
++      const auto en_tile_now = std::chrono::steady_clock::now();
++      if (en_tile_now - en_tile_logged > std::chrono::seconds(5)) {
++        en_tile_logged = en_tile_now;
++        REXGPU_INFO("EN tiles 5 s: {} draws to multisampled surfaces with the window not shifted, {} with it "
++                    "shifted (a second tile), {} of those the same as a first-tile draw of the frame "
++                    "({} of {} indices)",
++                    en_a, en_b, en_b_same, en_b_same_indices, en_b_indices);
++        en_a = en_b = en_b_same = en_b_indices = en_b_same_indices = 0;
++      }
++    }
++  }
+   {
+     // EN_VFETCH_LOG=1 (diagnostic): does a draw read past the size its vertex buffers declare? For
+     // each binding the vertex shader fetches from: the highest vertex index the draw can reach

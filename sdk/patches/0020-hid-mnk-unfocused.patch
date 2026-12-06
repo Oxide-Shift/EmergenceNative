@@ -1,0 +1,66 @@
+Subject: Diagnostics: hid.mnk_unfocused keeps keyboard-as-gamepad input active without focus
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-27. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The input system drops keyboard and mouse input while the window is not focused or the
+ UI has not captured input. Unattended test runs put the game in a background window and feed
+ key events through IInputSystem::OnInputEvent (the title host's scripted input). New setting
+ hid.mnk_unfocused (default false): when on, losing focus does not clear the keyboard state
+ and the keyboard source stays active. Nothing changes when the setting is off.
+
+
+diff --git a/include/rex/hid/input_system.h b/include/rex/hid/input_system.h
+index 9aef69e..b082378 100644
+--- a/include/rex/hid/input_system.h
++++ b/include/rex/hid/input_system.h
+@@ -43,6 +43,9 @@ class REX_HID_API InputSettings final : public SettingOwner {
+   REX_SETTING(bool, mnk_mouse, false, "The mouse moves the right stick");
+   REX_SETTING(f64, mnk_sensitivity, 1.0, "Mouse to stick sensitivity", Range{0.01, 100.0});
+   REX_SETTING(bool, mnk_passthrough, false, "Keys reach the title as keystrokes");
++  REX_SETTING(bool, mnk_unfocused, false,
++              "Diagnostics: keyboard and mouse input stays active while the window is not focused "
++              "(for test rigs that post key messages to a background window)");
+ };
+ 
+ /**
+diff --git a/src/hid/input_system.cpp b/src/hid/input_system.cpp
+index 5ec15f9..43e0b9b 100644
+--- a/src/hid/input_system.cpp
++++ b/src/hid/input_system.cpp
+@@ -82,6 +82,8 @@ struct InputSystem::State {
+ 
+   std::atomic<bool> focused{true};
+   std::atomic<bool> captured{true};
++  /** Mirrors the mnk_unfocused setting: keyboard and mouse count even without focus or capture. */
++  std::atomic<bool> unfocused_ok{false};
+   std::array<std::atomic<u64>, 4> keys{};
+   std::atomic<u32> buttons{0};
+   std::atomic<f32> x{0.0f};
+@@ -101,7 +103,8 @@ struct InputSystem::State {
+   u64 pointer_serial = 0;
+ 
+   bool IsActive() const {
+-    return focused.load(std::memory_order_relaxed) && captured.load(std::memory_order_relaxed);
++    return unfocused_ok.load(std::memory_order_relaxed) ||
++           (focused.load(std::memory_order_relaxed) && captured.load(std::memory_order_relaxed));
+   }
+ 
+   void RefreshDevicesLocked(std::vector<ConnectionEvent>& events);
+@@ -565,6 +568,7 @@ void InputSystem::ReleaseUIBlock() {
+ void InputSystem::OnInputEvent(InputEvent& event) {
+   using Type = InputEvent::Type;
+   State& state = *state_;
++  state.unfocused_ok.store(GetSettings().mnk_unfocused.Get(), std::memory_order_relaxed);
+   InputEvent forwarded = event;
+   switch (event.type) {
+     case Type::kKeyDown:
+@@ -624,6 +628,9 @@ void InputSystem::OnInputEvent(InputEvent& event) {
+       state.focused.store(true, std::memory_order_relaxed);
+       break;
+     case Type::kFocusLost:
++      if (GetSettings().mnk_unfocused.Get()) {
++        break;
++      }
+       state.focused.store(false, std::memory_order_relaxed);
+       for (auto& word : state.keys) {
+         word.store(0, std::memory_order_relaxed);

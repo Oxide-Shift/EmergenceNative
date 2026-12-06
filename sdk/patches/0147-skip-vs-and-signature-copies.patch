@@ -1,0 +1,115 @@
+Subject: EN_SKIP_VS diagnostic; frame signature counts watched draws per copy; copy trace lines carry the scissor
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-05. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: (1) Gears 2's frame trace finds a per-object stencil shadow pass (a box volume, vs
+ 6C5E1DC495A6B168, then a shading pass where stencil is set, vs B5A1208D037C2F4F) whose
+ screen-space shape fits the owner's black bars. EN_SKIP_VS=<hex>[,<hex>...] leaves out the draws
+ of the listed vertex shaders (DIAGNOSTIC ONLY: the picture is incomplete), so a Thor A/B can
+ tell whether that pass draws the bar; logged "EN skip vs 5 s". (2) Gears 1's dump shows its
+ light projections trading places between frames; the "EN fs" line now also lists, per copy
+ (resolve) index of the frame, how many watched draws fell after it ("per copy 3:4 5:4 ..."), so a
+ projection moving across a light's resolve shows. (3) "EN ft ... copy" lines add the window
+ scissor and offset; the kill-vertex switch (0146) logs each vertex shader it applies to.
+diff --git a/src/gpu/xenos/pipeline/shader/spirv_translator.cpp b/src/gpu/xenos/pipeline/shader/spirv_translator.cpp
+index a491119..6ae0b51 100644
+--- a/src/gpu/xenos/pipeline/shader/spirv_translator.cpp
++++ b/src/gpu/xenos/pipeline/shader/spirv_translator.cpp
+@@ -10,6 +10,8 @@
+  */
+ 
+ #include <algorithm>
++#include <atomic>
++#include <rex/logging/log_category.h>
+ #include <cstddef>
+ #include <cstdint>
+ #include <memory>
+@@ -1615,6 +1617,11 @@ void SPIRVShaderTranslator::StartVertexOrTessEvalShaderBeforeMain() {
+         (GetCurrentShader().GetWritesPointSizeEdgeFlagKillVertex() & 0b100)) {
+       en_kill_vertex_clip_ = true;
+       ++clip_distance_count;
++      static std::atomic<u32> en_logged{0};
++      if (en_logged.fetch_add(1, std::memory_order_relaxed) < 64) {
++        REXGPU_INFO("EN kill vertex clip: vertex shader {:016X} kills vertices; clipped instead of NaN w",
++                    GetCurrentShader().GetUcodeDataHash());
++      }
+     }
+   }
+   std::vector<spv::Id> struct_per_vertex_members;
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index f5f180f..1cb72f5 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -184,6 +184,11 @@ struct EnFrameSignature {
+   std::vector<u64> watched;
+   u64 frame = 0, draws = 0, indices = 0, hash = 1469598103934665603ull;
+   u64 watched_draws = 0, watched_hash = 1469598103934665603ull;
++  // SDK 0147: copies (resolves) so far in the frame, and the watched draws counted per copy
++  // index, so it shows between which resolves the watched draws fall ("per copy" in the line).
++  u32 copies = 0;
++  std::vector<std::pair<u32, u32>> watched_per_copy;
++  void Copy() { ++copies; }
+   // SDK 0142, EN_FRAME_SIGNATURE_CONSTANTS=1: the watched draws' float constants (vertex c0-c15,
+   // pixel c0-c15) are hashed too, and each frame a line lists, per watched draw whose constants
+   // differ from the same draw of the frame before, which registers changed (bit k: vertex ck,
+@@ -222,6 +227,11 @@ struct EnFrameSignature {
+     for (u64 w : watched) {
+       if (w == vs || w == ps) {
+         ++watched_draws;
++        if (!watched_per_copy.empty() && watched_per_copy.back().first == copies) {
++          ++watched_per_copy.back().second;
++        } else {
++          watched_per_copy.emplace_back(copies, 1);
++        }
+         Mix(watched_hash, vs);
+         Mix(watched_hash, ps);
+         Mix(watched_hash, (u64(color) << 32) | depth);
+@@ -245,9 +255,17 @@ struct EnFrameSignature {
+     }
+   }
+   void Swap() {
+-    REXGPU_INFO("EN fs frame {}: draws {}, indices {}, hash {:016X} | watched draws {}, hash {:016X}{}",
++    std::string per_copy;
++    for (const auto& [copy, count] : watched_per_copy) {
++      per_copy += std::format(" {}:{}", copy, count);
++    }
++    REXGPU_INFO("EN fs frame {}: draws {}, indices {}, hash {:016X} | watched draws {}, hash {:016X}{}"
++                "{}{}",
+                 frame, draws, indices, hash, watched_draws, watched_hash,
+-                constants ? std::format(", constants {:016X}", constant_hash) : std::string());
++                constants ? std::format(", constants {:016X}", constant_hash) : std::string(),
++                per_copy.empty() ? "" : " | per copy", per_copy);
++    copies = 0;
++    watched_per_copy.clear();
+     if (constants) {
+       if (current.size() == previous.size()) {
+         std::string changes;
+@@ -6113,11 +6131,15 @@ bool VulkanCommandProcessor::IssueCopy() {
+   if (!BeginSubmission(true)) {
+     return false;
+   }
++  if (EnSignature().on) {
++    EnSignature().Copy();
++  }
+   if (en_frame_trace_.on) {
+     const xenos::RegisterFile& tregs = *register_file_;
+     REXGPU_INFO(
+         "EN ft {} copy | control {:08X} dest base {:08X} pitch {:08X} info {:08X} | depth info "
+-        "{:08X} color0 info {:08X} surface {:08X} | depth clear {:08X} color clear {:08X}",
++        "{:08X} color0 info {:08X} surface {:08X} | depth clear {:08X} color clear {:08X} | sc {:08X} "
++        "{:08X} wo {:08X}",
+         en_frame_trace_.n++, tregs.Get<u32>(xenos::Register::RB_COPY_CONTROL),
+         tregs.Get<u32>(xenos::Register::RB_COPY_DEST_BASE),
+         tregs.Get<u32>(xenos::Register::RB_COPY_DEST_PITCH),
+@@ -6126,7 +6148,10 @@ bool VulkanCommandProcessor::IssueCopy() {
+         tregs.Get<u32>(xenos::Register::RB_COLOR_INFO),
+         tregs.Get<u32>(xenos::Register::RB_SURFACE_INFO),
+         tregs.Get<u32>(xenos::Register::RB_DEPTH_CLEAR),
+-        tregs.Get<u32>(xenos::Register::RB_COLOR_CLEAR));
++        tregs.Get<u32>(xenos::Register::RB_COLOR_CLEAR),
++        tregs.Get<u32>(xenos::Register::PA_SC_WINDOW_SCISSOR_TL),
++        tregs.Get<u32>(xenos::Register::PA_SC_WINDOW_SCISSOR_BR),
++        tregs.Get<u32>(xenos::Register::PA_SC_WINDOW_OFFSET));
+   }
+ 
+   // SDK 0114, EN_TILE_MERGE=1: a resolve of the second tile (the window is shifted). In a merged

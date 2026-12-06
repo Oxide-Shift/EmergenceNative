@@ -1,0 +1,190 @@
+Subject: Early shaders: a draw takes over the early thread's translation instead of translating again
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-01. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Since 0071 the early thread translates handed-over shaders with shader objects of its own,
+ and the command processor's thread translated each of them a second time at its first draw (1 to
+ 2 ms each). A level's first frame, which draws hundreds of new shaders, got longer for it
+ (Judgment on the PC: 433 to 466 ms against 282 ms before 0071).
+ - The early thread lists each translation as finished, by microcode hash and modification, once
+   nothing of it or of its shader's bindings changes any more (early_finished_, a short lock).
+ - VulkanPipelineCache::TranslateAnalyzedShader looks the translation up there first and takes
+   it over (SPIRVShaderTranslator::AdoptTranslation: the binary and its validity, and the
+   texture and sampler bindings a first translation leaves on the shader); the shader module and
+   the binding layout ids are then made as after a translation of its own.
+ - The log's early line counts the translations taken over.
+ PC, Gears 3 Act III chapter 1 from an empty cache with the hooks: 905 translations taken over;
+ the level's first frame 366 ms (281 shaders in 284 ms) -> 216 ms (281 in 137 ms); picture as
+ before; 651 pipelines linked at the draw, 2 draws left out.
+diff --git a/src/gpu/xenos/pipeline/shader/spirv_translator.cpp b/src/gpu/xenos/pipeline/shader/spirv_translator.cpp
+index 23116b3..0e7b5f6 100644
+--- a/src/gpu/xenos/pipeline/shader/spirv_translator.cpp
++++ b/src/gpu/xenos/pipeline/shader/spirv_translator.cpp
+@@ -1173,6 +1173,28 @@ std::vector<u8> SPIRVShaderTranslator::CompleteTranslation() {
+   return module_bytes;
+ }
+ 
++bool SPIRVShaderTranslator::AdoptTranslation(Shader::Translation& destination,
++                                             const Shader::Translation& source) {
++  if (!source.IsTranslated() || !source.IsValid() ||
++      source.GetModification() != destination.GetModification()) {
++    return false;
++  }
++  SPIRVShader* destination_shader = dynamic_cast<SPIRVShader*>(&destination.GetShader());
++  const SPIRVShader* source_shader = dynamic_cast<const SPIRVShader*>(&source.GetShader());
++  if (!destination_shader || !source_shader ||
++      destination_shader->GetUcodeDataHash() != source_shader->GetUcodeDataHash()) {
++    return false;
++  }
++  CopyTranslationResult(destination, source);
++  // What PostTranslation leaves on the shader with its first translation.
++  if (!destination_shader->bindings_setup_entered_.test_and_set(std::memory_order_relaxed)) {
++    destination_shader->translated_texture_bindings_ = source_shader->translated_texture_bindings_;
++    destination_shader->sampler_bindings_ = source_shader->sampler_bindings_;
++    destination_shader->used_texture_mask_ = source_shader->used_texture_mask_;
++  }
++  return true;
++}
++
+ void SPIRVShaderTranslator::PostTranslation() {
+   Shader::Translation& translation = GetCurrentTranslation();
+   if (!translation.IsValid()) {
+diff --git a/src/gpu/xenos/pipeline/shader/spirv_translator.h b/src/gpu/xenos/pipeline/shader/spirv_translator.h
+index 8cea124..ec4ad6f 100644
+--- a/src/gpu/xenos/pipeline/shader/spirv_translator.h
++++ b/src/gpu/xenos/pipeline/shader/spirv_translator.h
+@@ -453,6 +453,15 @@ class SPIRVShaderTranslator : public ShaderTranslator {
+                                bool remap_to_0_to_0_5, bool result_as_uint,
+                                spv::Id ext_inst_glsl_std_450);
+ 
++  /**
++   * Takes a translation over from another shader object holding the same microcode (the early
++   * thread's, SDK 0071): the binary and its validity, and, when this shader has none yet, the
++   * texture and sampler bindings a translation leaves on the shader. The source must be
++   * translated and valid, of the same modification, and not be changing meanwhile.
++   */
++  static bool AdoptTranslation(Shader::Translation& destination,
++                               const Shader::Translation& source);
++
+  protected:
+   void Reset() override;
+ 
+diff --git a/src/gpu/xenos/pipeline/shader/translator.h b/src/gpu/xenos/pipeline/shader/translator.h
+index c6b25fa..0dd1325 100644
+--- a/src/gpu/xenos/pipeline/shader/translator.h
++++ b/src/gpu/xenos/pipeline/shader/translator.h
+@@ -84,6 +84,15 @@ class REX_GPU_XENOS_API ShaderTranslator : public rex::NonCopyable {
+   virtual std::vector<u8> CompleteTranslation() { return std::vector<u8>(); }
+ 
+   virtual void PostTranslation() {}
++  /** A finished translation of the same microcode and modification made elsewhere (another
++   * shader object of the same code) is taken over as this translation's result. */
++  static void CopyTranslationResult(Shader::Translation& destination,
++                                    const Shader::Translation& source) {
++    destination.errors_ = source.errors_;
++    destination.translated_binary_ = source.translated_binary_;
++    destination.is_translated_ = source.is_translated_;
++    destination.is_valid_ = source.is_valid_;
++  }
+   void SetHostDisassembly(Shader::Translation& translation, std::string value) {
+     translation.host_disassembly_ = std::move(value);
+   }
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index 3c6c2cb..0f1d675 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -851,6 +851,7 @@ void VulkanPipelineCache::Shutdown() {
+   ProcessDeferredPipelineDestructions(true);
+   DestroyLibraryParts();
+   // The early thread's shader objects (and their modules), after the libraries made of them.
++  early_finished_.clear();
+   early_shader_objects_.clear();
+   early_pixel_modifications_.clear();
+ 
+@@ -1466,7 +1467,29 @@ bool VulkanPipelineCache::TranslateAnalyzedShader(SPIRVShaderTranslator& transla
+                                     rex::perf::GetFrameEvents().shaders_translated);
+   VulkanShader& shader = static_cast<VulkanShader&>(translation.GetShader());
+ 
+-  if (!translator.TranslateAnalyzedShader(translation)) {
++  // gpu.vulkan.early_shaders: the early thread may have translated this microcode in this
++  // form already; its result is taken over instead of translating again (a level's first
++  // frame translated every new shader a second time here, 1 to 2 ms each). The early thread
++  // lists a translation as finished once nothing of it or of its shader's bindings changes
++  // any more, so it is read here without holding anything.
++  bool adopted = false;
++  if (early_shaders_) {
++    const Shader::Translation* early_translation = nullptr;
++    {
++      std::lock_guard<std::mutex> finished(early_objects_lock_);
++      auto early_it = early_finished_.find(
++          std::make_pair(shader.GetUcodeDataHash(), translation.GetModification()));
++      if (early_it != early_finished_.end()) {
++        early_translation = early_it->second;
++      }
++    }
++    if (early_translation) {
++      adopted = SPIRVShaderTranslator::AdoptTranslation(translation, *early_translation);
++    }
++  }
++  if (adopted) {
++    early_adopted_.fetch_add(1, std::memory_order_relaxed);
++  } else if (!translator.TranslateAnalyzedShader(translation)) {
+     REXGPU_FAIL(false, "Shader {:016X} translation failed, marking as ignored",
+                 shader.GetUcodeDataHash());
+   }
+@@ -4122,6 +4145,11 @@ void VulkanPipelineCache::EarlyThread() {
+       early_skipped_.fetch_add(1, std::memory_order_relaxed);
+       return;
+     }
++    {
++      // Finished and not touched again: the command processor's thread may take it over.
++      std::lock_guard<std::mutex> finished(early_objects_lock_);
++      early_finished_[std::make_pair(shader.GetUcodeDataHash(), modification)] = translation;
++    }
+     const size_t textures = shader.GetTextureBindingsAfterTranslation().size();
+     const size_t samplers = shader.GetSamplerBindingsAfterTranslation().size();
+     const IPipelineLayoutProvider* layout =
+@@ -4248,11 +4276,12 @@ void VulkanPipelineCache::LogLibraryCounts() {
+           "translate {}, libraries still to make {} | pipelines not linked at the draw, by "
+           "their pixel shader: never handed over {}, handed over but not translated yet {}, "
+           "handed over in the form asked for (not made in time) {}, handed over in another "
+-          "form {}",
++          "form {} | translations taken over at a draw {}",
+           taken[0], taken[1], early_queued_[0].load(std::memory_order_relaxed),
+           early_queued_[1].load(std::memory_order_relaxed),
+           early_skipped_.load(std::memory_order_relaxed), rex::perf::EarlyShadersWaiting(),
+-          library_work_waiting, early_miss_[0], early_miss_[3], early_miss_[1], early_miss_[2]);
++          library_work_waiting, early_miss_[0], early_miss_[3], early_miss_[1], early_miss_[2],
++          early_adopted_.load(std::memory_order_relaxed));
+     }
+   }
+   const u64 at_draw = library_links_at_draw_.exchange(0, std::memory_order_relaxed);
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.h b/src/gpu/xenos/vulkan/pipeline_cache.h
+index 9a19b58..e2f652f 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.h
++++ b/src/gpu/xenos/vulkan/pipeline_cache.h
+@@ -26,6 +26,7 @@
+ #include <filesystem>
+ #include <fstream>
+ #include <functional>
++#include <map>
+ #include <memory>
+ #include <mutex>
+ #include <queue>
+@@ -467,8 +468,15 @@ class VulkanPipelineCache {
+   bool early_shaders_ = false;
+   std::unique_ptr<rex::platform::Thread> early_thread_;
+   std::atomic<bool> early_thread_stop_{false};
+-  /** The early thread's own shader objects and translations (never used for drawing). */
++  /** The early thread's own shader objects and translations (never used for drawing; only
++   * that thread touches the map). */
+   std::unordered_map<u64, std::unique_ptr<VulkanShader>> early_shader_objects_;
++  /** Its finished translations by (microcode hash, modification), under early_objects_lock_:
++   * the command processor's thread takes one over instead of translating again. A listed
++   * translation and its shader's bindings do not change any more. */
++  std::map<std::pair<u64, u64>, const Shader::Translation*> early_finished_;
++  std::mutex early_objects_lock_;
++  std::atomic<u64> early_adopted_{0};
+   std::atomic<u64> early_taken_[2] = {};
+   std::atomic<u64> early_queued_[2] = {};
+   std::atomic<u64> early_skipped_{0};

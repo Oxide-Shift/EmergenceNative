@@ -1,0 +1,116 @@
+Subject: Start-up: a second marker once the title's first scene frames have been presented
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The owner wants a title to feel good from the moment the start-up picture leaves. A
+ title's first frame with a real scene is long (Gears 3 on the Thor: 233 ms, the title's own
+ work with the command thread idle), about 20 s after startup_done because the logos play first.
+ shaders/startup_3d (empty file) is written at the third presented frame after the first frame
+ with 200 draws or more, 3 s after that frame at the latest, and 120 s after the first presented
+ frame in any case; removed at the next start like startup_done, which is unchanged. A host that
+ waits for it keeps its picture over the title's logos as well: that is the host's choice.
+Reference build, Gears 3: startup_done at 00:16:29, the 115 ms frame at 00:16:50.666, startup_3d
+ right after it.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 6557008..cd85f50 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -2314,7 +2314,8 @@ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32
+   }
+ 
+   // The first frame that will be presented: the host's start-up picture may leave now.
+-  pipeline_cache_->MarkFirstFramePresented();
++  pipeline_cache_->MarkFirstFramePresented(
++      static_cast<u32>(rex::perf::GetFrameEvents().draws.load(std::memory_order_relaxed)));
+ 
+   {
+     // Hitch log: what happened since the last presented frame, when that was long ago.
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index 25fc045..619e104 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -440,6 +440,7 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+   {
+     std::error_code done_error;
+     std::filesystem::remove(startup_done_path_, done_error);
++  std::filesystem::remove(shader_storage_root / "startup_3d", done_error);
+   }
+   auto write_startup_progress =[&startup_progress_path](size_t done, size_t total) {
+     if (std::FILE* progress =
+@@ -1548,13 +1549,46 @@ bool VulkanPipelineCache::ConfigurePipeline(
+   return pipeline_out != VK_NULL_HANDLE && pipeline_layout_out != nullptr;
+ }
+ 
+-void VulkanPipelineCache::MarkFirstFramePresented() {
+-  if (startup_done_written_ || startup_done_path_.empty()) {
++void VulkanPipelineCache::MarkFirstFramePresented(u32 draws) {
++  if (startup_done_path_.empty()) {
+     return;
+   }
+-  startup_done_written_ = true;
+-  if (std::FILE* done = std::fopen(rex::string::PathToUTF8(startup_done_path_).c_str(), "w")) {
+-    std::fclose(done);
++  const auto now = std::chrono::steady_clock::now();
++  if (!startup_done_written_) {
++    startup_done_written_ = true;
++    startup_first_frame_ = now;
++    if (std::FILE* done = std::fopen(rex::string::PathToUTF8(startup_done_path_).c_str(), "w")) {
++      std::fclose(done);
++    }
++  }
++  // "startup_3d": the title's first frames with a real scene have been presented (its logos and
++  // films draw a handful of quads). A title's first such frame is long (Gears 3 on the Thor:
++  // 233 ms of the title's own work), so a host that wants its start-up picture to cover it waits
++  // for this file instead. Written at the third presented frame after the first one with 200
++  // draws or more, 3 s after that frame at the latest, and in any case 120 s after the first frame.
++  if (startup_3d_written_) {
++    return;
++  }
++  if (!startup_3d_seen_) {
++    if (draws >= 200) {
++      startup_3d_seen_ = true;
++      startup_3d_seen_at_ = now;
++      startup_3d_frames_ = 0;
++    }
++  } else {
++    ++startup_3d_frames_;
++  }
++  if ((startup_3d_seen_ &&
++       (startup_3d_frames_ >= 3 || now - startup_3d_seen_at_ > std::chrono::seconds(3))) ||
++      now - startup_first_frame_ > std::chrono::seconds(120)) {
++    startup_3d_written_ = true;
++    std::filesystem::path path = startup_done_path_;
++    path.replace_filename("startup_3d");
++    if (std::FILE* done = std::fopen(rex::string::PathToUTF8(path).c_str(), "w")) {
++      std::fclose(done);
++    }
++    REXGPU_INFO("EN start-up: first scene frames presented {} ms after the first frame",
++                std::chrono::duration_cast<std::chrono::milliseconds>(now - startup_first_frame_).count());
+   }
+ }
+ 
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.h b/src/gpu/xenos/vulkan/pipeline_cache.h
+index b3e99cc..4a8fd91 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.h
++++ b/src/gpu/xenos/vulkan/pipeline_cache.h
+@@ -118,7 +118,7 @@ class VulkanPipelineCache {
+   void SetCreateMissingNow(bool now) { create_missing_now_ = now; }
+   /** Writes <shader storage>/startup_done once, at the first presented frame: the host
+    * application's start-up picture leaves on it. */
+-  void MarkFirstFramePresented();
++  void MarkFirstFramePresented(u32 draws);
+   /**
+    * gpu.vulkan.pipeline_libraries, for a draw with a pixel shader and a plain vertex shader:
+    * the vertex shader outputs every interpolator it writes, at locations that are the
+@@ -619,6 +619,11 @@ class VulkanPipelineCache {
+   bool create_missing_now_ = false;
+   std::filesystem::path startup_done_path_;
+   bool startup_done_written_ = false;
++  bool startup_3d_written_ = false;
++  bool startup_3d_seen_ = false;
++  u32 startup_3d_frames_ = 0;
++  std::chrono::steady_clock::time_point startup_first_frame_;
++  std::chrono::steady_clock::time_point startup_3d_seen_at_;
+   std::unique_ptr<rex::platform::Event> creation_completion_event_;
+   bool creation_completion_set_event_ = false;
+   size_t creation_threads_shutdown_from_ = SIZE_MAX;

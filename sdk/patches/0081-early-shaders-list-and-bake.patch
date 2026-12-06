@@ -1,0 +1,405 @@
+Subject: Early shaders: a list of everything handed over, and its bake into the driver cache
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-01. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The owner's request: a smooth game without having played it first. Keeping a library
+ for every shader of a game in memory is not possible, but the driver's cache on disk can hold
+ them, and a library is rebuilt from it at a fraction of a fresh compile.
+ - gpu.vulkan.early_shaders_record: the early thread writes every shader a title hands over
+   once to <title>.early.list beside the stored shaders, across runs (vertex and pixel
+   microcode, the pixel shader's generated-parameter register, and which were bound as a pair).
+   A sweep that loads every level of a game fills it without playing.
+ - gpu.vulkan.early_shaders_bake: at start-up, once per list (a marker file holds the baked
+   list's size), the libraries of every listed shader are compiled in the forms the hooks
+   will ask for (vertex, pixel alone, pixel as paired) and let go again, in portions of 256
+   shaders; the driver cache is saved after it. Runs on the command processor's thread before
+   any draw.
+ PC, Gears 3, one chapter's list (455 vertex, 829 pixel shaders, 1 MB): 1,418 libraries baked
+ in 1.6 s; the chapter then compiles its libraries again in less time than the first time.
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_settings.h b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+index 98004cc..7c7934b 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_settings.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+@@ -126,6 +126,14 @@ class VulkanSettings : public SettingOwner {
+               "it creates them (at level load, long before the first draw with them) are "
+               "translated and compiled as libraries in the background, so their first draw "
+               "only links. Needs a title that calls rex::perf::EarlyShaderPush");
++  REX_SETTING(bool, early_shaders_record, false,
++              "With early_shaders: every shader a title hands over is written once to a list "
++              "beside the stored shaders (<title>.early.list), across runs; the input of "
++              "early_shaders_bake");
++  REX_SETTING(bool, early_shaders_bake, false,
++              "With early_shaders: at start-up, once per list, the libraries of every shader in "
++              "<title>.early.list are compiled and let go again, so the driver's cache on disk "
++              "holds them and a level that hands them over later rebuilds them from it");
+   REX_SETTING(bool, async_wait_offscreen, true,
+               "With async_skip_draws: a pipeline met for the first time in a draw into a render "
+               "target narrower than the widest one seen (an off-screen pass: a blurred backdrop, "
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index 7982213..5cf1ec7 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -21,14 +21,17 @@
+ #include <cstdio>
+ #include <cstdlib>
+ #include <filesystem>
++#include <fstream>
+ #include <mutex>
+ #include <system_error>
++#include <thread>
+ #include <cstdint>
+ #include <cstring>
+ #include <memory>
+ #include <set>
+ #include <string>
+ #include <string_view>
++#include <unordered_map>
+ #include <utility>
+ #include <vector>
+ 
+@@ -645,6 +648,41 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+                                 sizeof(pipeline_storage_file_header));
+   }
+ 
++  if (early_shaders_) {
++    // The list of handed-over shaders lives beside the stored ones; with early_shaders_bake its
++    // libraries are compiled into the driver's cache here, once per list (a marker file holds
++    // the size of the list that was baked).
++    const std::filesystem::path list_path =
++        shader_storage_shareable_root / std::format("{:08X}.early.list", title_id);
++    {
++      std::lock_guard<std::mutex> lock(early_list_lock_);
++      early_list_path_ = list_path;
++    }
++    std::error_code list_error;
++    const std::uintmax_t list_size = std::filesystem::file_size(list_path, list_error);
++    // (On the command processor's thread, whether or not the caller waits: no draw is
++    // processed before this returns.)
++    if (!list_error && list_size &&
++        command_processor_.GetVulkanSettings().early_shaders_bake.Get()) {
++      std::filesystem::path marker_path = list_path;
++      marker_path += ".baked";
++      std::uintmax_t baked_size = 0;
++      {
++        std::ifstream marker(marker_path);
++        marker >> baked_size;
++      }
++      if (baked_size != list_size) {
++        early_bake_state_.store(1, std::memory_order_release);
++        while (early_bake_state_.load(std::memory_order_acquire) != 2) {
++          std::this_thread::sleep_for(std::chrono::milliseconds(20));
++        }
++        early_bake_state_.store(0, std::memory_order_release);
++        SaveDriverPipelineCache();
++        std::ofstream marker(marker_path, std::ios::trunc);
++        marker << list_size;
++      }
++    }
++  }
+   storage_.cache_root = cache_root;
+   storage_.title_id = title_id;
+ 
+@@ -3862,7 +3900,7 @@ VkPipeline VulkanPipelineCache::GetLibraryPart(u32 part,
+                                                const VkGraphicsPipelineCreateInfo& create_info,
+                                                VkPipelineLayout part_layout,
+                                                bool create_if_missing,
+-                                               const LibraryShaderIds* ids) {
++                                               const LibraryShaderIds* ids, bool keep) {
+   // The key: the bytes of everything this part's state consists of.
+   std::string key;
+   auto add = [&key](const auto& value) {
+@@ -4040,6 +4078,11 @@ VkPipeline VulkanPipelineCache::GetLibraryPart(u32 part,
+                                     &library) != VK_SUCCESS) {
+     return VK_NULL_HANDLE;
+   }
++  if (!keep) {
++    // early_shaders_bake: made for the driver's cache only, and not counted for the log.
++    dfn.vkDestroyPipeline(device, library, nullptr);
++    return VK_NULL_HANDLE;
++  }
+   library_parts_created_[part].fetch_add(1, std::memory_order_relaxed);
+   library_part_us_[part].fetch_add(
+       static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(
+@@ -4112,7 +4155,11 @@ void VulkanPipelineCache::BuildEarlyPart(const PipelineCreationArguments& argume
+     ids.vertex_hash = arguments.early_hash;
+     ids.vertex_modification = arguments.early_modification;
+   }
+-  GetLibraryPart(arguments.early_part, create_info, arguments.early_layout, true, &ids);
++  GetLibraryPart(arguments.early_part, create_info, arguments.early_layout, true, &ids,
++                 !arguments.early_bake);
++  if (arguments.early_bake) {
++    early_bake_jobs_.fetch_sub(1, std::memory_order_relaxed);
++  }
+ }
+ 
+ void VulkanPipelineCache::EarlyThread() {
+@@ -4151,6 +4198,7 @@ void VulkanPipelineCache::EarlyThread() {
+     // need it.
+     return shader->GetDynamicAddressableRegisterCount(0) ? nullptr : shader;
+   };
++  bool baking = false;
+   auto ask = [&](VulkanShader& shader, u64 modification) {
+     const bool pixel = shader.GetType() == xenos::ShaderType::kPixel;
+     if (!asked.emplace(shader.GetUcodeDataHash(), modification).second) {
+@@ -4192,7 +4240,10 @@ void VulkanPipelineCache::EarlyThread() {
+     arguments.early_layout = part_layout;
+     arguments.early_hash = shader.GetUcodeDataHash();
+     arguments.early_modification = modification;
+-    if (pixel) {
++    arguments.early_bake = baking;
++    if (baking) {
++      early_bake_jobs_.fetch_add(1, std::memory_order_relaxed);
++    } else if (pixel) {
+       std::lock_guard<std::mutex> lock(early_lock_);
+       early_pixel_modifications_[arguments.early_hash] = modification;
+     }
+@@ -4201,18 +4252,15 @@ void VulkanPipelineCache::EarlyThread() {
+       library_queue_.push_back(arguments);
+     }
+     creation_request_cond_.notify_all();
+-    early_queued_[pixel ? 1 : 0].fetch_add(1, std::memory_order_relaxed);
++    if (!baking) {
++      early_queued_[pixel ? 1 : 0].fetch_add(1, std::memory_order_relaxed);
++    }
+   };
+ 
+-  rex::perf::EarlyShaders shaders;
+-  while (!early_thread_stop_.load(std::memory_order_relaxed)) {
+-    if (!rex::perf::EarlyShaderPop(&shaders)) {
+-      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+-      continue;
+-    }
++  auto handle = [&](const rex::perf::EarlyShaders& shaders) {
+     u32 interpolators_available = 0xFFFF;
+     if (!shaders.vertex.empty()) {
+-      early_taken_[0].fetch_add(1, std::memory_order_relaxed);
++      early_taken_[0].fetch_add(baking ? 0 : 1, std::memory_order_relaxed);
+       if (VulkanShader* shader = load(xenos::ShaderType::kVertex, shaders.vertex)) {
+         // As GetCurrentVertexShaderModification and GetLibraryShaderModifications give for a
+         // plain triangle draw without user clip planes.
+@@ -4229,7 +4277,7 @@ void VulkanPipelineCache::EarlyThread() {
+       }
+     }
+     if (!shaders.pixel.empty()) {
+-      early_taken_[1].fetch_add(1, std::memory_order_relaxed);
++      early_taken_[1].fetch_add(baking ? 0 : 1, std::memory_order_relaxed);
+       if (VulkanShader* shader = load(xenos::ShaderType::kPixel, shaders.pixel)) {
+         // As for a triangle draw without a generated parameter, alpha test or alpha to
+         // coverage, to a 1x target; the mask is what the shader's own code reads, cut to what
+@@ -4259,6 +4307,180 @@ void VulkanPipelineCache::EarlyThread() {
+         early_skipped_.fetch_add(1, std::memory_order_relaxed);
+       }
+     }
++  };
++
++  // The list of everything handed over (gpu.vulkan.early_shaders_record), kept across runs
++  // beside the stored shaders, and its bake (gpu.vulkan.early_shaders_bake). Records: a u32 kind,
++  // then for a shader (1 vertex, 2 pixel) the pixel shader's generated-parameter register or
++  // -1 as an i32, a u32 word count and the words; for a pair (3) the two microcode hashes.
++  struct ListShader {
++    std::vector<u32> dwords;
++    int param_gen_register = -1;
++  };
++  const bool record = command_processor_.GetVulkanSettings().early_shaders_record.Get();
++  std::filesystem::path list_path;
++  std::set<u64> listed_shaders;
++  std::set<std::pair<u64, u64>> listed_pairs;
++  auto read_list = [&](std::unordered_map<u64, ListShader>* vertex_out,
++                       std::unordered_map<u64, ListShader>* pixel_out) {
++    std::ifstream file(list_path, std::ios::binary);
++    u32 kind;
++    while (file.read(reinterpret_cast<char*>(&kind), sizeof(kind))) {
++      if (kind == 3) {
++        u64 hashes[2];
++        if (!file.read(reinterpret_cast<char*>(hashes), sizeof(hashes))) {
++          break;
++        }
++        listed_pairs.emplace(hashes[0], hashes[1]);
++        continue;
++      }
++      i32 param_gen_register;
++      u32 dword_count;
++      if ((kind != 1 && kind != 2) ||
++          !file.read(reinterpret_cast<char*>(&param_gen_register), sizeof(param_gen_register)) ||
++          !file.read(reinterpret_cast<char*>(&dword_count), sizeof(dword_count)) ||
++          dword_count == 0 || dword_count > (1u << 20)) {
++        break;  // a record cut short by a crash, or not a list
++      }
++      ListShader shader;
++      shader.dwords.resize(dword_count);
++      shader.param_gen_register = param_gen_register;
++      if (!file.read(reinterpret_cast<char*>(shader.dwords.data()), dword_count * sizeof(u32))) {
++        break;
++      }
++      const u64 hash = XXH3_64bits(shader.dwords.data(), dword_count * sizeof(u32));
++      listed_shaders.insert(hash);
++      if (auto* out = kind == 1 ? vertex_out : pixel_out) {
++        out->emplace(hash, std::move(shader));
++      }
++    }
++  };
++  auto have_list_path = [&]() {
++    if (list_path.empty()) {
++      {
++        std::lock_guard<std::mutex> lock(early_list_lock_);
++        list_path = early_list_path_;
++      }
++      if (!list_path.empty() && record) {
++        read_list(nullptr, nullptr);
++      }
++    }
++    return !list_path.empty();
++  };
++  auto record_shaders = [&](const rex::perf::EarlyShaders& shaders) {
++    if (!have_list_path()) {
++      return;  // handed over before the storage was set up
++    }
++    std::ofstream file;
++    auto write_shader = [&](u32 kind, const std::vector<u32>& dwords, i32 param_gen_register) -> u64 {
++      if (dwords.empty()) {
++        return 0;
++      }
++      const u64 hash = XXH3_64bits(dwords.data(), dwords.size() * sizeof(u32));
++      if (listed_shaders.insert(hash).second) {
++        if (!file.is_open()) {
++          file.open(list_path, std::ios::binary | std::ios::app);
++        }
++        const u32 dword_count = static_cast<u32>(dwords.size());
++        file.write(reinterpret_cast<const char*>(&kind), sizeof(kind));
++        file.write(reinterpret_cast<const char*>(&param_gen_register), sizeof(param_gen_register));
++        file.write(reinterpret_cast<const char*>(&dword_count), sizeof(dword_count));
++        file.write(reinterpret_cast<const char*>(dwords.data()), dword_count * sizeof(u32));
++      }
++      return hash;
++    };
++    const u64 hashes[2] = {write_shader(1, shaders.vertex, -1),
++                           write_shader(2, shaders.pixel, shaders.pixel_param_gen_register)};
++    if (hashes[0] && hashes[1] && listed_pairs.emplace(hashes[0], hashes[1]).second) {
++      if (!file.is_open()) {
++        file.open(list_path, std::ios::binary | std::ios::app);
++      }
++      const u32 kind = 3;
++      file.write(reinterpret_cast<const char*>(&kind), sizeof(kind));
++      file.write(reinterpret_cast<const char*>(hashes), sizeof(hashes));
++    }
++  };
++  auto bake = [&]() {
++    // Every listed shader's libraries are compiled once and let go: what stays is the driver's
++    // cache, from which a level that hands the shader over later rebuilds its library at a
++    // fraction of the cost. In portions, so the shader objects of a whole game are never all
++    // alive at once.
++    const auto bake_start = std::chrono::steady_clock::now();
++    std::unordered_map<u64, ListShader> vertex, pixel;
++    if (have_list_path()) {
++      listed_pairs.clear();
++      read_list(&vertex, &pixel);
++    }
++    const std::vector<u32> none;
++    u64 asked_before = 0, handled = 0;
++    auto drain = [&]() {
++      while (early_bake_jobs_.load(std::memory_order_relaxed) &&
++             !early_thread_stop_.load(std::memory_order_relaxed)) {
++        std::this_thread::sleep_for(std::chrono::milliseconds(5));
++      }
++      {
++        std::lock_guard<std::mutex> finished(early_objects_lock_);
++        early_finished_.clear();
++      }
++      early_shader_objects_.clear();
++    };
++    auto one = [&](const ListShader* vertex_shader, const ListShader* pixel_shader) {
++      rex::perf::EarlyShaders shaders;
++      shaders.vertex = vertex_shader ? vertex_shader->dwords : none;
++      shaders.pixel = pixel_shader ? pixel_shader->dwords : none;
++      shaders.pixel_param_gen_register = pixel_shader ? pixel_shader->param_gen_register : -1;
++      handle(shaders);
++      if (!(++handled & 255)) {
++        drain();
++      }
++    };
++    asked_before = asked.size();
++    baking = true;
++    for (const auto& pair : listed_pairs) {
++      auto vertex_it = vertex.find(pair.first);
++      auto pixel_it = pixel.find(pair.second);
++      if (vertex_it != vertex.end() && pixel_it != pixel.end()) {
++        one(&vertex_it->second, &pixel_it->second);
++      }
++    }
++    for (const auto& shader : vertex) {
++      one(&shader.second, nullptr);
++    }
++    for (const auto& shader : pixel) {
++      one(nullptr, &shader.second);  // the form of a pixel shader handed over alone
++    }
++    drain();
++    baking = false;
++    const size_t libraries = asked.size() - asked_before;
++    const size_t pairs = listed_pairs.size();
++    asked.clear();
++    if (!record) {
++      listed_shaders.clear();
++      listed_pairs.clear();
++    }
++    REXGPU_INFO(
++        "EN early shader bake: {} vertex and {} pixel shaders, {} pairs listed; {} libraries "
++        "compiled for the driver's cache in {} ms",
++        vertex.size(), pixel.size(), pairs, libraries,
++        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() -
++                                                              bake_start)
++            .count());
++    early_bake_state_.store(2, std::memory_order_release);
++  };
++
++  rex::perf::EarlyShaders shaders;
++  while (!early_thread_stop_.load(std::memory_order_relaxed)) {
++    if (early_bake_state_.load(std::memory_order_acquire) == 1) {
++      bake();
++    }
++    if (!rex::perf::EarlyShaderPop(&shaders)) {
++      std::this_thread::sleep_for(std::chrono::milliseconds(2));
++      continue;
++    }
++    if (record) {
++      record_shaders(shaders);
++    }
++    handle(shaders);
+   }
+ }
+ 
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.h b/src/gpu/xenos/vulkan/pipeline_cache.h
+index 2016000..3397e47 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.h
++++ b/src/gpu/xenos/vulkan/pipeline_cache.h
+@@ -339,6 +339,8 @@ class VulkanPipelineCache {
+     VkPipelineLayout early_layout = VK_NULL_HANDLE;
+     u64 early_hash = 0;
+     u64 early_modification = 0;
++    /** The part is compiled for the driver's cache only and not kept (early_shaders_bake). */
++    bool early_bake = false;
+   };
+   /** What a shader library is kept by when its stage is a guest shader: the microcode's hash
+    * and the translation's modification (0 hash: by the stage's modules instead). */
+@@ -478,6 +480,13 @@ class VulkanPipelineCache {
+   std::map<std::pair<u64, u64>, const Shader::Translation*> early_finished_;
+   std::mutex early_objects_lock_;
+   std::atomic<u64> early_adopted_{0};
++  /** gpu.vulkan.early_shaders_record / early_shaders_bake: the list's file once the storage is
++   * initialized (under early_list_lock_); the bake asked of the early thread (0 none, 1 asked,
++   * 2 done) and its libraries still to be made. */
++  std::mutex early_list_lock_;
++  std::filesystem::path early_list_path_;
++  std::atomic<int> early_bake_state_{0};
++  std::atomic<u64> early_bake_jobs_{0};
+   std::atomic<u64> early_taken_[2] = {};
+   std::atomic<u64> early_queued_[2] = {};
+   std::atomic<u64> early_skipped_{0};
+@@ -490,7 +499,7 @@ class VulkanPipelineCache {
+   u64 early_miss_[4] = {};
+   VkPipeline GetLibraryPart(u32 part, const VkGraphicsPipelineCreateInfo& create_info,
+                             VkPipelineLayout part_layout, bool create_if_missing,
+-                            const LibraryShaderIds* ids = nullptr);
++                            const LibraryShaderIds* ids = nullptr, bool keep = true);
+   void DestroyLibraryParts();
+   void LogLibraryCounts();
+   bool pipeline_libraries_ = false;

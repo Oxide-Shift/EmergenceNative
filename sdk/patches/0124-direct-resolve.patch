@@ -1,0 +1,634 @@
+Subject: EN_DIRECT_RESOLVE=1: a resolve's rectangle goes straight into the texture it feeds
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: every resolve is read back by one texture load of the WHOLE texture (0120): render
+ target -> EDRAM buffer (dump) -> guest memory (resolve copy) -> scratch buffer (load shader) ->
+ texture. On the Thor that chain is 10 ms of a 48 ms GPU frame in Gears 2's hospital cutscene, 6.3
+ of them the texture loads, which reload 16-18 Mpx a frame for 8.6 Mpx resolved because the shadow
+ atlas is resolved in part 14 times a frame and reloaded in full each time (0118, 0122).
+ With EN_DIRECT_RESOLVE=1 (default off) the dump, which already works out the guest-format bits
+ of every sample, also writes the host texture's texel for each pixel of the resolve rectangle
+ into a staging buffer (a third descriptor set on a second pair of dump pipeline layouts; three
+ more push constants: the span's first tile, the rectangle's origin within it, its size). After
+ the resolve copy has written guest memory as before, the staging buffer is copied into the
+ texture (the rectangle only) and the texture is marked loaded and watched again, so the reload
+ does not happen. Guest memory is still written: anything else that reads it sees what it
+ always did.
+ Taken only when all hold: host render targets, unscaled; the destination is at its origin, not
+ an array; one render target holds the whole source span; one sample (a single-sampled source,
+ or sample 0 or 1 of a 2x one); and a plain 2D texture with that base address and format, in the
+ expected host format, is known from an earlier load after a resolve and is either up to date or
+ covered whole by the rectangle. Kinds: depth D24S8 -> k_24_8 (depth24 / 16777215) and D24FS8 ->
+ k_24_8_FLOAT (20e4 to float32), both R32F; 8888 and 8888 gamma colour -> k_8_8_8_8 without
+ exponent bias, R8G8B8A8, with bytes 0 and 2 exchanged when the resolve's swap bit is set.
+ EN_DIRECT_RESOLVE_KINDS (bit per kind, 2/4 depth, 8/16 8888) and EN_DIRECT_RESOLVE_8888=1 (the
+ other byte order) are for testing. Logged every 5 s: EN direct resolve 5 s: N of M resolves fed
+ their texture directly (Mpx); not taken: not a kind, no texture ready.
+ PC, Gears 3, Abandon Ship: pictures right with depth kinds, with 8888, and with both; the other
+ 8888 byte order gives a blue picture (so the order is settled); 45% of resolved pixels go
+ directly (650 of 1,440 Mpx per 5 s) and textures loaded fall from about 10 to 6 Mpx a frame.
+ Not yet checked: bit-exactness of the k_24_8 value against the load shader's (a last-place
+ difference would not show in a shadow test), the 2x path on a tiling title, any cutscene, the Thor.
+diff --git a/src/gpu/xenos/pipeline/texture/cache.h b/src/gpu/xenos/pipeline/texture/cache.h
+index 6614535..4002e67 100644
+--- a/src/gpu/xenos/pipeline/texture/cache.h
++++ b/src/gpu/xenos/pipeline/texture/cache.h
+@@ -422,6 +422,11 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
+    * @return Texture, or null if the key is unsupported or creation failed.
+    */
+   Texture* FindOrCreateTexture(TextureKey key);
++  /** SDK 0124: the texture of a key if it exists. */
++  Texture* EnFindTexture(TextureKey key) {
++    auto it = textures_.find(key);
++    return it != textures_.end() ? it->second.get() : nullptr;
++  }
+ 
+   static const LoadShaderInfo& GetLoadShaderInfo(LoadShaderIndex load_shader_index) {
+     REX_ASSERT(load_shader_index < kLoadShaderCount);
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.cpp b/src/gpu/xenos/vulkan/render_target_cache.cpp
+index b74ea79..2c42399 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.cpp
++++ b/src/gpu/xenos/vulkan/render_target_cache.cpp
+@@ -790,6 +790,26 @@ bool VulkanRenderTargetCache::Initialize(u32 shared_memory_binding_count) {
+       Shutdown();
+       return false;
+     }
++    {
++      // SDK 0124: the same two layouts with a third set, a storage buffer for host texels.
++      VkDescriptorSetLayout texel_layouts[kDumpDescriptorSetCount + 1];
++      texel_layouts[kDumpDescriptorSetEDRAM] = descriptor_set_layout_storage_buffer_;
++      texel_layouts[kDumpDescriptorSetEnTexels] = command_processor_.GetSingleTransientDescriptorLayout(
++          VulkanCommandProcessor::SingleTransientDescriptorLayout::kStorageBufferCompute);
++      VkPipelineLayoutCreateInfo texel_layout_info = dump_pipeline_layout_create_info;
++      texel_layout_info.setLayoutCount = static_cast<u32>(rex::CountOf(texel_layouts));
++      texel_layout_info.pSetLayouts = texel_layouts;
++      texel_layouts[kDumpDescriptorSetSource] = descriptor_set_layout_sampled_image_;
++      bool created = dfn.vkCreatePipelineLayout(device, &texel_layout_info, nullptr,
++                                                &en_dump_pipeline_layout_texels_color_) == VK_SUCCESS;
++      texel_layouts[kDumpDescriptorSetSource] = descriptor_set_layout_sampled_image_x2_;
++      created = created && dfn.vkCreatePipelineLayout(device, &texel_layout_info, nullptr,
++                                                      &en_dump_pipeline_layout_texels_depth_) == VK_SUCCESS;
++      if (!created) {
++        REXGPU_WARN("VulkanRenderTargetCache: no direct resolve (dump pipeline layouts with texels)");
++        en_dump_pipeline_layout_texels_color_ = en_dump_pipeline_layout_texels_depth_ = VK_NULL_HANDLE;
++      }
++    }
+ 
+     // The console's 2x MSAA sample positions (gpu.vulkan.xenos_2x_sample_locations). On the
+     // console guest sample 0 is the lower left one, (0.25, 0.75) in the pixel, and guest sample
+@@ -1047,6 +1067,10 @@ void VulkanRenderTargetCache::Shutdown(bool from_destructor) {
+                                              direct_resolve_pipeline_layout_depth_);
+   gpu::vulkan::objects::DestroyAndNullHandle(dfn.vkDestroyPipelineLayout, device,
+                                              direct_resolve_pipeline_layout_color_);
++  gpu::vulkan::objects::DestroyAndNullHandle(dfn.vkDestroyPipelineLayout, device,
++                                             en_dump_pipeline_layout_texels_depth_);
++  gpu::vulkan::objects::DestroyAndNullHandle(dfn.vkDestroyPipelineLayout, device,
++                                             en_dump_pipeline_layout_texels_color_);
+   gpu::vulkan::objects::DestroyAndNullHandle(dfn.vkDestroyPipelineLayout, device,
+                                              dump_pipeline_layout_depth_);
+   gpu::vulkan::objects::DestroyAndNullHandle(dfn.vkDestroyPipelineLayout, device,
+@@ -1198,6 +1222,111 @@ bool VulkanRenderTargetCache::Resolve(IPhysicalMemory& memory, VulkanSharedMemor
+       const draw_state::ResolveCopyShaderTraits& copy_shader_info =
+           draw_state::kResolveCopyShaderInfo[static_cast<size_t>(copy_shader)];
+       bool direct_resolved = false;
++      // SDK 0124, EN_DIRECT_RESOLVE=1 (default off): see VulkanTextureCache::EnDirectResolvePrepare.
++      // Taken for: depth to k_24_8 / k_24_8_FLOAT and 8888 colour to k_8_8_8_8 without exponent
++      // bias, from a single-sampled target or one sample of a 2x one, to the origin of the
++      // destination, unscaled. Everything else goes the old way.
++      en_direct_ = EnDirect();
++      VulkanCommandProcessor::ScratchBufferAcquisition en_staging;
++      static const int en_direct_mode = [] {
++        const char* value = std::getenv("EN_DIRECT_RESOLVE");
++        return value && *value ? std::atoi(value) : 0;
++      }();
++      // EN_DIRECT_RESOLVE_KINDS: bit per texel kind (default all); EN_DIRECT_RESOLVE_8888=1 turns
++      // the 8888 byte order the other way round (to settle it against pictures).
++      static const u32 en_direct_kinds = [] {
++        const char* value = std::getenv("EN_DIRECT_RESOLVE_KINDS");
++        return value && *value ? static_cast<u32>(std::atoi(value)) : 0xFFFFFFFFu;
++      }();
++      static const bool en_direct_8888_flip = [] {
++        const char* value = std::getenv("EN_DIRECT_RESOLVE_8888");
++        return value && value[0] == '1';
++      }();
++      static u64 en_direct_done = 0, en_direct_pixels = 0, en_direct_all = 0, en_direct_all_pixels = 0;
++      static u64 en_direct_no_kind = 0, en_direct_no_texture = 0;
++      if (en_direct_mode == 1 && GetPath() == Path::kHostRenderTargets && !draw_resolution_scaled) {
++        const bool depth = resolve_info.IsCopyingDepth();
++        const draw_state::ResolveEDRAMLayout source =
++            depth ? resolve_info.depth_edram_info : resolve_info.color_edram_info;
++        const u32 dest_format = static_cast<u32>(resolve_info.copy_dest_info.copy_dest_format);
++        const u32 select =
++            static_cast<u32>(resolve_info.copy_dest_coordinate_info.copy_sample_select);
++        const u32 width = static_cast<u32>(resolve_info.coordinate_info.width_div_8) * 8;
++        const u32 height = resolve_info.height_div_8 * 8;
++        ++en_direct_all;
++        en_direct_all_pixels += u64(width) * height;
++        u32 texel = 0;
++        if (depth) {
++          if (source.format == static_cast<u32>(xenos::DepthRenderTargetFormat::kD24S8) &&
++              dest_format == static_cast<u32>(xenos::TextureFormat::k_24_8)) {
++            texel = 1;
++          } else if (source.format == static_cast<u32>(xenos::DepthRenderTargetFormat::kD24FS8) &&
++                     dest_format == static_cast<u32>(xenos::TextureFormat::k_24_8_FLOAT)) {
++            texel = 2;
++          }
++        } else if ((source.format == static_cast<u32>(xenos::ColorRenderTargetFormat::k_8_8_8_8) ||
++                    source.format ==
++                        static_cast<u32>(xenos::ColorRenderTargetFormat::k_8_8_8_8_GAMMA)) &&
++                   dest_format == static_cast<u32>(xenos::TextureFormat::k_8_8_8_8) &&
++                   resolve_info.copy_dest_info.copy_dest_exp_bias == 0) {
++          texel = (static_cast<bool>(resolve_info.copy_dest_info.copy_dest_swap) != en_direct_8888_flip)
++                      ? 4
++                      : 3;
++        }
++        const bool single_sample =
++            source.msaa_samples == xenos::MSAASamples::k1X ||
++            (source.msaa_samples == xenos::MSAASamples::k2X && select <= 1);
++        const bool at_origin = !resolve_info.copy_dest_coordinate_info.offset_x_div_8 &&
++                               !resolve_info.copy_dest_coordinate_info.offset_y_div_8 &&
++                               resolve_info.copy_dest_extent_start == resolve_info.copy_dest_base;
++        if (!texel || !(en_direct_kinds & (1u << texel)) || !single_sample || !at_origin ||
++            source.format_is_64bpp || resolve_info.copy_dest_info.copy_dest_array || !width ||
++            !height || width > 0xFFFF || height > 0xFFFF) {
++          ++en_direct_no_kind;
++        } else if (!texture_cache.EnDirectResolvePrepare(resolve_info.copy_dest_base, dest_format,
++                                                         width, height, texel)) {
++          ++en_direct_no_texture;
++        } else {
++          const VkDeviceSize staging_size = (VkDeviceSize(width) * height + 1) * sizeof(u32);
++          en_staging = command_processor_.AcquireScratchGPUBuffer(
++              staging_size, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
++          VkDescriptorSet staging_set = en_staging.GetBuffer() != VK_NULL_HANDLE
++                                            ? command_processor_.AllocateSingleTransientDescriptor(
++                                                  VulkanCommandProcessor::SingleTransientDescriptorLayout::
++                                                      kStorageBufferCompute)
++                                            : VK_NULL_HANDLE;
++          if (staging_set == VK_NULL_HANDLE) {
++            texture_cache.EnDirectResolveCancel();
++            en_staging = VulkanCommandProcessor::ScratchBufferAcquisition();
++          } else {
++            VkDescriptorBufferInfo staging_buffer_info;
++            staging_buffer_info.buffer = en_staging.GetBuffer();
++            staging_buffer_info.offset = 0;
++            staging_buffer_info.range = staging_size;
++            VkWriteDescriptorSet staging_write = {};
++            staging_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
++            staging_write.dstSet = staging_set;
++            staging_write.descriptorCount = 1;
++            staging_write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
++            staging_write.pBufferInfo = &staging_buffer_info;
++            dfn.vkUpdateDescriptorSets(device, 1, &staging_write, 0, nullptr);
++            const u32 x_scale_log2 = 3;  // single sample across, 32 bits a sample
++            const u32 y_scale_log2 =
++                3 + static_cast<u32>(source.msaa_samples >= xenos::MSAASamples::k2X);
++            en_direct_.texel = texel;
++            en_direct_.sample = source.msaa_samples == xenos::MSAASamples::k2X ? select : 0;
++            en_direct_.width = width;
++            en_direct_.height = height;
++            en_direct_.origin_x =
++                (static_cast<u32>(resolve_info.coordinate_info.edram_offset_x_div_8) << x_scale_log2) %
++                xenos::kEDRAMTileWidthSamples;
++            en_direct_.origin_y =
++                (static_cast<u32>(resolve_info.coordinate_info.edram_offset_y_div_8) << y_scale_log2) %
++                xenos::kEDRAMTileHeightSamples;
++            en_direct_.staging_set = staging_set;
++          }
++        }
++      }
+       if (GetPath() == Path::kHostRenderTargets) {
+         en_dump_shift_rows_ = en_shift_rows;
+         if (command_processor_.GetXenosSettings().direct_host_resolve.Get()) {
+@@ -1333,6 +1462,30 @@ bool VulkanRenderTargetCache::Resolve(IPhysicalMemory& memory, VulkanSharedMemor
+ 
+           texture_cache.MarkRangeAsResolved(resolve_info.copy_dest_extent_start,
+                                             resolve_info.copy_dest_extent_length);
++          if (en_direct_.used) {
++            // SDK 0124: the rectangle's texels are in the staging buffer: into the texture.
++            command_processor_.PushBufferMemoryBarrier(
++                en_staging.GetBuffer(), 0, VK_WHOLE_SIZE,
++                en_staging.SetStageMask(VK_PIPELINE_STAGE_TRANSFER_BIT), VK_PIPELINE_STAGE_TRANSFER_BIT,
++                en_staging.SetAccessMask(VK_ACCESS_TRANSFER_READ_BIT), VK_ACCESS_TRANSFER_READ_BIT);
++            texture_cache.EnDirectResolveFinish(en_staging.GetBuffer(), en_direct_.width,
++                                                en_direct_.height);
++            ++en_direct_done;
++            en_direct_pixels += u64(en_direct_.width) * en_direct_.height;
++          }
++          if (en_direct_mode == 1) {
++            static auto en_direct_logged = std::chrono::steady_clock::now();
++            const auto en_direct_now = std::chrono::steady_clock::now();
++            if (en_direct_now - en_direct_logged >= std::chrono::seconds(5)) {
++              en_direct_logged = en_direct_now;
++              REXGPU_INFO("EN direct resolve 5 s: {} of {} resolves fed their texture directly ({:.1f} of "
++                          "{:.1f} Mpx); not taken: {} not a kind it does, {} without a texture ready",
++                          en_direct_done, en_direct_all, en_direct_pixels / 1e6, en_direct_all_pixels / 1e6,
++                          en_direct_no_kind, en_direct_no_texture);
++              en_direct_done = en_direct_pixels = en_direct_all = en_direct_all_pixels = 0;
++              en_direct_no_kind = en_direct_no_texture = 0;
++            }
++          }
+           written_address_out = resolve_info.copy_dest_extent_start;
+           written_length_out = resolve_info.copy_dest_extent_length;
+           rex::perf::GetFrameEvents().resolve_pixels.fetch_add(
+@@ -5350,6 +5503,25 @@ VkPipeline VulkanRenderTargetCache::GetDumpPipeline(DumpPipelineKey key) {
+       builder.createVariable(spv::NoPrecision, spv::StorageClassUniform, type_edram, "xe_edram");
+   builder.addDecoration(edram_buffer, spv::DecorationDescriptorSet, kDumpDescriptorSetEDRAM);
+   builder.addDecoration(edram_buffer, spv::DecorationBinding, 0);
++  // SDK 0124: a second storage buffer, written with the host texture's texel for every pixel of
++  // the resolve rectangle (one uint per pixel, rows of the rectangle's width, and one spare
++  // element at the end that takes whatever falls outside).
++  spv::Id en_texels_buffer = spv::NoResult;
++  if (key.en_texel) {
++    id_vector_temp.clear();
++    id_vector_temp.push_back(builder.makeRuntimeArray(type_uint));
++    builder.addDecoration(id_vector_temp.back(), spv::DecorationArrayStride,
++                          static_cast<int>(sizeof(u32)));
++    spv::Id type_texels = builder.makeStructType(id_vector_temp, "EnTexels");
++    builder.addMemberName(type_texels, 0, "texels");
++    builder.addMemberDecoration(type_texels, 0, spv::DecorationNonReadable);
++    builder.addMemberDecoration(type_texels, 0, spv::DecorationOffset, 0);
++    builder.addDecoration(type_texels, spv::DecorationBufferBlock);
++    en_texels_buffer =
++        builder.createVariable(spv::NoPrecision, spv::StorageClassUniform, type_texels, "en_texels");
++    builder.addDecoration(en_texels_buffer, spv::DecorationDescriptorSet, kDumpDescriptorSetEnTexels);
++    builder.addDecoration(en_texels_buffer, spv::DecorationBinding, 0);
++  }
+   bool source_is_multisampled = key.msaa_samples != xenos::MSAASamples::k1X;
+   bool source_is_uint;
+   if (key.is_depth) {
+@@ -5388,6 +5560,11 @@ VkPipeline VulkanRenderTargetCache::GetDumpPipeline(DumpPipelineKey key) {
+   builder.addMemberName(type_push_constants, kDumpPushConstantOffsets, "offsets");
+   builder.addMemberDecoration(type_push_constants, kDumpPushConstantOffsets, spv::DecorationOffset,
+                               static_cast<int>(sizeof(u32) * kDumpPushConstantOffsets));
++  for (u32 en_member : {u32(kDumpPushConstantEnSpanBase), u32(kDumpPushConstantEnOrigin),
++                        u32(kDumpPushConstantEnSize)}) {
++    builder.addMemberDecoration(type_push_constants, en_member, spv::DecorationOffset,
++                                static_cast<int>(sizeof(u32) * en_member));
++  }
+   builder.addDecoration(type_push_constants, spv::DecorationBlock);
+   spv::Id push_constants =
+       builder.createVariable(spv::NoPrecision, spv::StorageClassPushConstant, type_push_constants,
+@@ -5810,6 +5987,108 @@ VkPipeline VulkanRenderTargetCache::GetDumpPipeline(DumpPipelineKey key) {
+     }
+   }
+ 
++  if (key.en_texel) {
++    // SDK 0124: where this sample falls in the resolve rectangle, and the host texel for it.
++    spv::Id type_bool = builder.makeBoolType();
++    auto en_constant = [&](u32 member) {
++      id_vector_temp.clear();
++      id_vector_temp.push_back(builder.makeIntConstant(static_cast<int>(member)));
++      return builder.createLoad(
++          builder.createAccessChain(spv::StorageClassPushConstant, push_constants, id_vector_temp),
++          spv::NoPrecision);
++    };
++    spv::Id en_span_base = en_constant(kDumpPushConstantEnSpanBase);
++    spv::Id en_origin = en_constant(kDumpPushConstantEnOrigin);
++    spv::Id en_size = en_constant(kDumpPushConstantEnSize);
++    spv::Id const_uint_16_bits = builder.makeUintConstant(16);
++    spv::Id const_uint_ffff = builder.makeUintConstant(0xFFFF);
++    spv::Id en_dest_pitch = builder.createTriOp(spv::OpBitFieldUExtract, type_uint, pitches_constant,
++                                                const_uint_0, const_edram_pitch_tiles_bits);
++    spv::Id en_span_tile =
++        builder.createBinOp(spv::OpISub, type_uint, edram_tile_index_non_wrapped, en_span_base);
++    spv::Id en_span_tile_y = builder.createBinOp(spv::OpUDiv, type_uint, en_span_tile, en_dest_pitch);
++    spv::Id en_span_tile_x = builder.createBinOp(spv::OpUMod, type_uint, en_span_tile, en_dest_pitch);
++    spv::Id en_sample_x = builder.createBinOp(
++        spv::OpISub, type_uint,
++        builder.createBinOp(spv::OpIAdd, type_uint,
++                            builder.createBinOp(spv::OpIMul, type_uint, const_tile_width, en_span_tile_x),
++                            tile_sample_x),
++        builder.createBinOp(spv::OpBitwiseAnd, type_uint, en_origin, const_uint_ffff));
++    spv::Id en_sample_y = builder.createBinOp(
++        spv::OpISub, type_uint,
++        builder.createBinOp(spv::OpIAdd, type_uint,
++                            builder.createBinOp(spv::OpIMul, type_uint, const_tile_height, en_span_tile_y),
++                            tile_sample_y),
++        builder.createBinOp(spv::OpShiftRightLogical, type_uint, en_origin, const_uint_16_bits));
++    spv::Id en_pixel_x = en_sample_x, en_pixel_y = en_sample_y;
++    spv::Id en_width = builder.createBinOp(spv::OpBitwiseAnd, type_uint, en_size, const_uint_ffff);
++    spv::Id en_height =
++        builder.createBinOp(spv::OpShiftRightLogical, type_uint, en_size, const_uint_16_bits);
++    spv::Id en_inside = spv::NoResult;
++    if (source_is_multisampled) {
++      spv::Id const_uint_1 = builder.makeUintConstant(1);
++      en_pixel_y = builder.createBinOp(spv::OpShiftRightLogical, type_uint, en_sample_y, const_uint_1);
++      // Only the guest sample the resolve copies (2x: the row's parity).
++      en_inside = builder.createBinOp(
++          spv::OpIEqual, type_bool,
++          builder.createBinOp(spv::OpBitwiseAnd, type_uint, en_sample_y, const_uint_1),
++          builder.makeUintConstant(key.en_sample));
++    }
++    spv::Id en_in_x = builder.createBinOp(spv::OpULessThan, type_bool, en_pixel_x, en_width);
++    spv::Id en_in_y = builder.createBinOp(spv::OpULessThan, type_bool, en_pixel_y, en_height);
++    spv::Id en_in_rect = builder.createBinOp(spv::OpLogicalAnd, type_bool, en_in_x, en_in_y);
++    en_inside = en_inside != spv::NoResult
++                    ? builder.createBinOp(spv::OpLogicalAnd, type_bool, en_inside, en_in_rect)
++                    : en_in_rect;
++    spv::Id en_index = builder.createTriOp(
++        spv::OpSelect, type_uint, en_inside,
++        builder.createBinOp(spv::OpIAdd, type_uint,
++                            builder.createBinOp(spv::OpIMul, type_uint, en_pixel_y, en_width),
++                            en_pixel_x),
++        builder.createBinOp(spv::OpIMul, type_uint, en_width, en_height));
++    spv::Id en_texel = packed[0];
++    switch (key.en_texel) {
++      case 1: {
++        // k_24_8 as the texture load gives it: the 24 depth bits over 2^24 - 1.
++        spv::Id depth24 = builder.createBinOp(spv::OpShiftRightLogical, type_uint, packed[0],
++                                              builder.makeUintConstant(8));
++        en_texel = builder.createUnaryOp(
++            spv::OpBitcast, type_uint,
++            builder.createBinOp(spv::OpFDiv, type_float,
++                                builder.createUnaryOp(spv::OpConvertUToF, type_float, depth24),
++                                builder.makeFloatConstant(16777215.0f)));
++      } break;
++      case 2:
++        // k_24_8_FLOAT: the 20e4 depth as a 32-bit float.
++        en_texel = SPIRVShaderTranslator::Depth20e4To32(builder, packed[0], 8, false, true,
++                                                        ext_inst_glsl_std_450);
++        break;
++      case 4: {
++        // 8888 with bytes 0 and 2 exchanged.
++        spv::Id byte_0 = builder.createBinOp(spv::OpBitwiseAnd, type_uint, packed[0],
++                                             builder.makeUintConstant(0xFF));
++        spv::Id byte_2 = builder.createBinOp(
++            spv::OpBitwiseAnd, type_uint,
++            builder.createBinOp(spv::OpShiftRightLogical, type_uint, packed[0], const_uint_16_bits),
++            builder.makeUintConstant(0xFF));
++        en_texel = builder.createBinOp(
++            spv::OpBitwiseOr, type_uint,
++            builder.createBinOp(spv::OpBitwiseAnd, type_uint, packed[0],
++                                builder.makeUintConstant(0xFF00FF00u)),
++            builder.createBinOp(
++                spv::OpBitwiseOr, type_uint, byte_2,
++                builder.createBinOp(spv::OpShiftLeftLogical, type_uint, byte_0, const_uint_16_bits)));
++      } break;
++      default:
++        break;
++    }
++    id_vector_temp.clear();
++    id_vector_temp.push_back(builder.makeIntConstant(0));
++    id_vector_temp.push_back(builder.createUnaryOp(spv::OpBitcast, type_int, en_index));
++    builder.createStore(en_texel, builder.createAccessChain(spv::StorageClassUniform,
++                                                            en_texels_buffer, id_vector_temp));
++  }
++
+   spv::Id store_value = packed[0];
+   if (format_is_64bpp) {
+     id_vector_temp.clear();
+@@ -5844,7 +6123,9 @@ VkPipeline VulkanRenderTargetCache::GetDumpPipeline(DumpPipelineKey key) {
+   // The handle is stored even on failure, so creation is not retried.
+   VkPipeline pipeline = gpu::vulkan::objects::CreateComputePipeline(
+       command_processor_.GetVulkanDevice(),
+-      key.is_depth ? dump_pipeline_layout_depth_ : dump_pipeline_layout_color_,
++      key.en_texel ? (key.is_depth ? en_dump_pipeline_layout_texels_depth_
++                                   : en_dump_pipeline_layout_texels_color_)
++                   : (key.is_depth ? dump_pipeline_layout_depth_ : dump_pipeline_layout_color_),
+       reinterpret_cast<const u32*>(shader_code.data()), sizeof(u32) * shader_code.size());
+   if (pipeline == VK_NULL_HANDLE) {
+     REXGPU_ERROR(
+@@ -5955,6 +6236,14 @@ bool VulkanRenderTargetCache::DumpRenderTargets(u32 dump_base, u32 dump_row_leng
+     pipeline_key.msaa_samples = rt_key.msaa_samples;
+     pipeline_key.resource_format = rt_key.resource_format;
+     pipeline_key.is_depth = rt_key.is_depth;
++    // SDK 0124: one render target holds the whole span: its dump also writes the host texels.
++    if (en_direct_.texel && dump_rectangles_.size() == 1 &&
++        en_dump_pipeline_layout_texels_color_ != VK_NULL_HANDLE &&
++        (en_direct_.texel <= 2) == static_cast<bool>(rt_key.is_depth) &&
++        rt_key.msaa_samples <= xenos::MSAASamples::k2X && !rt_key.Is64bpp()) {
++      pipeline_key.en_texel = en_direct_.texel;
++      pipeline_key.en_sample = en_direct_.sample;
++    }
+     dump_invocations_.emplace_back(rectangle, pipeline_key);
+   }
+ 
+@@ -6016,6 +6305,10 @@ bool VulkanRenderTargetCache::DumpRenderTargets(u32 dump_base, u32 dump_row_leng
+ 
+     VkPipelineLayout pipeline_layout =
+         rt_key.is_depth ? dump_pipeline_layout_depth_ : dump_pipeline_layout_color_;
++    if (pipeline_key.en_texel) {
++      pipeline_layout = rt_key.is_depth ? en_dump_pipeline_layout_texels_depth_
++                                        : en_dump_pipeline_layout_texels_color_;
++    }
+ 
+     // Pipeline layout compatibility keeps the EDRAM buffer bound, so it is bound once.
+     if (!edram_buffer_bound) {
+@@ -6054,6 +6347,7 @@ bool VulkanRenderTargetCache::DumpRenderTargets(u32 dump_base, u32 dump_row_leng
+     // base; where the base is smaller than the shift, a whole turn of the EDRAM is added to both
+     // (the destination index is wrapped by the shader, the base field stays within its 11 bits).
+     u32 en_first_tile_add = 0;
++    const bool en_write_texels = pipeline_key.en_texel != 0;
+     if (en_dump_shift_rows_ && rt_key.msaa_samples != xenos::MSAASamples::k1X) {
+       const u32 shift_tiles =
+           ((en_dump_shift_rows_ << 1) / xenos::kEDRAMTileHeightSamples) * rt_key.GetPitchTiles();
+@@ -6069,6 +6363,19 @@ bool VulkanRenderTargetCache::DumpRenderTargets(u32 dump_base, u32 dump_row_leng
+     for (u32 i = 0; i < dispatch_count; ++i) {
+       const ResolveCopyDumpRectangle::Dispatch& dispatch = dispatches[i];
+       offsets.dispatch_first_tile = dump_base + dispatch.offset + en_first_tile_add;
++      if (en_write_texels && i == 0) {
++        // SDK 0124: the staging buffer and where the rectangle lies, once per resolve.
++        command_buffer.CmdVkBindDescriptorSets(VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_layout,
++                                               kDumpDescriptorSetEnTexels, 1,
++                                               &en_direct_.staging_set, 0, nullptr);
++        const u32 en_constants[3] = {dump_base + en_first_tile_add,
++                                     en_direct_.origin_x | (en_direct_.origin_y << 16),
++                                     en_direct_.width | (en_direct_.height << 16)};
++        command_buffer.CmdVkPushConstants(pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT,
++                                          sizeof(u32) * kDumpPushConstantEnSpanBase,
++                                          sizeof(en_constants), en_constants);
++        en_direct_.used = true;
++      }
+       if (last_offsets != offsets) {
+         last_offsets = offsets;
+         offsets_bound = false;
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.h b/src/gpu/xenos/vulkan/render_target_cache.h
+index 6a813e8..0257271 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.h
++++ b/src/gpu/xenos/vulkan/render_target_cache.h
+@@ -664,6 +664,14 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
+        * Depth buffers have an additional stencil SRV.
+        */
+       u32 is_depth : 1;
++      /**
++       * SDK 0124: 0, or which host texel the dump also writes to the staging buffer: 1 depth as
++       * unorm24 / 16777215, 2 depth as 20e4 to float32, 3 the 32 packed bits as they are (8888),
++       * 4 the same with bytes 0 and 2 exchanged.
++       */
++      u32 en_texel : 3;
++      /** SDK 0124: the guest sample written for a 2x source. */
++      u32 en_sample : 1;
+     };
+ 
+     DumpPipelineKey() : key(0) { REX_STATIC_ASSERT_SIZE(*this, sizeof(key)); }
+@@ -725,12 +733,20 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
+ 
+     kDumpDescriptorSetCount,
+   };
++  /** SDK 0124: the staging buffer a dump also writes host texels to (EN_DIRECT_RESOLVE). */
++  static constexpr u32 kDumpDescriptorSetEnTexels = kDumpDescriptorSetCount;
+ 
+   enum DumpPushConstant : u8 {
+     /** May be different for different sources. */
+     kDumpPushConstantPitches,
+     /** May be changed multiple times for the same source. */
+     kDumpPushConstantOffsets,
++    /** SDK 0124: first tile of the resolve's span (as dispatch_first_tile counts them). */
++    kDumpPushConstantEnSpanBase,
++    /** SDK 0124: the rectangle's origin within that tile, in samples: x | y << 16. */
++    kDumpPushConstantEnOrigin,
++    /** SDK 0124: the rectangle's size in pixels: width | height << 16. */
++    kDumpPushConstantEnSize,
+ 
+     kDumpPushConstantCount,
+   };
+@@ -926,6 +942,19 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
+   u32 en_resolve_cleared_ = 0;
+   u32 en_dump_shift_rows_ = 0;
+ 
++  // SDK 0124, EN_DIRECT_RESOLVE=1: what the dump of the resolve in progress also writes.
++  struct EnDirect {
++    u32 texel = 0;   // DumpPipelineKey::en_texel, 0 = nothing
++    u32 sample = 0;
++    u32 width = 0, height = 0;        // the resolve rectangle, pixels
++    u32 origin_x = 0, origin_y = 0;   // within the span's first tile, samples
++    VkDescriptorSet staging_set = VK_NULL_HANDLE;
++    bool used = false;                // the dump wrote the staging buffer
++  };
++  EnDirect en_direct_;
++  VkPipelineLayout en_dump_pipeline_layout_texels_color_ = VK_NULL_HANDLE;
++  VkPipelineLayout en_dump_pipeline_layout_texels_depth_ = VK_NULL_HANDLE;
++
+   VkRenderPass fsi_render_pass_ = VK_NULL_HANDLE;
+   Framebuffer fsi_framebuffer_;
+ 
+diff --git a/src/gpu/xenos/vulkan/texture_cache.cpp b/src/gpu/xenos/vulkan/texture_cache.cpp
+index 459e76b..49da479 100644
+--- a/src/gpu/xenos/vulkan/texture_cache.cpp
++++ b/src/gpu/xenos/vulkan/texture_cache.cpp
+@@ -1147,6 +1147,14 @@ bool VulkanTextureCache::LoadHostTextureDataFromResidentMemory(Texture& texture,
+   rex::perf::GetFrameEvents().texture_load_pixels.fetch_add(
+       static_cast<u64>(texture_key.GetWidth()) * texture_key.GetHeight(), std::memory_order_relaxed);
+   if (texture.EnOutdatedByGPU()) {
++    // SDK 0124: remembered as a texture resolves feed.
++    std::vector<TextureKey>& en_fed = en_resolve_textures_[texture_key.base_page];
++    if (std::find(en_fed.begin(), en_fed.end(), texture_key) == en_fed.end()) {
++      if (en_fed.size() >= 8) {
++        en_fed.erase(en_fed.begin());
++      }
++      en_fed.push_back(texture_key);
++    }
+     rex::perf::GetFrameEvents().textures_loaded_after_resolve.fetch_add(1, std::memory_order_relaxed);
+     rex::perf::GetFrameEvents().texture_load_pixels_after_resolve.fetch_add(
+         static_cast<u64>(texture_key.GetWidth()) * texture_key.GetHeight(), std::memory_order_relaxed);
+@@ -1719,6 +1727,82 @@ bool VulkanTextureCache::LoadHostTextureDataFromResidentMemory(Texture& texture,
+   return true;
+ }
+ 
++bool VulkanTextureCache::EnDirectResolvePrepare(u32 dest_base, u32 format, u32 width, u32 height,
++                                                u32 texel_kind) {
++  en_direct_texture_ = nullptr;
++  if (dest_base & 0xFFF) {
++    return false;
++  }
++  auto fed = en_resolve_textures_.find(dest_base >> 12);
++  if (fed == en_resolve_textures_.end()) {
++    return false;
++  }
++  const VkFormat host_format = texel_kind <= 2 ? VK_FORMAT_R32_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
++  for (const TextureKey& key : fed->second) {
++    if (static_cast<u32>(key.format) != format || key.scaled_resolve || key.signed_separate ||
++        key.mip_max_level != 0 || key.dimension != xenos::DataDimension::k2DOrStacked ||
++        key.GetDepthOrArraySize() != 1) {
++      continue;
++    }
++    const HostFormatPair& pair = GetHostFormatPair(key);
++    if (pair.format_unsigned.format != host_format) {
++      continue;
++    }
++    Texture* texture = EnFindTexture(key);
++    if (!texture) {
++      continue;
++    }
++    const bool covers = width >= key.GetWidth() && height >= key.GetHeight();
++    if (!covers && texture->GetOutdatedMask() != 0) {
++      continue;  // only part is rewritten, so the rest must be current already
++    }
++    en_direct_texture_ = texture;
++    return true;
++  }
++  return false;
++}
++
++void VulkanTextureCache::EnDirectResolveFinish(VkBuffer staging, u32 width, u32 height) {
++  if (!en_direct_texture_) {
++    return;
++  }
++  VulkanTexture& vulkan_texture = static_cast<VulkanTexture&>(*en_direct_texture_);
++  en_direct_texture_ = nullptr;
++  const TextureKey key = vulkan_texture.GetKey();
++  DeferredCommandBuffer& command_buffer = command_processor_.GetDeferredCommandBuffer();
++  vulkan_texture.MarkAsUsed();
++  VulkanTexture::Usage old_usage = vulkan_texture.SetUsage(VulkanTexture::Usage::kTransferDestination);
++  if (old_usage != VulkanTexture::Usage::kTransferDestination) {
++    VkPipelineStageFlags src_stage_mask, dst_stage_mask;
++    VkAccessFlags src_access_mask, dst_access_mask;
++    VkImageLayout old_layout, new_layout;
++    GetTextureUsageMasks(old_usage, src_stage_mask, src_access_mask, old_layout);
++    GetTextureUsageMasks(VulkanTexture::Usage::kTransferDestination, dst_stage_mask, dst_access_mask,
++                         new_layout);
++    command_processor_.PushImageMemoryBarrier(
++        vulkan_texture.GetImage(), gpu::vulkan::objects::BuildSubresourceRange(), src_stage_mask,
++        dst_stage_mask, src_access_mask, dst_access_mask, old_layout, new_layout);
++  }
++  command_processor_.SubmitBarriers(true);
++  VkBufferImageCopy* region = command_buffer.CmdVkCopyBufferToImageEmplace(
++      staging, vulkan_texture.GetImage(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1);
++  region->bufferOffset = 0;
++  region->bufferRowLength = width;
++  region->bufferImageHeight = height;
++  region->imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
++  region->imageSubresource.mipLevel = 0;
++  region->imageSubresource.baseArrayLayer = 0;
++  region->imageSubresource.layerCount = 1;
++  region->imageOffset.x = 0;
++  region->imageOffset.y = 0;
++  region->imageOffset.z = 0;
++  region->imageExtent.width = std::min(width, key.GetWidth());
++  region->imageExtent.height = std::min(height, key.GetHeight());
++  region->imageExtent.depth = 1;
++  // The texture holds what guest memory holds now: watched again, not loaded.
++  vulkan_texture.UpdateAndWatch(GetSharedMemory().AcquireLock());
++}
++
+ void VulkanTextureCache::UpdateHostTextureBindings(u32 fetch_constant_mask) {
+   u32 bindings_remaining = fetch_constant_mask;
+   u32 binding_index;
+diff --git a/src/gpu/xenos/vulkan/texture_cache.h b/src/gpu/xenos/vulkan/texture_cache.h
+index 170aa3c..46a0966 100644
+--- a/src/gpu/xenos/vulkan/texture_cache.h
++++ b/src/gpu/xenos/vulkan/texture_cache.h
+@@ -161,6 +161,22 @@ class VulkanTextureCache final : public TextureCache {
+   bool LoadHostTextureDataFromResidentMemory(Texture& texture, bool load_base,
+                                              bool load_mips) override;
+ 
++ public:
++  // SDK 0124, EN_DIRECT_RESOLVE=1: a resolve's rectangle goes from the render target straight
++  // into the texture the title samples next, instead of that texture being loaded again in full
++  // from guest memory (which the resolve still writes). Prepare looks for the texture a resolve
++  // to dest_base feeds (same base, format, plain 2D, the host format the texel kind is written
++  // in; it must be up to date already unless the rectangle covers it whole). Finish copies the
++  // staging buffer (one uint per pixel, rows of width) into it and marks it loaded.
++  bool EnDirectResolvePrepare(u32 dest_base, u32 format, u32 width, u32 height, u32 texel_kind);
++  void EnDirectResolveFinish(VkBuffer staging, u32 width, u32 height);
++  void EnDirectResolveCancel() { en_direct_texture_ = nullptr; }
++
++ protected:
++  Texture* en_direct_texture_ = nullptr;
++  /** Base page -> the textures that were loaded after a resolve to it (the last few). */
++  std::unordered_map<u32, std::vector<TextureKey>> en_resolve_textures_;
++
+   void UpdateHostTextureBindings(u32 fetch_constant_mask) override;
+ 
+  private:

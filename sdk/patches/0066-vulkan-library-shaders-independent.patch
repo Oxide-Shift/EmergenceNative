@@ -1,0 +1,225 @@
+Subject: Vulkan: with pipeline libraries, a vertex shader's translation no longer depends on the pixel shader
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-01. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Both shader modifications carried an interpolator mask, (written by the vertex shader) AND
+ (readable by the pixel shader), and the SPIR-V translator numbered the interface locations by
+ position in that mask. A vertex shader was therefore translated again for a pixel shader with
+ another input count, and a shader compiled ahead of its first draw (the next step) could not
+ know its locations. With gpu.vulkan.pipeline_libraries, for a draw with a pixel shader and a
+ plain vertex shader (no geometry shader or tessellation stage): locations are the
+ interpolators' own indices (point parameters after the last), the vertex shader outputs every
+ interpolator it writes, and the pixel shader still reads zero for what the vertex shader does
+ not write. A new last bit in each modification (interpolators_by_index) marks such
+ translations, so stored values keep their meaning; stored pipeline descriptions are converted
+ when loaded (VulkanPipelineCache::GetLibraryShaderModifications, also used by the draw). The
+ fragment shader library also no longer takes the sample count unless sample shading is on, so
+ one library serves 1x and 2x passes. PC, Gears 3 with its full stored list (8,395 pipelines):
+ loads and draws Act III chapter 1 with no new combinations and the picture as before; 1,880
+ vertex and 6,394 pixel shader libraries.
+diff --git a/src/gpu/xenos/pipeline/shader/spirv_translator.cpp b/src/gpu/xenos/pipeline/shader/spirv_translator.cpp
+index a2cd826..23116b3 100644
+--- a/src/gpu/xenos/pipeline/shader/spirv_translator.cpp
++++ b/src/gpu/xenos/pipeline/shader/spirv_translator.cpp
+@@ -1529,6 +1529,7 @@ void SPIRVShaderTranslator::StartVertexOrTessEvalShaderBeforeMain() {
+   }
+ 
+   u32 output_location = 0;
++  const bool interpolators_by_index = GetSPIRVShaderModification().vertex.interpolators_by_index;
+ 
+   {
+     u32 interpolators_remaining = GetModificationInterpolatorMask();
+@@ -1540,12 +1541,16 @@ void SPIRVShaderTranslator::StartVertexOrTessEvalShaderBeforeMain() {
+           std::format("xe_out_interpolator_{}", interpolator_index).c_str());
+       input_output_interpolators_[interpolator_index] = interpolator;
+       builder_->addDecoration(interpolator, spv::DecorationLocation,
+-                              static_cast<int>(output_location));
++                              static_cast<int>(interpolators_by_index ? interpolator_index
++                                                                      : output_location));
+       builder_->addDecoration(interpolator, spv::DecorationInvariant);
+       main_interface_.push_back(interpolator);
+       ++output_location;
+     }
+   }
++  if (interpolators_by_index) {
++    output_location = xenos::kMaxInterpolators;
++  }
+ 
+   Modification shader_modification = GetSPIRVShaderModification();
+ 
+@@ -2609,7 +2614,9 @@ void SPIRVShaderTranslator::StartFragmentShaderBeforeMain() {
+             std::format("xe_in_interpolator_{}", interpolator_index).c_str());
+         input_output_interpolators_[interpolator_index] = interpolator;
+         builder_->addDecoration(interpolator, spv::DecorationLocation,
+-                                static_cast<int>(input_location));
++                                static_cast<int>(shader_modification.pixel.interpolators_by_index
++                                                     ? interpolator_index
++                                                     : input_location));
+         if (shader_modification.pixel.interpolators_centroid &
+             (UINT32_C(1) << interpolator_index)) {
+           builder_->addDecoration(interpolator, spv::DecorationCentroid);
+@@ -2618,6 +2625,9 @@ void SPIRVShaderTranslator::StartFragmentShaderBeforeMain() {
+         ++input_location;
+       }
+     }
++    if (shader_modification.pixel.interpolators_by_index) {
++      input_location = xenos::kMaxInterpolators;
++    }
+ 
+     if (shader_modification.pixel.param_gen_point) {
+       if (param_gen_needed) {
+diff --git a/src/gpu/xenos/pipeline/shader/spirv_translator.h b/src/gpu/xenos/pipeline/shader/spirv_translator.h
+index 66cd2c3..8cea124 100644
+--- a/src/gpu/xenos/pipeline/shader/spirv_translator.h
++++ b/src/gpu/xenos/pipeline/shader/spirv_translator.h
+@@ -67,6 +67,13 @@ class SPIRVShaderTranslator : public ShaderTranslator {
+       Shader::HostVertexShaderType host_vertex_shader_type : Shader::kHostVertexShaderTypeBitCount;
+       /** Domain host vertex shader types only. */
+       u32 tessellation_mode : 2;
++      /**
++       * gpu.vulkan.pipeline_libraries: interpolator locations are the interpolators' own
++       * indices (point parameters after the last one) rather than positions in the mask, so
++       * a vertex shader's outputs do not depend on the pixel shader it is drawn with. Last,
++       * so values stored before it existed keep their meaning.
++       */
++      u32 interpolators_by_index : 1;
+     } vertex;
+     struct PixelShaderModification {
+       u32 interpolator_mask : xenos::kMaxInterpolators;
+@@ -78,6 +85,8 @@ class SPIRVShaderTranslator : public ShaderTranslator {
+       /** Set for point primitives and clear for others when param_gen_enable is set. */
+       u32 param_gen_point : 1;
+       DepthStencilMode depth_stencil_mode : 3;
++      /** As in the vertex modification; last for the same reason. */
++      u32 interpolators_by_index : 1;
+     } pixel;
+     u64 value = 0;
+ 
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 41bb445..5aea4b8 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -3923,6 +3923,12 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+                                                    *pixel_shader, interpolator_mask,
+                                                    ps_param_gen_pos, normalized_depth_control)
+                                              : SPIRVShaderTranslator::Modification(0);
++    if (pixel_shader) {
++      // gpu.vulkan.pipeline_libraries: the vertex shader's translation no longer depends on
++      // the pixel shader drawn with it.
++      pipeline_cache_->GetLibraryShaderModifications(*vertex_shader, vertex_shader_modification,
++                                                     pixel_shader_modification);
++    }
+ 
+     // Translate the shaders now to obtain the sampler bindings.
+     vertex_shader_translation = static_cast<VulkanShader::VulkanTranslation*>(
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index a5d1ae4..b759aef 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -410,6 +410,40 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+       std::fclose(progress);
+     }
+   };
++  // gpu.vulkan.pipeline_libraries: stored descriptions take the form draws now ask for (see
++  // GetLibraryShaderModifications): the vertex shader outputs all it writes at locations by
++  // index, so lists recorded before, or without libraries, still match and their vertex
++  // shaders fold into one variant each.
++  if (pipeline_libraries_ && !pipeline_stored_descriptions.empty()) {
++    shader_translations_needed.clear();
++    for (PipelineStoredDescription& stored : pipeline_stored_descriptions) {
++      PipelineDescription& description = stored.description;
++      if (description.pixel_shader_hash) {
++        auto vertex_shader_it = shaders_.find(description.vertex_shader_hash);
++        if (vertex_shader_it != shaders_.end()) {
++          VulkanShader* vertex_shader = vertex_shader_it->second.get();
++          if (!vertex_shader->IsUcodeAnalyzed()) {
++            vertex_shader->AnalyzeUcode(ucode_disasm_buffer_,
++                                        command_processor_.GetXenosSettings().dump_shaders.Get());
++          }
++          SPIRVShaderTranslator::Modification vertex_modification(
++              description.vertex_shader_modification);
++          SPIRVShaderTranslator::Modification pixel_modification(
++              description.pixel_shader_modification);
++          GetLibraryShaderModifications(*vertex_shader, vertex_modification, pixel_modification);
++          description.vertex_shader_modification = vertex_modification.value;
++          description.pixel_shader_modification = pixel_modification.value;
++        }
++      }
++      shader_translations_needed.emplace(description.vertex_shader_hash,
++                                         description.vertex_shader_modification);
++      if (description.pixel_shader_hash) {
++        shader_translations_needed.emplace(description.pixel_shader_hash,
++                                           description.pixel_shader_modification);
++      }
++    }
++  }
++
+   // Both start-up phases count towards the progress: translating the stored shaders (one step
+   // each) and creating the pipelines (one step each).
+   const size_t startup_translation_count = shader_translations_needed.size();
+@@ -960,6 +994,19 @@ SPIRVShaderTranslator::Modification VulkanPipelineCache::GetCurrentPixelShaderMo
+   return modification;
+ }
+ 
++void VulkanPipelineCache::GetLibraryShaderModifications(
++    const Shader& vertex_shader, SPIRVShaderTranslator::Modification& vertex_modification,
++    SPIRVShaderTranslator::Modification& pixel_modification) const {
++  if (!pipeline_libraries_ ||
++      vertex_modification.vertex.host_vertex_shader_type != Shader::HostVertexShaderType::kVertex) {
++    // Geometry shader and tessellation stages pass the interpolators on by position.
++    return;
++  }
++  vertex_modification.vertex.interpolator_mask = vertex_shader.GetWritesInterpolators();
++  vertex_modification.vertex.interpolators_by_index = 1;
++  pixel_modification.pixel.interpolators_by_index = 1;
++}
++
+ bool VulkanPipelineCache::TranslateShaders(VulkanShader::VulkanTranslation* vertex_shader,
+                                            VulkanShader::VulkanTranslation* pixel_shader) {
+   // Edge flags are unsupported for polygon primitives.
+@@ -3693,9 +3740,13 @@ VkPipeline VulkanPipelineCache::GetLibraryPart(u32 part,
+           add(create_info.pStages[s].module);
+         }
+       }
+-      add(multisample.rasterizationSamples);
++      // The sample count belongs to the fragment shader's state only with sample shading;
++      // without it this part gets no multisample state and serves every sample count.
+       add(multisample.sampleShadingEnable);
+-      add(sample_mask);
++      if (multisample.sampleShadingEnable) {
++        add(multisample.rasterizationSamples);
++        add(sample_mask);
++      }
+       const VkPipelineDepthStencilStateCreateInfo& ds = *create_info.pDepthStencilState;
+       add(ds.depthTestEnable);
+       add(ds.depthWriteEnable);
+@@ -3772,6 +3823,9 @@ VkPipeline VulkanPipelineCache::GetLibraryPart(u32 part,
+   part_info.stageCount = stage_count;
+   part_info.pStages = stage_count ? stages.data() : nullptr;
+   part_info.layout = part_layout;
++  if (part == 2 && !multisample.sampleShadingEnable) {
++    part_info.pMultisampleState = nullptr;
++  }
+   const gpu::vulkan::VulkanDevice* const vulkan_device = command_processor_.GetVulkanDevice();
+   const gpu::vulkan::VulkanDevice::Functions& dfn = vulkan_device->GetFunctions();
+   const VkDevice device = vulkan_device->GetDevice();
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.h b/src/gpu/xenos/vulkan/pipeline_cache.h
+index 8df02d0..cbc7664 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.h
++++ b/src/gpu/xenos/vulkan/pipeline_cache.h
+@@ -117,6 +117,15 @@ class VulkanPipelineCache {
+   /** Writes <shader storage>/startup_done once, at the first presented frame: the host
+    * application's start-up picture leaves on it. */
+   void MarkFirstFramePresented();
++  /**
++   * gpu.vulkan.pipeline_libraries, for a draw with a pixel shader and a plain vertex shader:
++   * the vertex shader outputs every interpolator it writes, at locations that are the
++   * interpolators' indices, so its translation does not depend on the pixel shader; the pixel
++   * shader reads its inputs at the same locations. Leaves both alone otherwise.
++   */
++  void GetLibraryShaderModifications(const Shader& vertex_shader,
++                                     SPIRVShaderTranslator::Modification& vertex_modification,
++                                     SPIRVShaderTranslator::Modification& pixel_modification) const;
+   bool IsCreatingPipelines() const;
+   /** The driver's pipeline cache to its file, now; any thread (a host about to end the process
+    * without Shutdown). */

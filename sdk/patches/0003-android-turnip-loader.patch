@@ -1,0 +1,80 @@
+Subject: Opt-in AdrenoTools loader with system fallback (GPL-3.0 adaptation)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d
+Provenance: MCLA e27ed2f95a9fdd5fbe552a9e627bc3d3bd049650; 0003-android-turnip-loader.patch adaptation.
+Source: https://github.com/gabrielbskk/mcla-recomp-source/tree/e27ed2f95a9fdd5fbe552a9e627bc3d3bd049650
+Source file: patches/rexglue-turnip-loader.patch
+License: GPL-3.0-only adaptation
+Adaptations and limits: sdk/patches/README.md
+
+diff --git a/include/rex/platform/dynlib.h b/include/rex/platform/dynlib.h
+--- a/include/rex/platform/dynlib.h
++++ b/include/rex/platform/dynlib.h
+@@ -60,6 +60,9 @@
+   /** Closes the library. Safe when nothing is loaded. */
+   void Close();
+ 
++  /** Own a loader handle supplied by a platform adapter. */
++  void Adopt(void* handle) { Close(); handle_ = handle; }
++
+   explicit operator bool() const { return handle_ != nullptr; }
+ 
+   /**
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_instance.cpp b/src/gpu/xenos/host/vulkan/vulkan_instance.cpp
+--- a/src/gpu/xenos/host/vulkan/vulkan_instance.cpp
++++ b/src/gpu/xenos/host/vulkan/vulkan_instance.cpp
+@@ -10,6 +10,10 @@
+  */
+ 
+ #include <sstream>
++#if defined(__ANDROID__)
++#include <cstdlib>
++#include <dlfcn.h>
++#endif
+ #include <string>
+ #include <unordered_map>
+ #include <utility>
+@@ -31,6 +35,29 @@
+ namespace gpu {
+ namespace vulkan {
+ 
++
++#if REX_PLATFORM_ANDROID
++// MCLA Turnip-loader pattern, adapted from GPL-3.0 repository e27ed2f.
++// The future app supplies validated private paths; absent selection uses stock Vulkan.
++static void* OpenSelectedAndroidDriver() {
++  const char* driver_dir = std::getenv("EMERGENCE_DRIVER_DIR");
++  const char* hook_dir = std::getenv("EMERGENCE_DRIVER_HOOK_DIR");
++  if (!driver_dir || !*driver_dir || !hook_dir || !*hook_dir) return nullptr;
++  // Keep hook code resident for the lifetime of all returned Vulkan handles.
++  static void* tools_lib = dlopen("libadrenotools.so", RTLD_NOW | RTLD_LOCAL);
++  if (!tools_lib) { REXUI_WARN("AdrenoTools unavailable; using system Vulkan"); return nullptr; }
++  using OpenFn = void* (*)(int, int, const char*, const char*, const char*, const char*, const char*, void**);
++  auto open = reinterpret_cast<OpenFn>(dlsym(tools_lib, "adrenotools_open_libvulkan"));
++  if (!open) { REXUI_WARN("AdrenoTools entry point unavailable; using system Vulkan"); return nullptr; }
++  std::string directory(driver_dir);
++  if (directory.back() != '/') directory += '/';
++  void* handle = open(RTLD_NOW, 1, nullptr, hook_dir, directory.c_str(),
++                      "libvulkan_freedreno.so", nullptr, nullptr);
++  if (!handle) REXUI_WARN("Selected driver could not load; using system Vulkan");
++  return handle;
++}
++#endif
++
+ std::unique_ptr<VulkanInstance> VulkanInstance::Create(const bool with_surface,
+                                                        const bool try_enable_validation,
+                                                        const bool log_debug_messages) {
+@@ -71,6 +98,14 @@
+     }
+     return nullptr;
+   }
++#elif REX_PLATFORM_ANDROID
++  if (void* handle = OpenSelectedAndroidDriver()) {
++    vulkan_instance->loader_.Adopt(handle);
++    loader_loaded = true;
++  } else {
++    loader_loaded = vulkan_instance->loader_.Load("libvulkan.so");
++  }
++  if (!loader_loaded) { REXUI_FAIL(nullptr, "Failed to load Android Vulkan"); }
+ #else
+   loader_loaded = vulkan_instance->loader_.Load(kVulkanLoader);
+   if (!loader_loaded) {

@@ -1,0 +1,78 @@
+Subject: EN_CLEAR_QUAD_AS_CLEAR for 20e4 float depth too
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-05. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Judgment's plaza on the Thor with 0138: no gain, about 6 rectangles a frame became clears.
+ Its frame trace: 38 of the 64 clear rectangles a frame are on the main depth buffer, a 20e4
+ float target (the prepass, lit pass and lighting all use it), which 0138 left to the draw. With
+ EN_CLEAR_QUAD_AS_CLEAR=1 those become clears too: the host stores float24 depth as half the
+ window depth (the runtime maps 0-2 to 0-1, see draw_state GetHostViewport), rounded to float24
+ first when the pixel shader converts depth. EN_CLEAR_QUAD_AS_CLEAR=unorm keeps to 0138's kinds.
+ PC, Gears 3 Abandon Ship: picture right.
+diff --git a/src/gpu/xenos/pipeline/render_target/cache.cpp b/src/gpu/xenos/pipeline/render_target/cache.cpp
+index 586fd5e..934baee 100644
+--- a/src/gpu/xenos/pipeline/render_target/cache.cpp
++++ b/src/gpu/xenos/pipeline/render_target/cache.cpp
+@@ -1401,6 +1401,8 @@ bool RenderTargetCache::IsMsaaClearQuadForSingleSample(
+                     : static_cast<u32>(refmask.stencilref);
+     q.depth_unorm24 = regs.Get<xenos::reg::RB_DEPTH_INFO>().depth_format ==
+                       xenos::DepthRenderTargetFormat::kD24S8;
++    q.depth_float24 = regs.Get<xenos::reg::RB_DEPTH_INFO>().depth_format ==
++                      xenos::DepthRenderTargetFormat::kD24FS8;
+   }
+   return true;
+ }
+diff --git a/src/gpu/xenos/pipeline/render_target/cache.h b/src/gpu/xenos/pipeline/render_target/cache.h
+index 730b707..6b3de86 100644
+--- a/src/gpu/xenos/pipeline/render_target/cache.h
++++ b/src/gpu/xenos/pipeline/render_target/cache.h
+@@ -498,6 +498,7 @@ class REX_GPU_XENOS_API RenderTargetCache : public rex::NonCopyable {
+     f32 depth = 0.0f;
+     u32 stencil = 0;
+     bool writes_depth = false, writes_stencil = false, depth_unorm24 = false;
++    bool depth_float24 = false;  // SDK 0139
+   };
+   const EnQuadClear& GetEnQuadClear() const { return en_quad_clear_; }
+   EnQuadClear en_quad_clear_;
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index dcfd9bc..7071587 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -5623,18 +5623,34 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+   // 24-bit unorm depth, or stencil alone, where the stored value is the window depth itself.
+   static const bool en_clear_as_clear = [] {
+     const char* v = std::getenv("EN_CLEAR_QUAD_AS_CLEAR");
+-    return v && v[0] == '1';
++    return v && (v[0] == '1' || std::string_view(v) == "unorm");
+   }();
+   if (en_clear_as_clear && msaa_clear_quad_redraw_) {
+     const auto& q = render_target_cache_->GetEnQuadClear();
+-    if (q.valid && (q.writes_depth || q.writes_stencil) && (q.depth_unorm24 || !q.writes_depth)) {
++    // SDK 0139: also 20e4 float depth, stored on the host as half the window depth (the
++    // runtime maps float24's 0-2 range to 0-1), rounded to float24 first where the pixel shader
++    // converts depth.
++    static const bool en_clear_float24 = [] {
++      const char* v = std::getenv("EN_CLEAR_QUAD_AS_CLEAR");
++      return !(v && std::string_view(v) == "unorm");
++    }();
++    if (q.valid && (q.writes_depth || q.writes_stencil) &&
++        (q.depth_unorm24 || (en_clear_float24 && q.depth_float24) || !q.writes_depth)) {
+       VkClearAttachment* attachment;
+       VkClearRect* rect;
+       deferred_command_buffer_.CmdVkClearAttachmentsEmplace(1, attachment, 1, rect);
+       attachment->aspectMask = (q.writes_depth ? VK_IMAGE_ASPECT_DEPTH_BIT : 0u) |
+                                (q.writes_stencil ? VK_IMAGE_ASPECT_STENCIL_BIT : 0u);
+       attachment->colorAttachment = 0;
+-      attachment->clearValue.depthStencil.depth = q.depth;
++      f32 depth = q.depth;
++      if (q.depth_float24) {
++        if (render_target_cache_->IsDepthFloat24ConvertedInPixelShader()) {
++          depth = xenos::Float20e4To32(
++              xenos::Float32To20e4(depth, render_target_cache_->IsDepthFloat24Rounded()));
++        }
++        depth *= 0.5f;
++      }
++      attachment->clearValue.depthStencil.depth = depth;
+       attachment->clearValue.depthStencil.stencil = q.stencil;
+       const u32 sx = render_target_cache_->GetDrawResolutionScaleX();
+       const u32 sy = render_target_cache_->GetDrawResolutionScaleY();

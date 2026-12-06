@@ -1,0 +1,97 @@
+Subject: EN_DIRECT_RESOLVE_SEVERAL: direct resolve for a span held by several render targets
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-05. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Judgment's plaza and title cinematic (PC, 0128): 750 resolves in 5 s, colour 8888 ->
+ k_8_8_8_8 at 1280x720 (5 a frame, about 3.5 Mpx a frame of texture loads), are not fed directly
+ because the span is held by more than one render target. The staging texel's place comes from
+ the span, not the target, so each target's dump can write its part. With
+ EN_DIRECT_RESOLVE_SEVERAL=1 (default off, with EN_DIRECT_RESOLVE=1) that is done when the
+ targets are of one format and sample count and together hold every tile of the span; the
+ texture is fed only when every part was written. Gears 3 on PC (Abandon Ship): its few
+ several-target resolves (shadow depth, 12-29 per 5 s) stay not taken, picture unchanged.
+ Judgment's plaza is the test.
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.cpp b/src/gpu/xenos/vulkan/render_target_cache.cpp
+index 59f11df..f1a2ba9 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.cpp
++++ b/src/gpu/xenos/vulkan/render_target_cache.cpp
+@@ -6262,15 +6262,48 @@ bool VulkanRenderTargetCache::DumpRenderTargets(u32 dump_base, u32 dump_row_leng
+   GetResolveCopyRectanglesToDump(dump_base, dump_row_length_used, dump_rows, dump_pitch,
+                                  dump_rectangles_);
+   // SDK 0127: why a prepared direct resolve was not written by the dump.
++  // SDK 0129, EN_DIRECT_RESOLVE_SEVERAL=1: a span held by several render targets is also written
++  // to the staging texels, each target's dump writing its part (the texel's place comes from the
++  // span, not the target), when the targets are of one format and sample count and together hold
++  // every tile of the span.
++  bool en_several = false;
+   if (en_direct_.texel) {
+     if (dump_rectangles_.empty()) {
+       ++en_direct_dump_miss[0];
+       en_direct_last[2] = en_direct_at_hand;
+     } else if (dump_rectangles_.size() != 1) {
+-      ++en_direct_dump_miss[1];
+-      en_direct_last[3] = en_direct_at_hand;
++      static const bool en_several_on = [] {
++        const char* v = std::getenv("EN_DIRECT_RESOLVE_SEVERAL");
++        return v && v[0] == '1';
++      }();
++      if (en_several_on) {
++        const RenderTargetKey first_key =
++            static_cast<VulkanRenderTarget*>(dump_rectangles_.front().render_target)->GetKey();
++        u64 tiles = 0;
++        en_several = true;
++        for (const ResolveCopyDumpRectangle& rectangle : dump_rectangles_) {
++          const RenderTargetKey key =
++              static_cast<VulkanRenderTarget*>(rectangle.render_target)->GetKey();
++          if (key.is_depth != first_key.is_depth || key.msaa_samples != first_key.msaa_samples ||
++              key.resource_format != first_key.resource_format) {
++            en_several = false;
++            break;
++          }
++          ResolveCopyDumpRectangle::Dispatch dispatches[ResolveCopyDumpRectangle::kMaxDispatches];
++          const u32 count = rectangle.GetDispatches(dump_pitch, dump_row_length_used, dispatches);
++          for (u32 i = 0; i < count; ++i) {
++            tiles += u64(dispatches[i].width_tiles) * dispatches[i].height_tiles;
++          }
++        }
++        en_several = en_several && tiles == u64(dump_rows) * dump_row_length_used;
++      }
++      if (!en_several) {
++        ++en_direct_dump_miss[1];
++        en_direct_last[3] = en_direct_at_hand;
++      }
+     }
+   }
++  u32 en_texel_invocations = 0, en_texel_written = 0;
+   if (dump_rectangles_.empty()) {
+     return true;
+   }
+@@ -6303,13 +6336,14 @@ bool VulkanRenderTargetCache::DumpRenderTargets(u32 dump_base, u32 dump_row_leng
+     pipeline_key.resource_format = rt_key.resource_format;
+     pipeline_key.is_depth = rt_key.is_depth;
+     // SDK 0124: one render target holds the whole span: its dump also writes the host texels.
+-    if (en_direct_.texel && dump_rectangles_.size() == 1 &&
++    if (en_direct_.texel && (dump_rectangles_.size() == 1 || en_several) &&
+         en_dump_pipeline_layout_texels_color_ != VK_NULL_HANDLE &&
+         (en_direct_.texel <= 2) == static_cast<bool>(rt_key.is_depth) &&
+         rt_key.msaa_samples <= xenos::MSAASamples::k2X && !rt_key.Is64bpp()) {
+       pipeline_key.en_texel = en_direct_.texel;
+       pipeline_key.en_sample = en_direct_.sample;
+-    } else if (en_direct_.texel && dump_rectangles_.size() == 1) {
++      ++en_texel_invocations;
++    } else if (en_direct_.texel && (dump_rectangles_.size() == 1 || en_several)) {
+       ++en_direct_dump_miss[2];
+       en_direct_last[4] = en_direct_at_hand;
+     }
+@@ -6443,7 +6477,10 @@ bool VulkanRenderTargetCache::DumpRenderTargets(u32 dump_base, u32 dump_row_leng
+         command_buffer.CmdVkPushConstants(pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT,
+                                           sizeof(u32) * kDumpPushConstantEnSpanBase,
+                                           sizeof(en_constants), en_constants);
+-        en_direct_.used = true;
++        ++en_texel_written;
++        // Used only when every target's part was written.
++        en_direct_.used = en_texel_written == dump_rectangles_.size() &&
++                          en_texel_invocations == dump_rectangles_.size();
+       }
+       if (last_offsets != offsets) {
+         last_offsets = offsets;

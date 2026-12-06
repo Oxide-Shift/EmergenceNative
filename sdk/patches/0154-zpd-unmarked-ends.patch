@@ -1,0 +1,50 @@
+Subject: EN_ZPD_UNMARKED_ENDS: an unmarked occlusion event while a query is open ends it
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-05. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 1 (PC ch54, 0153): a query begins on one record and ends on the one 0x20 below it,
+ and in about every other frame the end records carry no "finished" marker (75% zero, 17% a late
+ result written here, 8% other), so the end is taken for a begin, the open query is closed
+ silently and its use never gets a result (39-43% of begins). The GPU dumps its sample counters
+ at every ZPD event; the marker only serves a title that polls the record, and Gears 1 knows from
+ its fences when a result is in. With EN_ZPD_UNMARKED_ENDS=1 an unmarked event while a query is
+ open ends that query, its result going to the event's record, and then begins the next one as
+ before. Counted as "taken as end" and as a host end in the "EN zpd" line. PC, Gears 3: no change
+ (it never has a query open at an unmarked event).
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index e81695b..88809df 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -1102,6 +1102,13 @@ EnZpdCounts& EnZpd() {
+   static EnZpdCounts counts;
+   return counts;
+ }
++bool EnZpdUnmarkedEnds() {
++  static const bool on = [] {
++    const char* v = std::getenv("EN_ZPD_UNMARKED_ENDS");
++    return v && v[0] == '1';
++  }();
++  return on;
++}
+ }  // namespace
+ 
+ bool VulkanCommandProcessor::ExecutePacketType3_EVENT_WRITE_ZPD(memory::RingBuffer* reader,
+@@ -1202,6 +1209,18 @@ bool VulkanCommandProcessor::ExecutePacketType3_EVENT_WRITE_ZPD(memory::RingBuff
+       if (zpd.on) {
+         ++zpd.taken;
+       }
++    } else if (EnZpdUnmarkedEnds()) {
++      // SDK 0154, EN_ZPD_UNMARKED_ENDS=1: the GPU dumps its sample counters at every ZPD event,
++      // marker or not; the marker only serves a title that polls the record. A title that knows
++      // from its fences when a result is in (Gears 1) leaves it out, and a late result written
++      // here can cover it. So an unmarked event while a query is open ends that query, its result
++      // going to this event's record, and then begins the next one as before.
++      if (EndGuestOcclusionQuery(sample_count_addr)) {
++        if (zpd.on) {
++          ++zpd.taken;
++          ++zpd.ends_host;
++        }
++      }
+     }
+   }
+   if (!is_end) {

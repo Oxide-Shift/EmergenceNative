@@ -1,0 +1,67 @@
+Subject: Upload hoisting: a guard past each requested range, and an off switch for cinematics
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-02. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Upload hoisting (0034) is worth about 2 fps to Gears 2 on the Thor (render passes per
+ frame 388 to 50 in Sinkhole), but caused one-frame black bands in a Gears 3 cutscene, which
+ 0084 did not remove; the likeliest remaining gap is a draw reading past the size its fetch
+ constant declares, whose extra pages are never marked as used.
+ - gpu.vulkan.hoist_guard_kb (0 = as before): every requested range counts as used this many
+   kilobytes past its end as well, so such a read keeps later uploads to those pages in order.
+ - gpu.vulkan.hoist_memory_uploads_in_cinematics (true = as before): false moves no upload while
+   a title says a cinematic plays, so cutscenes keep in-order uploads while play keeps the speed.
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_settings.h b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+index 6fe1263..85507aa 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_settings.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+@@ -40,6 +40,14 @@ class VulkanSettings : public SettingOwner {
+   REX_SETTING(bool, hoist_memory_uploads, true,
+               "Run shared memory uploads to pages the open submission has not touched before "
+               "everything else of the submission, so they do not end the render pass");
++  REX_SETTING(bool, hoist_memory_uploads_in_cinematics, true,
++              "With hoist_memory_uploads: also while a title says a cinematic plays; false keeps "
++              "cutscenes on in-order uploads");
++  REX_SETTING(i32, hoist_guard_kb, 0,
++              "With hoist_memory_uploads: kilobytes past the end of every requested range that "
++              "count as used, so an upload is not moved ahead of a draw reading a little beyond "
++              "its declared size",
++              Range{0, 4096});
+   REX_SETTING(i32, hitch_log_ms, 0,
+               "Log what the engine did in every presented frame that took at least this many "
+               "milliseconds (pipelines created, shaders translated, textures loaded, files read, "
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 5f1520d..a1f3664 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -667,7 +667,12 @@ VulkanCommandProcessor::VulkanCommandProcessor(VulkanXenosGraphicsDriver* graphi
+ VulkanCommandProcessor::~VulkanCommandProcessor() = default;
+ 
+ bool VulkanCommandProcessor::HoistMemoryUploads() const {
+-  return GetVulkanSettings().hoist_memory_uploads.Get();
++  if (!GetVulkanSettings().hoist_memory_uploads.Get()) {
++    return false;
++  }
++  // gpu.vulkan.hoist_memory_uploads_in_cinematics=false: none moved while a title says a
++  // cinematic plays (rex::perf::SetCinematic), so cutscenes keep the in-order uploads.
++  return GetVulkanSettings().hoist_memory_uploads_in_cinematics.Get() || !rex::perf::Cinematic();
+ }
+ 
+ const VulkanSettings& VulkanCommandProcessor::GetVulkanSettings() const {
+diff --git a/src/gpu/xenos/vulkan/shared_memory.cpp b/src/gpu/xenos/vulkan/shared_memory.cpp
+index eda5a17..54f83b7 100644
+--- a/src/gpu/xenos/vulkan/shared_memory.cpp
++++ b/src/gpu/xenos/vulkan/shared_memory.cpp
+@@ -233,8 +233,12 @@ bool VulkanSharedMemory::AnyPageUsed(u32 page_first, u32 page_count) const {
+ }
+ 
+ void VulkanSharedMemory::OnRangesRequested(const std::vector<std::pair<u32, u32>>& ranges) {
++  // gpu.vulkan.hoist_guard_kb: each range counts as used this far past its end as well, so an
++  // upload is not moved ahead of a draw that reads a little beyond the size it declared.
++  const u32 guard = static_cast<u32>(command_processor_.GetVulkanSettings().hoist_guard_kb.Get()) << 10;
+   for (const std::pair<u32, u32>& range : ranges) {
+-    MarkPagesUsed(range.first, range.second);
++    const u64 end = std::min<u64>(u64(range.first) + range.second + guard, kBufferSize);
++    MarkPagesUsed(range.first, static_cast<u32>(end - range.first));
+   }
+ }
+ 

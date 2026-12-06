@@ -1,0 +1,106 @@
+Subject: Early shaders: several library threads, newest first, and why a pipeline was not linked
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-01. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Judgment's first run with 0067 (PC, Act III section 3, empty store): pipelines linked at
+ the draw rose from 27 to 179 and those sent to the creation threads fell from 452 to 317, without
+ errors, but the one thread making early libraries was saturated (4.4 to 5.0 s of compiling per
+ 5 s; 1,377 pixel shaders handed over at start-up), so most libraries were not there when their
+ draw came. And of the pixel shaders created at start-up only a quarter are ever drawn in a
+ section, against three quarters of those created at its load and nearly all created while
+ walking.
+ - Background library work is taken by half of the creation threads (at least one) instead of
+   thread 0 alone; the other half still only serve pipelines a draw waits for.
+ - It is taken newest first, so a level load's or a bound state's shaders do not wait behind the
+   start-up's.
+ - "EN pipeline libraries 5 s" also counts the pipelines that could not be linked at the draw by
+   what was missing: the vertex library, the pixel library, or both.
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index 4b77f06..064c818 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -213,6 +213,10 @@ bool VulkanPipelineCache::Initialize() {
+           static_cast<u32>(command_processor_.GetVulkanSettings().pipeline_creation_threads.Get()),
+           logical_processor_count);
+     }
++    // Half of the threads also take background library work (early shaders above all: a level
++    // load hands over hundreds at once, and one thread was not through them when their draws
++    // came); the other half only ever wait for pipelines a draw needs.
++    library_thread_count_ = std::max(creation_thread_count / 2, static_cast<size_t>(1));
+     for (size_t i = 0; i < creation_thread_count; ++i) {
+       std::unique_ptr<rex::platform::Thread> creation_thread =
+           rex::platform::Thread::Create({}, [this, i]() { CreationThread(i); });
+@@ -3704,6 +3708,9 @@ VulkanPipelineCache::LibraryLinkResult VulkanPipelineCache::LinkPipelineFromLibr
+     parts[1] = GetLibraryPart(1, create_info, pre_raster_layout, false);
+     parts[2] = GetLibraryPart(2, create_info, fragment_layout, false);
+     if (parts[1] == VK_NULL_HANDLE || parts[2] == VK_NULL_HANDLE) {
++      // For the log: which library a pipeline that could not be linked at once was missing.
++      library_not_ready_[(parts[1] == VK_NULL_HANDLE ? 1 : 0) | (parts[2] == VK_NULL_HANDLE ? 2 : 0)]
++          .fetch_add(1, std::memory_order_relaxed);
+       return LibraryLinkResult::kNotReady;
+     }
+   } else if (parts_only) {
+@@ -4095,11 +4102,15 @@ void VulkanPipelineCache::LogLibraryCounts() {
+       "EN pipeline libraries 5 s: {} linked at the draw ({} us in all), {} sent to the creation "
+       "threads, {} optimized, {} failed | new parts: {} vertex shader ({} ms), {} pixel shader "
+       "({} ms), {} input, {} output | held: {} vertex shader, {} pixel shader, {} input, {} output "
+-      "| pixel shader inputs not as its code predicts: {} of {} draws and stored pipelines so far",
++      "| pixel shader inputs not as its code predicts: {} of {} draws and stored pipelines so far "
++      "| not linked at the draw for want of: the vertex library {}, the pixel library {}, both {}",
+       at_draw, at_draw_us, queued, optimized, failed, created[1], created_us[1] / 1000, created[2],
+       created_us[2] / 1000, created[0], created[3], held[1], held[2], held[0], held[3],
+       library_pixel_masks_unpredicted_.load(std::memory_order_relaxed),
+-      library_pixel_masks_.load(std::memory_order_relaxed));
++      library_pixel_masks_.load(std::memory_order_relaxed),
++      library_not_ready_[1].exchange(0, std::memory_order_relaxed),
++      library_not_ready_[2].exchange(0, std::memory_order_relaxed),
++      library_not_ready_[3].exchange(0, std::memory_order_relaxed));
+ }
+ 
+ void VulkanPipelineCache::CreationThread(size_t thread_index) {
+@@ -4107,15 +4118,19 @@ void VulkanPipelineCache::CreationThread(size_t thread_index) {
+     PipelineCreationArguments creation_arguments;
+     {
+       std::unique_lock<std::mutex> lock(creation_request_lock_);
+-      // Background library work (shader parts for later, optimized links) is done by thread 0
+-      // only, and only when nothing is waiting to be drawn, so the other threads stay free
+-      // for pipelines a draw is waiting for.
++      // Background library work (early shaders, shader parts for later, optimized links) is
++      // done by the first library_thread_count_ threads, and only when nothing is waiting to
++      // be drawn, so the other threads stay free for pipelines a draw is waiting for.
+       const bool take_library_work =
+-          thread_index == 0 && creation_queue_.empty() && !library_queue_.empty() &&
+-          thread_index < creation_threads_shutdown_from_;
++          thread_index < library_thread_count_ && creation_queue_.empty() &&
++          !library_queue_.empty() && thread_index < creation_threads_shutdown_from_;
+       if (take_library_work) {
+-        creation_arguments = library_queue_.front();
+-        library_queue_.pop_front();
++        // Newest first: what a level load or a bound state has just handed over is what will
++        // be drawn next, and it must not wait behind the start-up's hundreds (Judgment: a
++        // quarter of the shaders created at boot are ever drawn in a section, three quarters of
++        // those created at its load, nearly all created while walking).
++        creation_arguments = library_queue_.back();
++        library_queue_.pop_back();
+         lock.unlock();
+         CreatePipeline(creation_arguments);
+         continue;
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.h b/src/gpu/xenos/vulkan/pipeline_cache.h
+index 7d8bd37..436dc2e 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.h
++++ b/src/gpu/xenos/vulkan/pipeline_cache.h
+@@ -478,8 +478,13 @@ class VulkanPipelineCache {
+   mutable std::atomic<u64> library_pixel_masks_{0};
+   mutable std::atomic<u64> library_pixel_masks_unpredicted_{0};
+   std::chrono::steady_clock::time_point library_log_since_{};
+-  /** Background library work for creation thread 0; under creation_request_lock_. */
++  /** Background library work for the first library_thread_count_ creation threads; under
++   * creation_request_lock_. */
+   std::deque<PipelineCreationArguments> library_queue_;
++  size_t library_thread_count_ = 1;
++  /** Pipelines that could not be linked at the draw, by what was missing: [1] the vertex
++   * shader library, [2] the pixel shader library, [3] both. */
++  std::atomic<u64> library_not_ready_[4] = {};
+ 
+   void CreationThread(size_t thread_index);
+   void CreateQueuedPipelinesOnProcessorThread();

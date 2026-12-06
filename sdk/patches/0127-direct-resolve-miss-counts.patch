@@ -1,0 +1,105 @@
+Subject: direct resolve: count the prepared ones the dump did not write; EN_OCCLUSION_REPEAT_READS
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Judgment's plaza (PC, 0125): 750 of 6900 resolves in 5 s (2_10_10_10, 1280x720) were
+ prepared for a direct resolve but in neither the taken nor the not-taken counts. The dump can
+ leave a prepared resolve unwritten: nothing to dump (the EDRAM buffer already held the target),
+ the span over several render targets, or a target not suited. The "EN direct resolve 5 s" line
+ now counts the three. Gears 3 Abandon Ship on PC: 0 of each, the counts sum to the total.
+ Also EN_OCCLUSION_REPEAT_READS=1 (default off, not yet measured): a read whose stamp matches an
+ end already claimed by a read of the same object is treated as that read again, instead of a
+ new read that can only be counted lost and leaves the object's registered read without a
+ result. For Gears 1's key-only tag, where "lost" rose from 2 to 20 thousand per 5 s.
+diff --git a/src/base/frame_events.cpp b/src/base/frame_events.cpp
+index 3a02dae..f58e15d 100644
+--- a/src/base/frame_events.cpp
++++ b/src/base/frame_events.cpp
+@@ -430,6 +430,33 @@ bool OcclusionQueryRegister(u64 tag, const u32* records, u32 count, u32 stamp, b
+   for (u32 i = 0; i < count; ++i) {
+     Record& e = r.records[records[i] & kRecordMask];
+     End* match = nullptr;
++    static const bool en_repeat_reads = [] {
++      const char* v = std::getenv("EN_OCCLUSION_REPEAT_READS");
++      return v && v[0] == '1';
++    }();
++    if (en_repeat_reads && by_fence && stamp && i == 0) {
++      // SDK 0127: the title reads a use more than once (every frame while it holds the object
++      // hidden). A later read of a use an earlier read of the same object already has is that
++      // read again: no new read to match, and nothing lost.
++      u64 same_read = 0;
++      for (End& end : e.ends) {
++        if (end.gen && StampMatches(end.fence, stamp)) {
++          auto earlier_read = r.generations.find(end.gen);
++          TagState& state = r.tags[tag];
++          if ((earlier_read != r.generations.end() && earlier_read->second.tag == tag) ||
++              state.newest_gen == end.gen) {
++            same_read = end.gen;
++          }
++          break;
++        }
++      }
++      if (same_read) {
++        r.generations.erase(gen_id);
++        TagState& state = r.tags[tag];
++        state.registered_gen = same_read;
++        return state.newest_gen == same_read;
++      }
++    }
+     if (by_fence && stamp) {
+       for (End& end : e.ends) {
+         if (!end.gen && StampMatches(end.fence, stamp)) {
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.cpp b/src/gpu/xenos/vulkan/render_target_cache.cpp
+index 481fc2d..2ffa021 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.cpp
++++ b/src/gpu/xenos/vulkan/render_target_cache.cpp
+@@ -102,6 +102,9 @@ struct EnTransferLog {
+   u64 pixels[3] = {};
+ };
+ EnTransferLog en_transfer_log_;
++// SDK 0127: prepared direct resolves the dump did not write: nothing to dump, several targets,
++// a target not suited.
++u64 en_direct_dump_miss[3] = {};
+ }  // namespace
+ 
+ const VulkanRenderTargetCache::ResolveCopyShaderCode
+@@ -1507,9 +1510,13 @@ bool VulkanRenderTargetCache::Resolve(IPhysicalMemory& memory, VulkanSharedMemor
+             if (en_direct_now - en_direct_logged >= std::chrono::seconds(5)) {
+               en_direct_logged = en_direct_now;
+               REXGPU_INFO("EN direct resolve 5 s: {} of {} resolves fed their texture directly ({:.1f} of "
+-                          "{:.1f} Mpx); not taken: {} not a kind it does, {} without a texture ready",
++                          "{:.1f} Mpx); not taken: {} not a kind it does, {} without a texture ready, {} "
++                          "with nothing to dump (the buffer already held the target), {} over several "
++                          "targets, {} from a target not suited",
+                           en_direct_done, en_direct_all, en_direct_pixels / 1e6, en_direct_all_pixels / 1e6,
+-                          en_direct_no_kind, en_direct_no_texture);
++                          en_direct_no_kind, en_direct_no_texture, en_direct_dump_miss[0],
++                          en_direct_dump_miss[1], en_direct_dump_miss[2]);
++              en_direct_dump_miss[0] = en_direct_dump_miss[1] = en_direct_dump_miss[2] = 0;
+               en_direct_done = en_direct_pixels = en_direct_all = en_direct_all_pixels = 0;
+               en_direct_no_kind = en_direct_no_texture = 0;
+             }
+@@ -6233,6 +6240,14 @@ bool VulkanRenderTargetCache::DumpRenderTargets(u32 dump_base, u32 dump_row_leng
+ 
+   GetResolveCopyRectanglesToDump(dump_base, dump_row_length_used, dump_rows, dump_pitch,
+                                  dump_rectangles_);
++  // SDK 0127: why a prepared direct resolve was not written by the dump.
++  if (en_direct_.texel) {
++    if (dump_rectangles_.empty()) {
++      ++en_direct_dump_miss[0];
++    } else if (dump_rectangles_.size() != 1) {
++      ++en_direct_dump_miss[1];
++    }
++  }
+   if (dump_rectangles_.empty()) {
+     return true;
+   }
+@@ -6271,6 +6286,8 @@ bool VulkanRenderTargetCache::DumpRenderTargets(u32 dump_base, u32 dump_row_leng
+         rt_key.msaa_samples <= xenos::MSAASamples::k2X && !rt_key.Is64bpp()) {
+       pipeline_key.en_texel = en_direct_.texel;
+       pipeline_key.en_sample = en_direct_.sample;
++    } else if (en_direct_.texel && dump_rectangles_.size() == 1) {
++      ++en_direct_dump_miss[2];
+     }
+     dump_invocations_.emplace_back(rectangle, pipeline_key);
+   }

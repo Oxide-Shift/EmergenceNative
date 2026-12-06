@@ -1,0 +1,60 @@
+Subject: EN_DEPTH_CLAMP_W_CLIP: clip-off draws keep depth clamp but are cut at w = 0
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-05. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 2's Thor runs: EN_NO_DEPTH_CLAMP=1 (0144) removes the owner's black bars (0 of 2,731
+ frames against 14-56). But the titles turn clipping off on purpose for geometry that must not be
+ cut at the near or far plane: stencil shadow volumes (Gears 1's light volumes, dc E07C07E3, are
+ drawn this way), skies and backdrops at or past the far plane. Without depth clamp those are now
+ clipped. With EN_DEPTH_CLAMP_W_CLIP=1 (default off) such draws keep depth clamping, and get one
+ clip distance on their position's w (the plane w >= 0, through the user clip plane path), so only
+ the part behind the camera is cut away, which is what Turnip stops doing at the near plane with
+ depth clamp on. PC, Gears 3 Abandon Ship: picture right. For a Thor A/B against 0144.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 2d2b6b8..7dc13b9 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -8306,6 +8306,20 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
+       }
+       user_clip_plane_write_ptr += 4;
+     }
++  } else {
++    // SDK 0145, EN_DEPTH_CLAMP_W_CLIP=1: the one plane w >= 0 (see the pipeline cache).
++    static const bool en_w_clip = [] {
++      const char* v = std::getenv("EN_DEPTH_CLAMP_W_CLIP");
++      return v && v[0] == '1';
++    }();
++    if (en_w_clip) {
++      const f32 w_plane[4] = {0.0f, 0.0f, 0.0f, 1.0f};
++      f32* plane = system_constants_.user_clip_planes[0];
++      if (!AreBitsEqual(std::span<const f32>(plane, 4), w_plane)) {
++        dirty = true;
++        std::ranges::copy(w_plane, plane);
++      }
++    }
+   }
+ 
+   f32 tessellation_factor_min = regs.Get<f32>(xenos::Register::VGT_HOS_MIN_TESS_LEVEL) + 1.0f;
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index 831dbb5..99f14fc 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -1072,6 +1072,18 @@ SPIRVShaderTranslator::Modification VulkanPipelineCache::GetCurrentVertexShaderM
+ 
+   auto pa_cl_clip_cntl = regs.Get<xenos::reg::PA_CL_CLIP_CNTL>();
+   u32 user_clip_planes = pa_cl_clip_cntl.clip_disable ? 0 : pa_cl_clip_cntl.ucp_ena;
++  // SDK 0145, EN_DEPTH_CLAMP_W_CLIP=1 (default off): a draw sent with clipping off keeps depth
++  // clamping (nothing cut at the near or far plane, as the title wants), but gets one clip plane
++  // on its position's w, so the part of a triangle behind the camera is cut away instead of being
++  // thrown to the screen edge (Turnip drops its near clip with depth clamp; Gears 2's black bars).
++  static const bool en_w_clip = [] {
++    const char* v = std::getenv("EN_DEPTH_CLAMP_W_CLIP");
++    return v && v[0] == '1';
++  }();
++  if (en_w_clip && pa_cl_clip_cntl.clip_disable && device_properties.depthClamp &&
++      device_properties.shaderClipDistance) {
++    user_clip_planes = 1;
++  }
+   if (user_clip_planes) {
+     if (device_properties.shaderCullDistance &&
+         (pa_cl_clip_cntl.ucp_cull_only_ena || !device_properties.shaderClipDistance)) {

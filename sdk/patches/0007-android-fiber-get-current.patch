@@ -1,0 +1,27 @@
+Subject: Define Fiber::GetCurrent() in the Android AArch64 fiber adapter
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-27, to the file added by patch 0002
+ (adapted from MCLA e27ed2f under its BSD-3-Clause file notice).
+License: BSD-3-Clause, as the file it edits.
+Reason: rex/platform/thread.h declares Fiber::GetCurrent() for every platform and fiber_posix.cpp /
+ fiber_win32.cpp define it, but the adapted Android file did not. Nothing in the SDK libraries
+ calls it, so the libraries linked; the first external caller (tests/runtime/rt_tests.cpp)
+ failed with "undefined symbol: rex::platform::Fiber::GetCurrent()".
+Validation: rt_tests links against librexbase.so. Not run on a device.
+
+diff --git a/src/base/fiber_android.cpp b/src/base/fiber_android.cpp
+index 1a6c775..5df9ef3 100644
+--- a/src/base/fiber_android.cpp
++++ b/src/base/fiber_android.cpp
+@@ -56,6 +56,11 @@ Fiber* Fiber::ConvertCurrentThread() {
+   return fiber;
+ }
+ 
++// Declared in rex/platform/thread.h for every platform; the adapted file did not define it.
++Fiber* Fiber::GetCurrent() {
++  return g_current_fiber;
++}
++
+ Fiber* Fiber::Create(size_t stack_size, void (*entry)(void*), void* arg) {
+   auto* fiber = new Fiber();
+   fiber->entry_ = entry;

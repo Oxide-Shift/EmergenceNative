@@ -1,0 +1,289 @@
+Subject: Explicit Android initialization interface for the base library
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-27. The surrounding Android blocks in
+ threading_posix.cpp and memory_posix.cpp are upstream code inherited from Xenia (BSD-3-Clause);
+ they referenced rex/main_android.h and rex::GetAndroidAPILevel, which upstream does not ship.
+License: GPL-3.0-only for the two new files; edits to upstream files stay under BSD-3-Clause terms.
+What it does: adds rex/platform/android.h with GetAndroidAPILevel() (android_get_device_api_level,
+ cached), InitializeAndroidPlatform()/ShutdownAndroidPlatform() (counted, thread-safe; calls the
+ existing memory:: and platform:: AndroidInitialize) and IsAndroidPlatformInitialized().
+ CreateFileMappingHandle now validates `access` on Android as the other POSIX platforms do
+ (Android regions have no open mode); CloseFileMappingHandle marks `path` unused with the reason
+ (anonymous regions have no name to unlink).
+Fixes: threading_posix.cpp:73 missing header; memory_posix.cpp:93 GetAndroidAPILevel;
+ memory_posix.cpp:337 and :417 -Werror,-Wunused-parameter.
+Follow-on fixes, exposed once the header resolved (all in stale Android-only blocks):
+ threading_posix.cpp rex::copy_truncating -> rex::string::CopyTruncating; a shadowed lock name;
+ `current_thread` -> g_current_thread; robust-mutex setup limited to non-Android Linux (Bionic
+ has neither PTHREAD_MUTEX_ROBUST nor pthread_mutex_consistent); memory_posix.cpp BuildSHMName
+ is not built on Android, where it is unused.
+Limits: compile/link verified only. The host must call InitializeAndroidPlatform() before
+ creating guest memory; nothing calls it automatically. Without robust mutexes a thread that
+ dies holding a wait-object mutex is not recovered from on Android. Not run on a device.
+
+diff --git a/include/rex/platform/android.h b/include/rex/platform/android.h
+new file mode 100644
+index 0000000..b75e1d2
+--- /dev/null
++++ b/include/rex/platform/android.h
+@@ -0,0 +1,42 @@
++/**
++ * @file        rex/platform/android.h
++ * @brief       Explicit Android process initialization for the base library.
++ *
++ * Original Emergence Native code (GPL-3.0-only), replacing the stale reference to
++ * rex/main_android.h in the POSIX base sources. See sdk/patches/README.md.
++ */
++
++#pragma once
++
++#include <rex/platform.h>
++
++#if REX_PLATFORM_ANDROID
++
++namespace rex {
++
++/**
++ * @return The API level of the device the process is running on, as reported by
++ *         android_get_device_api_level(). This is the device level, not the level the
++ *         binary was built against. The value is read once and cached.
++ */
++REX_API int GetAndroidAPILevel();
++
++/**
++ * Prepares the base library for use in an Android process: loads the shared memory and
++ * thread naming entry points that are looked up at run time. The host (JNI_OnLoad of a
++ * game app, or main() of a native test) must call this before creating guest memory or
++ * threads. Calls are counted, so nested users are safe. Thread-safe.
++ *
++ * @return false if a required entry point is missing; guest memory cannot be created then.
++ */
++REX_API bool InitializeAndroidPlatform();
++
++/** Releases what InitializeAndroidPlatform loaded once the last user has shut down. */
++REX_API void ShutdownAndroidPlatform();
++
++/** @return true while at least one InitializeAndroidPlatform call is outstanding and succeeded. */
++REX_API bool IsAndroidPlatformInitialized();
++
++}  // namespace rex
++
++#endif  // REX_PLATFORM_ANDROID
+diff --git a/src/base/CMakeLists.txt b/src/base/CMakeLists.txt
+index d7cb0ab..136435d 100644
+--- a/src/base/CMakeLists.txt
++++ b/src/base/CMakeLists.txt
+@@ -130,6 +130,9 @@ elseif (UNIX)
+   else ()
+     target_sources(rexbase PRIVATE fiber_posix.cpp)
+   endif ()
++  if (ANDROID)
++    target_sources(rexbase PRIVATE platform_android.cpp)
++  endif ()
+   # These define _XOPEN_SOURCE before any system header, which a precompiled header would precede.
+   set_source_files_properties(
+     exception_handler_posix.cpp fiber_posix.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON
+diff --git a/src/base/memory_posix.cpp b/src/base/memory_posix.cpp
+index 1d7cd9f..8297eb0 100644
+--- a/src/base/memory_posix.cpp
++++ b/src/base/memory_posix.cpp
+@@ -57,12 +57,18 @@ static_assert(sizeof(off_t) == 8);
+ 
+ #include <linux/ashmem.h>
+ 
++#include <rex/platform/android.h>
++
+ #endif
+ 
+ namespace rex {
+ namespace memory {
+ 
+-/** Builds a shm_open name from a path, hashing long names on macOS (31 character limit). */
++#if !REX_PLATFORM_ANDROID
++/**
++ * Builds a shm_open name from a path, hashing long names on macOS (31 character limit).
++ * Not built on Android, which has no shm_open namespace (see CreateFileMappingHandle).
++ */
+ static std::string BuildSHMName(const std::filesystem::path& path) {
+   std::string name = path.string();
+   for (char& c : name) {
+@@ -83,6 +89,7 @@ static std::string BuildSHMName(const std::filesystem::path& path) {
+ #endif
+   return name;
+ }
++#endif  // !REX_PLATFORM_ANDROID
+ 
+ #if REX_PLATFORM_ANDROID
+ static void* libandroid_;
+@@ -336,6 +343,20 @@ bool QueryProtect(void* base_address, size_t& length, PageAccess& access_out) {
+ FileMappingHandle CreateFileMappingHandle(const std::filesystem::path& path, size_t length,
+                                           PageAccess access, [[maybe_unused]] bool commit) {
+ #if REX_PLATFORM_ANDROID
++  // Android shared memory regions have no open mode: they are always created read-write and
++  // the protection is chosen per view in MapFileView. The access value is still validated so
++  // an invalid request fails here exactly as it does on the other POSIX platforms.
++  switch (access) {
++    case PageAccess::kNoAccess:
++    case PageAccess::kReadOnly:
++    case PageAccess::kExecuteReadOnly:
++    case PageAccess::kReadWrite:
++    case PageAccess::kExecuteReadWrite:
++      break;
++    default:
++      REX_ASSERT_ALWAYS();
++      return kFileMappingHandleInvalid;
++  }
+   if (android_ASharedMemory_create_) {
+     int sharedmem_fd = android_ASharedMemory_create_(path.c_str(), length);
+     return sharedmem_fd >= 0 ? sharedmem_fd : kFileMappingHandleInvalid;
+@@ -414,7 +435,10 @@ void RemoveStaleFileMappings([[maybe_unused]] std::string_view prefix) {
+ #endif
+ }
+ 
+-void CloseFileMappingHandle(FileMappingHandle handle, const std::filesystem::path& path) {
++// On Android the region is anonymous (ASharedMemory/ashmem): closing the last descriptor
++// frees it and there is no filesystem name to unlink, so `path` has no use there.
++void CloseFileMappingHandle(FileMappingHandle handle,
++                            [[maybe_unused]] const std::filesystem::path& path) {
+   close(handle);
+ #if !REX_PLATFORM_ANDROID
+   auto full_path = BuildSHMName(path);
+diff --git a/src/base/platform_android.cpp b/src/base/platform_android.cpp
+new file mode 100644
+index 0000000..e024590
+--- /dev/null
++++ b/src/base/platform_android.cpp
+@@ -0,0 +1,65 @@
++/**
++ * @file        base/platform_android.cpp
++ * @brief       Explicit Android process initialization for the base library.
++ *
++ * Original Emergence Native code (GPL-3.0-only). See sdk/patches/README.md.
++ */
++
++#include <rex/platform/android.h>
++
++#if REX_PLATFORM_ANDROID
++
++#include <mutex>
++
++#include <android/api-level.h>
++
++#include <rex/memory/virtual_memory.h>
++#include <rex/platform/thread.h>
++
++namespace rex {
++
++namespace {
++std::mutex g_android_init_mutex;
++int g_android_init_count = 0;
++bool g_android_init_ok = false;
++}  // namespace
++
++int GetAndroidAPILevel() {
++  // Thread-safe function-local static: one bionic call per process.
++  static const int level = android_get_device_api_level();
++  return level;
++}
++
++bool InitializeAndroidPlatform() {
++  std::lock_guard<std::mutex> lock(g_android_init_mutex);
++  if (g_android_init_count++ == 0) {
++    memory::AndroidInitialize();
++    platform::AndroidInitialize();
++    // The app manifests require API 30. ASharedMemory (API 26) is the only shared memory
++    // source that works for apps targeting API 29 and later, so anything older cannot
++    // create guest memory and is reported instead of being left to fail later.
++    g_android_init_ok = GetAndroidAPILevel() >= 26;
++  }
++  return g_android_init_ok;
++}
++
++void ShutdownAndroidPlatform() {
++  std::lock_guard<std::mutex> lock(g_android_init_mutex);
++  if (g_android_init_count == 0) {
++    return;
++  }
++  if (--g_android_init_count == 0) {
++    platform::AndroidShutdown();
++    memory::AndroidShutdown();
++    g_android_init_ok = false;
++  }
++}
++
++bool IsAndroidPlatformInitialized() {
++  std::lock_guard<std::mutex> lock(g_android_init_mutex);
++  return g_android_init_count > 0 && g_android_init_ok;
++}
++
++}  // namespace rex
++
++#endif  // REX_PLATFORM_ANDROID
+diff --git a/src/base/threading_posix.cpp b/src/base/threading_posix.cpp
+index a6af14e..cbef25a 100644
+--- a/src/base/threading_posix.cpp
++++ b/src/base/threading_posix.cpp
+@@ -70,7 +70,8 @@ static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC, "This file is POSIX-only")
+ #if REX_PLATFORM_ANDROID
+ #include <dlfcn.h>
+ 
+-#include <rex/main_android.h>
++#include <rex/platform/android.h>
++#include <rex/string/text.h>
+ #include <rex/utility.h>
+ #endif
+ 
+@@ -426,7 +427,11 @@ class WaitRegistration : public NonCopyable {
+ class PosixConditionBase {
+  public:
+   PosixConditionBase() {
+-#if REX_PLATFORM_LINUX
++// Bionic has no robust mutexes (no PTHREAD_MUTEX_ROBUST, no pthread_mutex_consistent), so on
++// Android the plain std::mutex is used: a thread that dies while holding it is not recovered
++// from. Android threads are never cancelled asynchronously (see the thread entry), which removes
++// the main way a holder can die mid-section.
++#if REX_PLATFORM_LINUX && !REX_PLATFORM_ANDROID
+     pthread_mutexattr_t attr;
+     if (pthread_mutexattr_init(&attr) == 0) {
+       if (pthread_mutexattr_setrobust(&attr, PTHREAD_MUTEX_ROBUST) == 0) {
+@@ -543,7 +548,7 @@ class PosixConditionBase {
+ 
+  private:
+   bool Lock() {
+-#if REX_PLATFORM_LINUX
++#if REX_PLATFORM_LINUX && !REX_PLATFORM_ANDROID
+     auto native_mutex = static_cast<pthread_mutex_t*>(mutex_.native_handle());
+     const int result = pthread_mutex_lock(native_mutex);
+     if (result == EOWNERDEAD) {
+@@ -1058,8 +1063,8 @@ class PosixCondition<Thread> : public PosixConditionBase {
+           REX_ASSERT_ALWAYS();
+         }
+       } else {
+-        std::lock_guard<std::mutex> lock(android_pre_api_26_name_mutex_);
+-        rex::copy_truncating(result.data(), android_pre_api_26_name_, result.size());
++        std::lock_guard<std::mutex> name_lock(android_pre_api_26_name_mutex_);
++        rex::string::CopyTruncating(result.data(), android_pre_api_26_name_, result.size());
+       }
+ #else
+       if (pthread_getname_np(thread_, result.data(), result.size() - 1) != 0) {
+@@ -1094,7 +1099,8 @@ class PosixCondition<Thread> : public PosixConditionBase {
+       return;
+     }
+     std::lock_guard<std::mutex> lock(android_pre_api_26_name_mutex_);
+-    rex::copy_truncating(android_pre_api_26_name_, name, rex::CountOf(android_pre_api_26_name_));
++    rex::string::CopyTruncating(android_pre_api_26_name_, name,
++                                rex::CountOf(android_pre_api_26_name_));
+   }
+ #endif
+ 
+@@ -2092,8 +2098,8 @@ void SetCurrentThreadName(const std::string_view name) {
+   pthread_setname_np(pthread_self(), std::string(name).c_str());
+ #endif
+ #if REX_PLATFORM_ANDROID
+-  if (!g_android_pthread_getname_np && current_thread) {
+-    current_thread->GetCondition().SetAndroidPreAPI26Name(name);
++  if (!g_android_pthread_getname_np && g_current_thread) {
++    g_current_thread->GetCondition().SetAndroidPreAPI26Name(name);
+   }
+ #endif
+ }

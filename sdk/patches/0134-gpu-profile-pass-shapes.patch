@@ -1,0 +1,81 @@
+Subject: GPU profile: passes split by shape (1-3 draws, depth-only)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-05. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The EN_GPU_PROFILE line split passes only by sample count, so a single-sample scene
+ (Judgment's plaza) landed whole in "other passes" (28.4 of 39 ms on the Thor) beside shadows and
+ helper passes. Judgment's frame trace shows about 45 of 135 runs are the titles' 1-draw helpers
+ (a 3-index triangle on a 4x view of the same EDRAM, then one on the 1x view, at every target
+ change). Passes are now also counted as "passes of 1-3 draws" and "depth-only passes" (no colour
+ written); scene and other passes keep the rest. PC, Gears 3 Abandon Ship: 35-38 passes of 1-3
+ draws a frame, 0.6-1.3 of 3.5-6.7 ms. Profile only (EN_GPU_PROFILE=1).
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 0637577..385ec0d 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -72,7 +72,7 @@ std::atomic<u64> g_en_draws_left_out{0};
+ // the profile on are not the game's: read the shares.
+ struct EnGpuProfile {
+   static constexpr u32 kMarks = 4096;
+-  static constexpr u32 kKinds = 9;
++  static constexpr u32 kKinds = 12;
+   int on = -1;
+   VkQueryPool pools[3] = {};
+   u32 count[3] = {};
+@@ -83,6 +83,9 @@ struct EnGpuProfile {
+   u32 pass_kind = 0;
+   u32 open_kind = 0;  // pass_kind when the open pass began
+   bool draw_msaa = false;
++  // SDK 0134: the open pass's draws and whether any wrote colour, to split the passes by shape.
++  u32 pass_draws = 0;
++  bool pass_colour = false;
+   double ms[kKinds] = {};
+   u64 marks[kKinds] = {};
+   u64 frames = 0, dropped = 0;
+@@ -3721,11 +3724,13 @@ void VulkanCommandProcessor::EnGpuMark(u32 kind) {
+       REXGPU_INFO("EN gpu 5 s: {:.1f} ms a frame over {} frames ({} incomplete): scene passes {:.1f} ({:.0f}), "
+                   "other passes {:.1f} ({:.0f}), transfers and clears {:.1f} ({:.0f}), dumps {:.1f} ({:.0f}), "
+                   "resolve copies {:.1f} ({:.0f}), texture loads {:.1f} ({:.0f}), uploads {:.1f} ({:.0f}), "
+-                  "rest {:.1f} ({:.0f}) | place \"{}\"",
++                  "rest {:.1f} ({:.0f}), passes of 1-3 draws {:.1f} ({:.0f}), depth-only passes {:.1f} "
++                  "({:.0f}) | place \"{}\"",
+                   total / f, gp.frames, gp.dropped, gp.ms[1] / f, gp.marks[1] / f, gp.ms[2] / f,
+                   gp.marks[2] / f, gp.ms[3] / f, gp.marks[3] / f, gp.ms[4] / f, gp.marks[4] / f,
+                   gp.ms[5] / f, gp.marks[5] / f, gp.ms[6] / f, gp.marks[6] / f, gp.ms[7] / f,
+-                  gp.marks[7] / f, gp.ms[8] / f, gp.marks[8] / f, rex::perf::Place());
++                  gp.marks[7] / f, gp.ms[8] / f, gp.marks[8] / f, gp.ms[9] / f, gp.marks[9] / f,
++                  gp.ms[10] / f, gp.marks[10] / f, rex::perf::Place());
+       for (u32 k = 0; k < EnGpuProfile::kKinds; ++k) {
+         gp.ms[k] = 0;
+         gp.marks[k] = 0;
+@@ -3762,7 +3767,18 @@ void VulkanCommandProcessor::EndRenderPass() {
+   current_framebuffer_ = nullptr;
+   in_render_pass_ = false;
+   if (g_en_gpu.on) {
+-    EnGpuMark(g_en_gpu.open_kind ? g_en_gpu.open_kind : g_en_gpu.draw_msaa ? 1 : 2);
++    // SDK 0134: passes of 1-3 draws (9: the titles' clear and helper draws, each its own pass),
++    // depth-only passes (10: shadows, prepasses), 1x passes with colour (2), multisampled (1).
++    u32 kind = g_en_gpu.open_kind;
++    if (!kind) {
++      kind = g_en_gpu.pass_draws && g_en_gpu.pass_draws <= 3 ? 9
++             : !g_en_gpu.pass_colour                          ? 10
++             : g_en_gpu.draw_msaa                             ? 1
++                                                              : 2;
++    }
++    EnGpuMark(kind);
++    g_en_gpu.pass_draws = 0;
++    g_en_gpu.pass_colour = false;
+   }
+   EnReplayFlush(false);
+ }
+@@ -5553,6 +5569,10 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+   SubmitBarriersAndEnterRenderTargetCacheRenderPass(
+       render_target_cache_->GetLastUpdateRenderPass(),
+       render_target_cache_->GetLastUpdateFramebuffer());
++  if (g_en_gpu.on > 0) {
++    ++g_en_gpu.pass_draws;
++    g_en_gpu.pass_colour = g_en_gpu.pass_colour || (pixel_shader && normalized_color_mask);
++  }
+ 
+   if (active_occlusion_query_.valid && !active_occlusion_query_.begun) {
+     // Inside the render pass: a query may begin and end within one pass, and then costs no pass.

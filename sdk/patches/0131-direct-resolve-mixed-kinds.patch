@@ -1,0 +1,37 @@
+Subject: direct resolve over 32-bit render targets of any kind and format sharing a span
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-05. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Judgment's plaza (PC, 0130): the 1280x720 8888 resolve (5 a frame) is held by a colour
+ target on top and a depth target (k_24_8) on the bottom 10-16 tile rows, and the 1280x720
+ 2_10_10_10 resolve by a 2_10_10_10_FLOAT target on top and a 2_10_10_10 one below; all one
+ sample, 32 bits a pixel, every tile held. The resolve copies the 32 packed bits the tiles hold
+ whichever target wrote them, and the staging texel is made from those same packed bits, so with
+ EN_DIRECT_RESOLVE_SEVERAL=1 the targets of a span need only agree in being 32-bit; a depth
+ target may write a colour kind's texels and the reverse. Without the switch nothing changes.
+ PC, Gears 3 Abandon Ship with the switch: unchanged (its remaining several-target spans mix a
+ depth target with a 64-bit colour one and stay rejected), picture right. Judgment's plaza owed.
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.cpp b/src/gpu/xenos/vulkan/render_target_cache.cpp
+index ee52908..3a236d9 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.cpp
++++ b/src/gpu/xenos/vulkan/render_target_cache.cpp
+@@ -6292,7 +6292,9 @@ bool VulkanRenderTargetCache::DumpRenderTargets(u32 dump_base, u32 dump_row_leng
+         for (const ResolveCopyDumpRectangle& rectangle : dump_rectangles_) {
+           const RenderTargetKey key =
+               static_cast<VulkanRenderTarget*>(rectangle.render_target)->GetKey();
+-          if (key.is_depth != first_key.is_depth || key.resource_format != first_key.resource_format) {
++          // SDK 0131: any 32-bit targets, colour or depth, of any format: each writes the 32
++          // packed bits its tiles hold in the EDRAM, which is what the resolve copies.
++          if (key.Is64bpp() != first_key.Is64bpp()) {
+             en_several = false;
+           }
+           ResolveCopyDumpRectangle::Dispatch dispatches[ResolveCopyDumpRectangle::kMaxDispatches];
+@@ -6364,7 +6366,7 @@ bool VulkanRenderTargetCache::DumpRenderTargets(u32 dump_base, u32 dump_row_leng
+     // SDK 0124: one render target holds the whole span: its dump also writes the host texels.
+     if (en_direct_.texel && (dump_rectangles_.size() == 1 || en_several) &&
+         en_dump_pipeline_layout_texels_color_ != VK_NULL_HANDLE &&
+-        (en_direct_.texel <= 2) == static_cast<bool>(rt_key.is_depth) &&
++        ((en_direct_.texel <= 2) == static_cast<bool>(rt_key.is_depth) || EnDirectSeveral()) &&
+         ((rt_key.msaa_samples <= xenos::MSAASamples::k2X &&
+           (static_cast<u32>(rt_key.msaa_samples) == en_direct_.source_msaa || !EnDirectSeveral())) ||
+          EnDirectSeveral()) &&

@@ -1,0 +1,28 @@
+Subject: Memory export results are no longer copied back to the CPU by default
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-28. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: With gpu.xenos.readback_memexport on (the upstream default), every draw that exports
+ memory ends the open submission and blocks until the GPU has finished, to copy the exported
+ bytes into guest memory. The "fast" double-buffered path falls back to that blocking path
+ whenever the previous copy for the same range is not complete yet, which in Gears of War 3 is
+ every time. Measured with the hitch log of patch 0027 on the PC build, Act III chapter 1: the
+ long frames (50 ms and more) each had 40 to 708 such draws, the same number of extra
+ submissions and 65 to 215 ms of waiting for the GPU; 19 long frames in 90 s with the copy,
+ 1 (at start-up) without, same picture. The exported data stays in the GPU copy of guest
+ memory, where later draws read it. A title whose CPU code reads exported data can turn the
+ setting back on (--gpu.xenos.readback_memexport=true).
+
+diff --git a/src/gpu/xenos/xenos_settings.h b/src/gpu/xenos/xenos_settings.h
+index 9a06001..0eab9be 100644
+--- a/src/gpu/xenos/xenos_settings.h
++++ b/src/gpu/xenos/xenos_settings.h
+@@ -28,7 +28,7 @@ class XenosSettings : public SettingOwner {
+   REX_SETTING(std::string, readback_resolve, "none",
+               "Controls CPU readback of render to texture resolve results",
+               Allowed("none", "fast", "some", "full"));
+-  REX_SETTING(bool, readback_memexport, true,
++  REX_SETTING(bool, readback_memexport, false,
+               "Enable CPU readback of shader memexport writes. Keeps guest memory coherent and "
+               "adds GPU and CPU sync cost");
+   REX_SETTING(i32, query_occlusion_fake_sample_count, 1000,

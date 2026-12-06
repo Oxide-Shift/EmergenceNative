@@ -1,0 +1,1 @@
+﻿Interface Sounds 1.0 by Kenney (www.kenney.nl), Creative Commons Zero (CC0). move=click_005 select=select_005 back=back_002 open=maximize_007 close=minimize_007

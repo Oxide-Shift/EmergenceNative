@@ -1,0 +1,39 @@
+Subject: Android: fold audio to stereo in the mixer instead of handing six channels to the system
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-28. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The SDL audio driver opens a six-channel stream and falls back to its own stereo fold
+ only when SDL reports a device with two channels or fewer. On Android SDL reports the six
+ channels it was asked for, the track reaches AudioFlinger with a channel index mask
+ (0x8000003F on the AYN Thor), and a stereo output then plays channels 0 and 1 only. Centre
+ (dialogue), subwoofer and both surround channels were silent: voices were as quiet as or
+ quieter than the ambience. On Android the driver now always opens two channels, so the
+ mixer's own fold (centre and surrounds at 0.707) is used. Other platforms are unchanged.
+ The chosen channel count is logged.
+
+diff --git a/src/apu/sdl3/sdl3_audio_driver.cpp b/src/apu/sdl3/sdl3_audio_driver.cpp
+index 966bb15..ea59660 100644
+--- a/src/apu/sdl3/sdl3_audio_driver.cpp
++++ b/src/apu/sdl3/sdl3_audio_driver.cpp
+@@ -76,8 +76,19 @@ Result<u32> SDL3AudioDriver::OpenDevice(u32 channels, AudioFill fill) {
+                     std::format("SDL_OpenAudioDeviceStream() failed: {}", SDL_GetError()));
+   }
+   SDL_AudioSpec device = {};
+-  if (SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(stream_), &device, nullptr) &&
+-      device.channels <= 2 && channels > 2) {
++  bool fold_to_stereo =
++      SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(stream_), &device, nullptr) &&
++      device.channels <= 2 && channels > 2;
++#if defined(__ANDROID__)
++  // SDL's Android back end opens the six channels it is asked for whatever the output is, and
++  // Android then plays only the first two of them on a stereo output (the track carries a
++  // channel index mask, not a 5.1 layout): the centre channel, where games put dialogue, the
++  // subwoofer channel and both surrounds are dropped. Fold to stereo here instead.
++  fold_to_stereo = channels > 2;
++#endif
++  REXAPU_INFO("audio device reports {} channel(s), mixing to {}", device.channels,
++              fold_to_stereo ? 2u : channels);
++  if (fold_to_stereo) {
+     SDL_DestroyAudioStream(stream_);
+     spec.channels = 2;
+     channels_ = 2;

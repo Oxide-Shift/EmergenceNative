@@ -1,0 +1,104 @@
+Subject: EN_FRAME_SIGNATURE: a line per frame with the draws issued and a hash of their sequence
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-05. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 1's chapter 39 light dropout (Thor only, one character, single frames) survived
+ every GPU-side test so far; the open question is whether the game issues the same draws in a
+ dark frame. A full frame trace writes about 1,700 lines per frame on the Thor and changes the
+ timing. EN_FRAME_SIGNATURE=1 (default off) logs one line per presented frame: draws, indices and
+ a hash of the draw sequence (vertex and pixel shader, colour and depth target, index count; no
+ constants). EN_FRAME_SIGNATURE_SHADERS=<hex>[,<hex>] counts and hashes apart the draws using one
+ of the listed shaders. Diagnostic.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 7071587..08c5f1e 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -174,6 +174,65 @@ std::map<u64, u32> en_occlusion_depth_draws_;
+ // EN_FRAME_TRACE_AT=<seconds>[,<seconds>...]: at each of these times after the first swap, one
+ // whole frame is written to the log, a line per draw and per copy ("EN ft ..."), to see the
+ // frame's passes and their order.
++// SDK 0140, EN_FRAME_SIGNATURE=1: one line per presented frame ("EN fs") with the draws issued,
++// their indices and a hash of the draw sequence (vertex and pixel shader, colour and depth target,
++// index count; no constants), so frames of a still shot can be compared cheaply: a frame missing a
++// draw shows a different count and hash. EN_FRAME_SIGNATURE_SHADERS=<hex>[,<hex>...] also counts
++// and hashes apart the draws whose vertex or pixel shader is one of these.
++struct EnFrameSignature {
++  bool on = false;
++  std::vector<u64> watched;
++  u64 frame = 0, draws = 0, indices = 0, hash = 1469598103934665603ull;
++  u64 watched_draws = 0, watched_hash = 1469598103934665603ull;
++  EnFrameSignature() {
++    const char* v = std::getenv("EN_FRAME_SIGNATURE");
++    on = v && v[0] == '1';
++    if (const char* w = std::getenv("EN_FRAME_SIGNATURE_SHADERS")) {
++      for (const char* p = w; *p;) {
++        char* end = nullptr;
++        const u64 h = std::strtoull(p, &end, 16);
++        if (end == p) break;
++        watched.push_back(h);
++        p = *end == ',' ? end + 1 : end;
++      }
++    }
++  }
++  static void Mix(u64& h, u64 v) {
++    for (u32 i = 0; i < 8; ++i) {
++      h ^= (v >> (i * 8)) & 0xFF;
++      h *= 1099511628211ull;
++    }
++  }
++  void Draw(u64 vs, u64 ps, u32 color, u32 depth, u32 index_count) {
++    ++draws;
++    indices += index_count;
++    Mix(hash, vs);
++    Mix(hash, ps);
++    Mix(hash, (u64(color) << 32) | depth);
++    Mix(hash, index_count);
++    for (u64 w : watched) {
++      if (w == vs || w == ps) {
++        ++watched_draws;
++        Mix(watched_hash, vs);
++        Mix(watched_hash, ps);
++        Mix(watched_hash, (u64(color) << 32) | depth);
++        Mix(watched_hash, index_count);
++        break;
++      }
++    }
++  }
++  void Swap() {
++    REXGPU_INFO("EN fs frame {}: draws {}, indices {}, hash {:016X} | watched draws {}, hash {:016X}",
++                frame++, draws, indices, hash, watched_draws, watched_hash);
++    draws = indices = watched_draws = 0;
++    hash = watched_hash = 1469598103934665603ull;
++  }
++};
++EnFrameSignature& EnSignature() {
++  static EnFrameSignature signature;
++  return signature;
++}
++
+ struct EnFrameTrace {
+   std::vector<double> at;
+   std::chrono::steady_clock::time_point first_swap{};
+@@ -2503,6 +2562,9 @@ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32
+   }
+   en_frame_trace_.Swap();
+   en_frame_trace_.Dump(physical_memory_);
++  if (EnSignature().on) {
++    EnSignature().Swap();
++  }
+ 
+   if (!graphics_system_)
+     return;
+@@ -4559,6 +4621,12 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+       }
+     }
+   }
++  if (EnSignature().on) {
++    EnSignature().Draw(vertex_shader->GetUcodeDataHash(),
++                       pixel_shader ? pixel_shader->GetUcodeDataHash() : 0,
++                       regs.Get<u32>(xenos::Register::RB_COLOR_INFO),
++                       regs.Get<u32>(xenos::Register::RB_DEPTH_INFO), index_count);
++  }
+   if (en_frame_trace_.on) {
+     auto depth_info = regs.Get<xenos::reg::RB_DEPTH_INFO>();
+     auto surface_info = regs.Get<xenos::reg::RB_SURFACE_INFO>();

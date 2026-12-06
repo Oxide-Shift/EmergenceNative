@@ -1,0 +1,184 @@
+Subject: Keep the title workspace valid for XAM when it is replaced during load
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-27. No third-party source.
+License: edits to upstream files stay under their BSD-3-Clause terms.
+Evidence: first Gears of War 3 (TU6) boot on the AYN Thor. After about four seconds of guest
+ code the main guest thread crashed with SIGSEGV in rex::xam AllocHeapBlock (xam_info.cpp:334):
+ the vtable pointer of CurrentTitle().workspace held ASCII text.
+Cause (upstream defect, not Android specific): TitleState::CreateSubsystems creates a workspace
+ of the default size and CreateXAM hands XAM a reference to it. InitializeProcess then reads the
+ executable's kXEXHeaderTitleWorkspaceSize and, when it differs, CreateWorkspace replaces the
+ unique_ptr, destroying the object XAM still refers to. Titles without that header never hit it.
+ Android's allocator reuses the freed block at once, which made the use-after-free visible.
+Fix: XAM and TitleRuntime::GetGuestWorkspace receive a WorkspaceForwarder that lives as long as
+ the TitleState and forwards to the current workspace. A replaced workspace is retired, not
+ destroyed, until unload, because blocks and kernel objects created earlier still point into it;
+ the forwarder frees an address in the workspace that contains it (new WorkspaceHeap::Contains).
+
+diff --git a/include/rex/kernel/guest_allocator.h b/include/rex/kernel/guest_allocator.h
+index 7ac5ac1..b9f11bd 100644
+--- a/include/rex/kernel/guest_allocator.h
++++ b/include/rex/kernel/guest_allocator.h
+@@ -203,6 +203,9 @@ class REX_KERNEL_API WorkspaceHeap : public ITitleWorkspace, public NonCopyable
+ 
+   [[nodiscard]] u32 GetSize() const;
+ 
++  /** Returns true when the guest address lies inside this workspace's range. */
++  [[nodiscard]] bool Contains(u32 address) const;
++
+   /** Returns the bytes held by live blocks. */
+   [[nodiscard]] u32 GetAllocated() const;
+ 
+diff --git a/src/kernel/process.cpp b/src/kernel/process.cpp
+index 57363c9..27cfc69 100644
+--- a/src/kernel/process.cpp
++++ b/src/kernel/process.cpp
+@@ -53,9 +53,43 @@
+ 
+ namespace rex::kernel {
+ 
++namespace {
++
++// The title workspace is created with the default size before the executable is read, and
++// replaced when the executable asks for another size. XAM and TitleRuntime callers hold the
++// workspace for the whole title session, so they are given this object, which stays the same
++// across the replacement. A block is freed in the workspace that made it.
++class WorkspaceForwarder final : public ITitleWorkspace {
++ public:
++  WorkspaceForwarder(const std::unique_ptr<WorkspaceHeap>& current,
++                     const std::vector<std::unique_ptr<WorkspaceHeap>>& retired)
++      : current_(current), retired_(retired) {}
++
++  [[nodiscard]] Result<u32> Allocate(u32 size, bool zero) override {
++    return current_->Allocate(size, zero);
++  }
++
++  void Free(u32 address) override {
++    for (const auto& workspace : retired_) {
++      if (workspace->Contains(address)) {
++        workspace->Free(address);
++        return;
++      }
++    }
++    current_->Free(address);
++  }
++
++ private:
++  const std::unique_ptr<WorkspaceHeap>& current_;
++  const std::vector<std::unique_ptr<WorkspaceHeap>>& retired_;
++};
++
++}  // namespace
++
+ Result<void> kernel::TitleState::CreateSubsystems() {
+   object_table_ = std::make_unique<kernel::ObjectTable>(memory_.get());
+   object_table_->SetOwner(owner_);
++  workspace_forwarder_ = std::make_unique<WorkspaceForwarder>(workspace_, retired_workspaces_);
+   CreateWorkspace(WorkspaceHeap::ResolveSize(0));
+   thread_registry_ = std::make_unique<kernel::ThreadRegistry>(owner_, *object_table_);
+   module_registry_ = std::make_unique<kernel::ModuleRegistry>(owner_, *object_table_);
+@@ -153,6 +187,7 @@ void kernel::TitleState::DestroySubsystems() {
+   object_table_.reset();
+   DestroyXAM();
+   workspace_.reset();
++  retired_workspaces_.clear();
+   thread_registry_.reset();
+   {
+     std::lock_guard lock(terminate_mutex_);
+@@ -169,6 +204,10 @@ void kernel::TitleState::CreateWorkspace(u32 size) {
+                  workspace_ ? workspace_->GetSize() : 0u);
+     return;
+   }
++  if (workspace_) {
++    // Not destroyed here: XAM and kernel objects created before this point still refer to it.
++    retired_workspaces_.push_back(std::move(workspace_));
++  }
+   workspace_ = std::move(*workspace);
+   if (object_table_) {
+     object_table_->SetWorkspace(workspace_.get());
+diff --git a/src/kernel/title_runtime.cpp b/src/kernel/title_runtime.cpp
+index 0308d4a..a43045a 100644
+--- a/src/kernel/title_runtime.cpp
++++ b/src/kernel/title_runtime.cpp
+@@ -130,7 +130,7 @@ kernel::IThreadRegistry& TitleRuntime::GetThreadRegistry() {
+ }
+ 
+ kernel::ITitleWorkspace& TitleRuntime::GetGuestWorkspace() {
+-  return state_->GetWorkspace();
++  return state_->GetWorkspaceInterface();
+ }
+ 
+ kernel::ISystemHeap& TitleRuntime::GetGuestHeap() {
+diff --git a/src/kernel/title_state.cpp b/src/kernel/title_state.cpp
+index 916aeb6..b9ec5cb 100644
+--- a/src/kernel/title_state.cpp
++++ b/src/kernel/title_state.cpp
+@@ -525,6 +525,10 @@ WorkspaceHeap& TitleState::GetWorkspace() {
+   return *workspace_;
+ }
+ 
++kernel::ITitleWorkspace& TitleState::GetWorkspaceInterface() {
++  return *workspace_forwarder_;
++}
++
+ IModuleRegistry& TitleState::GetModuleRegistry() {
+   return *module_registry_;
+ }
+@@ -792,7 +796,7 @@ Result<void> TitleState::CreateXAM() {
+           .exit = *this,
+           .debug = *this,
+           .heap = *memory_,
+-          .workspace = *workspace_,
++          .workspace = *workspace_forwarder_,
+           .file_system = *file_system_,
+           .file_system_factory = *GetKernelServices()->file_system,
+           .membase = memory_->GetMembase(),
+diff --git a/src/kernel/title_state.h b/src/kernel/title_state.h
+index b765563..b0afdf3 100644
+--- a/src/kernel/title_state.h
++++ b/src/kernel/title_state.h
+@@ -64,6 +64,7 @@ namespace gpu {
+ class IGraphicsControl;
+ }  // namespace gpu
+ namespace kernel {
++class ITitleWorkspace;
+ class TitleContext;
+ }  // namespace kernel
+ namespace ui {
+@@ -290,6 +291,9 @@ class TitleState : public ITitleExit, public ITitleDebugOutput, public rex::NonC
+   kernel::IThreadRegistry& GetThreadRegistry();
+ 
+   kernel::WorkspaceHeap& GetWorkspace();
++  /** The workspace as XAM and other long-lived users must hold it: stays valid when the workspace is
++   *  replaced during title load. */
++  kernel::ITitleWorkspace& GetWorkspaceInterface();
+ 
+   kernel::IModuleRegistry& GetModuleRegistry();
+ 
+@@ -451,6 +455,11 @@ class TitleState : public ITitleExit, public ITitleDebugOutput, public rex::NonC
+   std::unique_ptr<TitleContext> title_context_;
+   std::unique_ptr<kernel::Dispatcher> dispatcher_;
+   std::unique_ptr<kernel::WorkspaceHeap> workspace_;
++  /** Workspaces replaced during title load. Kept until unload: blocks and objects made before the
++   *  replacement still point into them. */
++  std::vector<std::unique_ptr<kernel::WorkspaceHeap>> retired_workspaces_;
++  /** Forwards to workspace_ (and to a retired workspace for its own blocks). Never replaced. */
++  std::unique_ptr<kernel::ITitleWorkspace> workspace_forwarder_;
+   u32 kernel_guest_globals_ = 0;
+   std::atomic<bool> terminating_title_{false};
+   std::atomic<bool> terminate_claimed_{false};
+diff --git a/src/kernel/workspace_heap.cpp b/src/kernel/workspace_heap.cpp
+index fa5c54b..18e24aa 100644
+--- a/src/kernel/workspace_heap.cpp
++++ b/src/kernel/workspace_heap.cpp
+@@ -71,6 +71,10 @@ u32 WorkspaceHeap::GetSize() const {
+   return size_;
+ }
+ 
++bool WorkspaceHeap::Contains(u32 address) const {
++  return address >= base_ && address - base_ < size_;
++}
++
+ u32 WorkspaceHeap::GetAllocated() const {
+   std::lock_guard lock(mutex_);
+   return ranges_->GetAllocated();

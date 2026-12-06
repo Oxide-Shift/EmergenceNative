@@ -1,0 +1,713 @@
+# English text, tab, translation. Made with tools/frontend_strings.py; \n is a line break.
+Placeholder. The real achievement appears here once this game provides its list.	게임에서 도전 과제 목록을 불러오면 여기에 표시됩니다.
+Achievements	도전 과제
+Stand-in lists for now. Each game's own achievements, with their pictures, take their place once that game is part of Emergence Native and has been played.	지금은 예시 목록입니다. 각 게임이 Emergence Native에 추가되면 한 번 플레이해 보세요. 해당 게임의 도전 과제와 이미지가 표시됩니다.
+, placeholder list	, 예시 목록
+Placeholder list	예시 목록
+Complete	완료
+ to go	 개 남음
+These are stand-ins. This game's own achievements, with their pictures, replace them once it is part of Emergence Native and has been played.	지금은 예시입니다. 이 게임이 Emergence Native에 추가되면 한 번 플레이해 보세요. 실제 도전 과제와 이미지가 표시됩니다.
+Nothing yet	아직 없음
+The game's own achievements show up here, with their pictures, after it has been played once. 	게임을 한 번 플레이하면 도전 과제와 이미지가 여기에 표시됩니다. 
+They come from your copy of the game.	도전 과제 정보는 내 게임 파일에서 불러옵니다.
+Back	뒤로
+Press a card to turn it over.	카드를 누르면 뒤집힙니다.
+Secret achievement	비밀 도전 과제
+Secret	비밀
+Keep playing to find it.	계속 플레이하며 밝혀내세요.
+Unlocked	달성
+Locked	잠김
+The device's storage is not available right now. Try again in a moment.	지금은 기기 저장 공간을 사용할 수 없습니다. 잠시 후 다시 시도하세요.
+It stopped unexpectedly. Your file is unchanged and the game is as it was.	작업이 중단됐습니다. 파일과 게임은 그대로입니다.
+Optional. The game is complete without any of this, and you can add or remove it at any time. Each one is installed from your own copy of the add-on.	추가 콘텐츠 없이도 게임 전체를 즐길 수 있습니다. 원할 때 보유한 파일을 선택해 추가하거나, 설치한 콘텐츠를 제거하세요.
+Installing 	설치 중: 
+Stop	중지
+Stopping. Nothing half-installed is kept.	중지하는 중입니다. 설치가 끝나지 않은 파일은 삭제됩니다.
+On this device	이 기기에 있음
+Not installed	설치되지 않음
+Not installed, about 	설치되지 않음, 약 
+Installed	설치됨
+Add	추가
+This game has no extra content in this version.	이 버전에서는 이 게임의 추가 콘텐츠가 없습니다.
+No add-on is included with Emergence Native. Your own files are only read, never changed.	Emergence Native에는 추가 콘텐츠가 포함되어 있지 않습니다. 내 파일은 읽기만 하며 절대 변경하지 않습니다.
+ is installed.	 설치되었습니다.
+Close the game first, then add this.	먼저 게임을 닫은 다음 추가하세요.
+Install the game first. Extra content is added to an installed game.	추가 콘텐츠를 사용하려면 먼저 게임을 설치하세요.
+Choose your own copy of this add-on: one package file, as it comes off the console or from an Xbox 360 emulator's content folder. Emergence Native checks that it is the right one and makes its own copy.	보유한 Xbox 360 추가 콘텐츠의 패키지 파일 하나를 선택하세요. Emergence Native가 파일을 확인한 뒤 설치용으로 복사합니다.
+ It needs about 	 필요한 공간: 약 
+Choose file	파일 선택
+Not now	나중에
+Close the game first, then remove this.	먼저 게임을 닫은 다음 제거하세요.
+Remove 	제거: 
+Its files are deleted from this device. The game and your saves are not touched, and it can be added again from your own copy at any time.	이 기기에서 해당 파일이 삭제됩니다. 게임과 저장 데이터는 건드리지 않으며, 보유한 사본에서 언제든지 다시 추가할 수 있습니다.
+Keep it	유지
+Remove	제거
+ was removed	 제거됨
+Ready to download	다운로드 가능
+Ready to open	실행 준비 완료
+Running	실행 중
+Needs your game files	게임 파일이 필요합니다
+Installing · 	설치 중 · 
+Installing	설치 중
+Needs attention	확인 필요
+Available	사용 가능
+Turned off in Android	Android에서 사용 중지됨
+Not in this version yet	아직 이 버전에 없음
+Download	다운로드
+Play now	지금 플레이
+Return to game	게임으로 돌아가기
+Set up	설치 설정
+View progress	진행 상황 보기
+Fix problem	문제 해결
+App settings	앱 설정
+Learn more	자세히 보기
+It arrives in an update to Emergence Native. There is nothing else to install.	Emergence Native 업데이트로 추가될 예정입니다. 따로 설치할 필요는 없습니다.
+Installing. You can look around; keep Emergence Native open.	설치 중에도 다른 메뉴를 둘러볼 수 있습니다. Emergence Native는 열어 두세요.
+In play. Progress is kept at each checkpoint.	플레이 중입니다. 체크포인트마다 진행 상황을 저장합니다.
+Ready to play. Campaign performance is still being improved.	플레이할 준비가 되었습니다. 캠페인 성능은 계속 개선 중입니다.
+Point Emergence Native at your own copy of the game to continue.	계속하려면 Emergence Native에서 보유한 게임 파일을 선택하세요.
+Part of this version. It will report its setup state here once it can.	이 버전에 포함된 게임입니다. 설치 상태를 확인할 수 있게 되면 여기에 표시됩니다.
+The development build of this game is turned off in Android settings.	이 게임의 개발 빌드가 Android 설정에서 사용 중지되어 있습니다.
+This game cannot be opened in this version.	이 버전에서는 이 게임을 열 수 없습니다.
+Update Emergence Native.	Emergence Native를 업데이트하세요.
+Development build. It does not report its setup state here yet.	개발 버전입니다. 아직 이곳에서는 설치 상태를 확인할 수 없습니다.
+Emergence Native fetches this game's code first (	Emergence Native가 먼저 이 게임의 코드를 받습니다(
+). After that you point it at your own copy of the game.	). 다운로드가 끝나면 보유한 게임 파일을 선택하세요.
+Act I · Anchored. Saved at the last checkpoint.	1막 · 정박. 마지막 체크포인트에서 저장됨.
+Checking and copying your game files. You can leave this screen.	게임 파일을 확인하고 복사하는 중입니다. 이 화면을 떠나도 됩니다.
+Title Update 6 is missing	타이틀 업데이트 6 필요
+This build needs the matching Title Update 6. Add it in Set up.	‘설치 설정’에서 보유한 타이틀 업데이트 6 파일을 선택하세요.
+Your files are checked. Campaign performance is still being improved.	파일 확인이 끝났습니다. 캠페인 성능은 계속 개선 중입니다.
+Not reported	정보 없음
+Inspecting your files	파일 확인 중
+Looking at the folder you chose	선택한 폴더를 확인합니다
+Copying game files	게임 파일 복사 중
+Your originals are not changed	원본은 변경되지 않습니다
+Applying the title update	타이틀 업데이트 적용 중
+Matching the game to this version	이 버전에 맞게 게임 업데이트 중
+Checking every file	모든 파일 검사 중
+Making sure the copy is complete	사본이 완전한지 확인합니다
+Finishing	마무리 중
+Putting everything in place	설치 마무리 중
+The install stopped unexpectedly. Your original files are unchanged.	설치가 예기치 않게 중단되었습니다. 원본 파일은 그대로입니다.
+The file could not be opened.	파일을 열 수 없습니다.
+This is a different file. 	다른 파일입니다. 
+ bytes; this one is 	 바이트이며, 이 파일은 
+. Updates for another region or an older update will not work.	입니다. 다른 지역용 업데이트나 이전 업데이트는 사용할 수 없습니다.
+The size is right but the contents differ, so the file is damaged or has been changed. Copy it from the console again.	크기는 맞지만 내용이 다릅니다. 손상되거나 변경되지 않은 파일을 직접 선택하세요.
+The file could not be read.	파일을 읽을 수 없습니다.
+Preview	미리보기
+No install is running.	진행 중인 설치가 없습니다.
+Time passed	경과 시간
+Time left	남은 시간
+Speed	속도
+This is a preview. Nothing is being read or copied.	미리보기에서는 파일을 읽거나 복사하지 않습니다.
+Keep Emergence Native open until this is done. Your original files are not changed.	끝날 때까지 Emergence Native를 열어 두세요. 원본 파일은 변경되지 않습니다.
+Stop install	설치 중지
+Stop installing	설치 중지
+What has been copied so far is removed. Your original files and your saves stay as they are.	지금까지 복사한 내용은 제거됩니다. 원본 파일과 저장 데이터는 그대로 유지됩니다.
+Keep installing	계속 설치
+Done	완료
+Stopped	중지됨
+Took 	소요 시간: 
+Stopped after 	중지까지 걸린 시간: 
+ passed   ·   	 경과   ·   
+working out the time left	남은 시간 계산 중
+%,d of %,d files   ·   %s of %s   ·   %s	파일 %,d / %,d개   ·   %s / %s   ·   %s
+Everything is in place.	설치가 완료됐습니다.
+The install was stopped.	설치가 중지되었습니다.
+Keep Emergence Native open until this is done.	끝날 때까지 Emergence Native를 열어 두세요.
+Install stopped	설치 중지됨
+Stopped here	여기서 중지됨
+Waiting	대기 중
+Working it out	계산 중
+Under a minute	1분 미만
+About 	약 
+, on	, 켜짐
+, off	, 꺼짐
+Session controls	세션 메뉴
+This game's achievements show up here, with their pictures, once it has been played.	이 게임을 한 번 플레이하면 도전 과제와 이미지가 여기에 표시됩니다.
+Library	라이브러리
+Storage	저장 공간
+Settings	설정
+Your library	내 라이브러리
+Experimental build	실험용 빌드
+This device has no file picker.	이 기기에는 파일 선택기가 없습니다.
+The game could not be opened. Its status was refreshed.	게임을 실행할 수 없어 상태를 다시 확인했습니다.
+Your name	내 이름
+Player name	플레이어 이름
+A name starts with a letter and uses letters, digits and spaces.	이름은 영문자로 시작하며 영문자, 숫자, 공백을 사용할 수 있습니다.
+Save	저장
+Your name in every game. 1 to 15 letters, digits or spaces, starting with a letter. Back closes this without saving.	모든 게임에서 쓰는 이름입니다. 영문자, 숫자, 공백 1~15자이며 영문자로 시작합니다. 뒤로를 누르면 저장하지 않고 닫습니다.
+Menu music, on	메뉴 음악, 켜짐
+Menu music, off	메뉴 음악, 꺼짐
+Music off	음악 꺼짐
+Starting	시작하는 중
+Language	언어
+Close the game first, then change the language.	먼저 게임을 닫은 다음 언어를 변경하세요.
+Welcome to Emergence Native	Emergence Native에 오신 것을 환영합니다
+A home for four games you already own, running natively on this device. This takes about a minute and shows you where everything is.	보유한 게임 네 편을 이 기기에서 바로 플레이하세요. 1분이면 주요 메뉴를 둘러볼 수 있습니다.
+Who is playing	누가 플레이하나요?
+Set your name once. Every game uses it for your profile and in its menus. Press it here whenever you want to change it.	이름은 한 번만 정하면 됩니다. 모든 게임이 프로필과 메뉴에 이 이름을 사용합니다. 바꾸고 싶을 때 여기를 누르세요.
+Set my name now	지금 이름 정하기
+Your four games	네 가지 게임
+Emergence Native ships with no game data. Each game is installed from your own copy, in any order you like. There is never a second app to install.	Emergence Native에는 게임 데이터가 들어 있지 않습니다. 보유한 게임 파일을 원하는 순서대로 설치하세요. 별도의 앱은 필요 없습니다.
+Installing a game	게임 설치
+Press the red button on a game and pick the folder that holds your game files. You see the stage it is at, the time passed and the time left. Gears of War 3 also needs Title Update 6: you are walked through finding the file, and it is checked before anything is changed.	게임의 빨간 버튼을 누르고 보유한 게임 파일이 있는 폴더를 선택하세요. 설치 단계와 경과 시간, 남은 시간이 표시됩니다. Gears of War 3는 보유한 타이틀 업데이트 6 파일도 선택해야 합니다. 복사 전에 파일을 확인합니다.
+Every game's original achievements with their pictures and your progress, all four games in one place. They fill in from your own game the first time it runs.	네 게임의 도전 과제와 이미지, 달성 현황을 한곳에서 확인하세요. 각 게임을 처음 플레이하면 해당 게임 파일에서 불러옵니다.
+Saves and backups	저장 데이터 및 백업
+Bring saves in from another Xbox 360 emulator, take them back out, and pick one folder where every save and autosave is copied by itself. Your name, settings and achievement progress are backed up beside them.	다른 Xbox 360 에뮬레이터에서 저장 데이터를 가져오거나 내보낼 수 있습니다. 백업 폴더를 선택하면 수동 저장과 자동 저장이 모두 복사됩니다. 이름, 설정, 도전 과제 진행 상황도 같은 곳에 백업됩니다.
+Choose my backup folder	백업 폴더 선택
+That folder cannot be written to. Pick another in Saves.	이 폴더에는 쓸 수 없습니다. 저장 데이터에서 다른 폴더를 선택하세요.
+Backups are on.	백업이 켜져 있습니다.
+While you play	플레이 중에는
+The Guide button on your controller, or Back, swings in the Emergence Native panel: return to the game, achievements, settings, end session. On a two-screen handheld the lower screen rests dimmed beside the game. Touch it to wake it.	컨트롤러의 가이드 버튼이나 뒤로 버튼을 누르면 Emergence Native 패널이 열립니다. 게임으로 돌아가거나 도전 과제와 설정을 열고 세션을 종료할 수 있습니다. 듀얼 스크린 기기에서는 플레이 중 아래 화면이 어두워집니다. 터치하면 다시 켜집니다.
+Music and settings	음악과 설정
+Menu music is one press away here, or Y on a controller. Settings has motion, animation rate, the lower screen and this walkthrough, whenever you want it again.	여기를 누르거나 컨트롤러의 Y를 눌러 메뉴 음악을 켜고 끄세요. ‘설정’에서는 움직임 효과와 애니메이션 속도, 아래 화면을 조절하고 이 둘러보기를 다시 볼 수 있습니다.
+You are set	준비 완료
+Pick a game and press the red button. Everything else can wait until you want it.	게임을 고르고 빨간 버튼을 누르세요. 나머지는 필요할 때 하면 됩니다.
+Select	선택
+Updates are not switched on in this build yet.	이 버전은 아직 업데이트 기능을 지원하지 않습니다.
+No connection. Updates are checked again later.	연결되어 있지 않습니다. 업데이트는 나중에 다시 확인합니다.
+the update could not be finished	업데이트를 완료하지 못했습니다
+Downloading	다운로드 중:
+Checking	확인 중:
+Unpacking	압축 푸는 중:
+Saves	저장 데이터
+Backups	백업
+Backup folder	백업 폴더
+Pick a folder once. Every save and autosave is copied there, on this device or a card	기기나 메모리 카드에서 백업 폴더를 선택하세요. 수동 저장과 자동 저장이 모두 그곳에 복사됩니다
+Every save and autosave is copied here a few seconds after the game writes it	게임에서 수동 또는 자동으로 저장하면 몇 초 뒤 여기에 복사됩니다
+Choose	선택
+Back up automatically	자동으로 백업
+Off: only when you press Back up now	꺼짐: 지금 백업을 누를 때만
+Back up now	지금 백업
+Nothing has been backed up yet	아직 백업한 것이 없습니다
+Last backup 	마지막 백업: 
+Backing up...	백업 중...
+The backup folder could not be written. Choose it again.	백업 폴더에 쓸 수 없습니다. 다시 선택하세요.
+Everything was already backed up.	이미 모두 백업되어 있습니다.
+Backed up 	백업함: 
+In that folder: 	해당 폴더: 
+ > Saves holds each game's newest saves and one copy a day for the last week, laid out the way Xbox 360 emulators keep them. Profile sits beside it.	 > Saves에는 게임별 최신 저장 데이터와 지난 일주일간의 일일 백업이 Xbox 360 에뮬레이터 형식으로 보관됩니다. 프로필은 같은 위치의 Profile 폴더에 있습니다.
+Profile	프로필
+Back up my profile	내 프로필 백업
+Your name, settings and achievement progress. Kept apart from saves so saves stay emulator-ready	이름, 설정, 도전 과제 진행 상황입니다. 저장 데이터를 에뮬레이터에서 바로 쓸 수 있도록 따로 보관합니다
+The backup folder could not be written.	백업 폴더에 쓸 수 없습니다.
+Profile and saves backed up.	프로필과 저장 데이터를 백업했습니다.
+Restore my profile	내 프로필 복원
+Reads it back from the backup folder: a new device is yours again in one press	새 기기에서도 한 번만 누르면 백업 폴더에서 내 프로필을 복원합니다
+Your games	내 게임
+, newest 	, 최신: 
+No saves handed over yet. They appear after the game has been played	아직 저장 데이터가 없습니다. 게임을 플레이하면 표시됩니다
+Not in this version yet. Saves can already be brought in and wait for it	아직 이 버전에 없습니다. 저장 데이터는 미리 가져와 둘 수 있습니다
+ save is	 개의 저장 데이터가
+ saves are	 개의 저장 데이터가
+ waiting to go in at the next start	 다음 실행 시 가져올 예정
+Bring in: point at another emulator's content folder, or any folder holding the game's saves (save files copied off a console count too), and they are found for you. Take out: a folder you can drop into another emulator's content > profile folder. It is made for emulators; a real console will not accept it. Your current saves are never deleted by either. Android does not let any app use the very top of storage or the Download folder itself: pick or make a folder inside.	가져오기: 다른 에뮬레이터의 content 폴더나 게임 저장 데이터가 있는 폴더를 선택하세요. 콘솔에서 복사한 저장 파일도 찾을 수 있습니다. 내보내기: 다른 에뮬레이터의 content > 프로필에 넣을 폴더를 만듭니다. 이 폴더는 에뮬레이터에서만 사용할 수 있습니다. 어느 쪽이든 기존 저장 데이터는 그대로입니다. Android에서는 저장 공간의 최상위 폴더나 Download 폴더 자체를 선택할 수 없습니다. 그 안에서 폴더를 선택하거나 새로 만드세요.
+Choose a backup folder first.	먼저 백업 폴더를 선택하세요.
+Backup folder set. Backing up...	백업 폴더를 정했습니다. 백업 중...
+That folder cannot be written to. Pick another.	이 폴더에는 쓸 수 없습니다. 다른 폴더를 선택하세요.
+No profile there	프로필이 없습니다
+The backup folder has no profile in it yet. Back up from the device that has your name and progress, then choose the same folder here.	백업 폴더에 아직 프로필이 없습니다. 이름과 진행 상황이 있는 기기에서 백업한 다음 여기서 같은 폴더를 선택하세요.
+The profile could not be read.	프로필을 읽을 수 없습니다.
+Profile restored.	프로필을 복원했습니다.
+Bring saves in from another Xbox 360 emulator or a backup, or take this game's saves out to use elsewhere.	다른 Xbox 360 에뮬레이터나 백업에서 저장 데이터를 가져오거나, 이 게임의 저장 데이터를 내보내 다른 곳에서 사용하세요.
+Bring saves in	저장 데이터 가져오기
+Take saves out	저장 데이터 내보내기
+Take saves out (none yet)	저장 데이터 내보내기(아직 없음)
+This game has not handed over any saves yet.	이 게임에는 아직 저장 데이터가 없습니다.
+Close	닫기
+Looking for saves...	저장 데이터 찾는 중...
+Could not read that folder	폴더를 읽을 수 없습니다
+Nothing was changed. Try again, or copy the saves to this device's own storage first.	아무것도 변경되지 않았습니다. 다시 시도하거나 저장 데이터를 먼저 이 기기의 저장 공간으로 복사하세요.
+No saves found	저장 데이터를 찾지 못했습니다
+That folder has no 	선택한 폴더에서는 
+ saves in it. Look for the emulator's content folder: inside it is a folder per profile, and inside that one named 	 저장 데이터를 찾을 수 없습니다. 에뮬레이터의 content 폴더에서 프로필 폴더를 열어 보세요. 찾을 폴더 이름: 
+. Any of those three works.	. 이 셋 중 어느 것이든 됩니다.
+ save found	 개의 저장 데이터 발견
+ saves found	 개의 저장 데이터 발견
+They go into 	이 저장 데이터는 
+ the next time it starts. The saves already in the game are kept beside them, and today's backup has them too.	 다음 실행 때 가져옵니다. 기존 저장 데이터는 그대로 남고 오늘 백업에도 보관됩니다.
+That folder cannot be written to.	이 폴더에는 쓸 수 없습니다.
+Saves taken out	저장 데이터를 내보냈습니다
+A folder named "	선택한 위치에 "
+ saves" is in the place you chose. In another emulator, copy the 	 saves" 폴더가 생겼습니다. 다른 에뮬레이터에서 사용하려면 그 안에 있는 
+ folder inside it into content > your profile.	 폴더를 에뮬레이터의 content 아래 내 프로필 폴더에 복사하세요.
+Demo data	데모 데이터
+Sections	메뉴
+One app. Your own game files.	내 게임 파일로, 하나의 앱에서.
+Details	상세 정보
+Set your name	이름 정하기
+Player name, 	플레이어 이름, 
+. Press to change	. 누르면 변경합니다
+Set your player name	플레이어 이름 정하기
+ is still being built. 	 개발 중입니다. 
+ When it is here you only point it at your own copy of the game.	 출시되면 보유한 게임 파일만 선택하면 됩니다.
+Game options	게임 옵션
+It opens inside the game	게임 안에서 열립니다
+Controls	조작
+Layout, sticks and vibration	배치, 스틱, 진동
+Controller settings belong to each game. This page opens here once the game shares its controller options with Emergence Native. Until then, 	컨트롤러 설정은 게임마다 다릅니다. 게임이 Emergence Native에 버튼 설정을 제공하면 여기서 바로 바꿀 수 있습니다. 그전까지는 
+Display and performance	화면 및 성능
+Graphics driver, resolution, frame rate	그래픽 드라이버, 해상도, 프레임률
+Only options the game really supports will be listed, and changes that need a restart will say so. This page is waiting on the game's status interface.	게임이 지원하는 설정만 표시합니다. 다시 시작해야 적용되는 설정은 따로 안내합니다. 게임에서 설정 정보를 제공하면 이 메뉴를 사용할 수 있습니다.
+Files and saves	파일 및 저장 데이터
+ game files · saves 	 게임 파일 · 저장 데이터 
+After the game has been played	게임을 플레이한 후
+Extra content	추가 콘텐츠
+ and more	 외
+. Optional	. 선택 사항
+Help	도움말
+Emergence Native runs your own copy of the game. No game files are included. Every game lives inside this one app and keeps its own saves and settings.	Emergence Native는 보유한 게임 파일로 실행하며, 게임 파일은 포함되어 있지 않습니다. 한 앱에서 모든 게임을 즐길 수 있고, 저장 데이터와 설정은 게임별로 관리합니다.
+Remove game	게임 제거
+Frees its space on this device. Your own game files are not touched	이 기기에서 게임이 차지한 공간을 비웁니다. 보유한 게임 파일은 건드리지 않습니다
+Original game menus remain inside the game.	원래의 게임 메뉴는 게임 안에 그대로 있습니다.
+Your files   Your game	내 파일   내 게임
+One step at a time	한 번에 한 단계씩
+Emergence Native checks your files and makes its own copy. Your originals stay unchanged.	Emergence Native가 파일을 확인하고 자체 사본을 만듭니다. 원본은 그대로 유지됩니다.
+This version needs 	이 버전에 필요한 것: 
+What it is, how to get it, and a check for your file	보유한 타이틀 업데이트 파일 확인
+No game files are included with Emergence Native.	Emergence Native에는 게임 파일이 포함되어 있지 않습니다.
+Choose game files	게임 파일 선택
+Folder accepted	폴더 확인 완료
+Select your extracted game folder	압축을 푼 게임 폴더를 선택하세요
+Check title update	타이틀 업데이트 확인
+Copying and checking · 	복사 및 확인 중 · 
+Matches this build	이 빌드와 일치
+Waiting for files	파일 대기 중
+Everything is in place	설치 준비 완료
+After validation	검증 후
+Choose folder	폴더 선택
+free of 	사용 가능 / 전체 
+ on this device	 (이 기기)
+Bring saves in from another emulator, take them out, back everything up	다른 에뮬레이터의 저장 데이터 가져오기, 내보내기, 전체 백업
+Backups off	백업 꺼짐
+Backups on	백업 켜짐
+Game files	게임 파일
+Shader cache	셰이더 캐시
+Each game keeps its own files. Clearing a shader cache never removes saves; the cache is rebuilt the next time you play.	파일은 게임별로 보관됩니다. 셰이더 캐시를 지워도 저장 데이터는 그대로입니다. 다음에 플레이할 때 캐시를 다시 만듭니다.
+Interface	인터페이스
+Reduce motion	움직임 줄이기
+Still artwork and instant transitions	정지된 그림과 즉시 전환
+Simplified artwork	단순한 배경
+No dust or film grain, fewer embers	먼지와 필름 입자 효과를 끄고 불씨를 줄입니다
+Menu music	메뉴 음악
+, kept quiet. Y on a controller switches it from anywhere	, 조용하게 재생. 컨트롤러의 Y로 어디서나 켜고 끕니다
+Background animation	배경 애니메이션
+How often the embers and the hover are drawn. Lower is easier on the battery; big moments always run smooth	불씨와 떠다니는 효과의 프레임률입니다. 낮추면 배터리를 아낄 수 있고, 주요 애니메이션은 그대로 부드럽게 재생됩니다
+While playing	플레이 중
+Preview the in-game overlay	게임 중 패널 미리보기
+Swings in over a game on the Home button or Back	게임 중 홈 버튼이나 뒤로 버튼을 누르면 패널이 열립니다
+Overlay on the right	패널을 오른쪽에
+The in-game overlay swings in from the right edge instead of the left	게임 중 패널이 왼쪽 대신 오른쪽 가장자리에서 나타납니다
+Lower screen goes black	아래 화면을 검게 표시
+Instead of the dimmed Emergence mark	어둡게 표시되는 Emergence 표식 대신
+Always show session controls	세션 메뉴 항상 표시
+Keep Return, Controller and End session visible	‘게임으로 돌아가기’, ‘컨트롤러 설정’, ‘세션 종료’를 항상 표시합니다
+Preview an achievement unlock	도전 과제 달성 미리보기
+The card and its sound, as they appear when you earn one	도전 과제를 달성할 때 나오는 카드와 효과음
+Preview an install	설치 미리보기
+A pretend install. Nothing is read or copied	설치 화면을 미리 봅니다. 실제 파일은 읽거나 복사하지 않습니다
+Preview the lower screen	아래 화면 미리보기
+Shows on the second display when there is one	두 번째 화면이 연결되어 있으면 그 화면에 표시합니다
+Player	플레이어
+Your name in every game's profile and menus	각 게임의 프로필과 메뉴에 쓰이는 이름
+Not set	설정 안 됨
+Emergence Native, and the text in every game that has this language	Emergence Native와 이 언어를 지원하는 게임의 표시 언어
+Privacy	개인정보
+Anonymous player count	익명 플레이어 수 집계
+A random install ID, app version, Android version, language, device type, chip and graphics chip, and which games are set up. No account, no maker or model, no location, no saves.	무작위 설치 ID, 앱 버전, Android 버전, 언어, 기기 종류, 칩과 그래픽 칩, 설정된 게임. 계정, 제조사와 모델, 위치, 저장 데이터는 포함하지 않습니다.
+Crash reports	오류 보고
+You are asked every time. Nothing is sent without Send.	오류가 발생할 때마다 묻습니다. ‘보내기’를 눌러야 보고서가 전송됩니다.
+Ask	묻기
+Other launchers	다른 런처
+Artwork for other launchers	다른 런처용 이미지
+hero.png, icon.png and logo.png, in Pictures > 	hero.png, icon.png, logo.png, 위치: Pictures > 
+The pictures could not be saved. Shared storage may be unavailable right now.	그림을 저장할 수 없습니다. 지금은 공유 저장 공간을 사용할 수 없는 것 같습니다.
+hero.png (background), logo.png and icon.png are in Pictures > 	hero.png(배경), logo.png, icon.png가 다음 위치에 있습니다: Pictures > 
+ saved just now).	 개를 방금 저장).
+ Point your launcher at that folder, or pick them from the gallery. They are Emergence Native's own artwork, free to use.	 런처에서 해당 폴더를 지정하거나 갤러리에서 이미지를 선택하세요. Emergence Native에서 만든 이미지로, 자유롭게 사용할 수 있습니다.
+Updates	업데이트
+Emergence Native and your games, kept current from inside the app	Emergence Native와 내 게임을 앱 안에서 최신으로 유지합니다
+Show the walkthrough	둘러보기 다시 보기
+The one-minute tour of names, installs, saves and achievements	이름, 설치, 저장 데이터, 도전 과제를 1분 만에 둘러봅니다
+Bring saves in, take them out, choose a backup folder	저장 데이터 가져오기, 내보내기, 백업 폴더 선택
+About	정보
+A home for native Android ports of four games you already own	보유한 게임 네 편을 Android에서 바로 플레이하는 런처
+Licences and credits	라이선스 및 크레딧
+GPL-3.0. Built on the rexglue SDK.	GPL-3.0. rexglue SDK 기반.
+Emergence Native is free software under the GNU General Public License v3. It is built on the rexglue static recompilation SDK and Mesa's Turnip driver. It is an independent project and is not affiliated with or endorsed by the games' publisher. No game files are included.	Emergence Native는 GNU 일반 공중 사용 허가서 v3에 따른 자유 소프트웨어입니다. rexglue 정적 재컴파일 SDK와 Mesa의 Turnip 드라이버를 기반으로 만들어졌습니다. 독립 프로젝트이며 게임 퍼블리셔와 제휴하거나 보증받지 않았습니다. 게임 파일은 포함되어 있지 않습니다.
+Crash report	오류 보고
+Report sent. Thank you.	보고서를 보냈습니다. 감사합니다.
+Send crash report	오류 보고서 보내기
+ closed unexpectedly. You can send these technical details to the Emergence Native project. Nothing else is included, and nothing is sent unless you choose Send.	 실행 중 오류로 종료되었습니다. ‘보내기’를 누르면 표시된 진단 정보만 Emergence Native 프로젝트로 전송합니다.
+Copy details	세부 정보 복사
+Emergence Native diagnostics	Emergence Native 진단 정보
+Skip	건너뛰기
+Send	보내기
+End this session	이번 세션을 종료할까요?
+The game closes after it finishes saving. Progress since the last checkpoint is not kept.	저장이 끝나면 게임이 닫힙니다. 마지막 체크포인트 이후의 진행 상황은 유지되지 않습니다.
+End session	세션 종료
+Keep playing	계속 플레이
+Emergence Native restarts to change it. A game uses it the next time it starts, when its copy has that language.	언어를 바꾸면 Emergence Native가 다시 시작됩니다. 이 언어를 지원하는 게임은 다음 실행부터 적용됩니다.
+Games only. Emergence Native stays in English	게임 전용. Emergence Native는 영어로 유지됩니다
+In use	사용 중
+Remove this game	이 게임 제거
+This game still runs from its separate development build. Android will ask you to confirm; uninstalling it removes its copy of the game files, its saves and its settings.	이 게임은 아직 별도의 개발 빌드에서 실행됩니다. Android가 확인을 요청하며, 제거하면 게임 파일 사본, 저장 데이터, 설정이 삭제됩니다.
+Its copy of the game files, the title update and its caches are deleted from this device	이 기기에 설치한 게임 파일과 직접 추가한 타이틀 업데이트, 캐시가 삭제됩니다
+, and so is the extra content you added	. 직접 추가한 콘텐츠도 함께 삭제됩니다
+. The files you installed it from are yours and are not touched.	. 설치에 사용한 원본 파일은 그대로입니다.
+Keep the game	게임 유지
+Uninstall	제거
+Android could not open the uninstall screen.	Android에서 제거 화면을 열 수 없습니다.
+Remove and keep my saves	제거하고 저장 데이터 유지
+Remove everything	모두 제거
+. Your saves were kept	. 저장 데이터는 유지했습니다
+The download was damaged. Try again.	다운로드한 파일이 손상되었습니다. 다시 시도하세요.
+That file is not Emergence Native from the same maker. Nothing was installed.	기존 Emergence Native와 서명이 달라 설치하지 않았습니다.
+The update could not be started.	업데이트를 시작할 수 없습니다.
+Achievements    	도전 과제    
+Controller settings	컨트롤러 설정
+Controller settings open here once the game shares its mapping.	게임에서 버튼 배치 정보를 제공하면 여기서 컨트롤러를 설정할 수 있습니다.
+More settings	기타 설정
+Display and performance, audio and lower-screen appearance.	화면 및 성능, 오디오, 아래 화면 모양.
+Progress is saved at the game's checkpoints.	체크포인트마다 진행 상황을 저장합니다.
+Next	다음
+Start	시작
+Achievement unlocked, 	도전 과제 달성, 
+This game needs no title update in this version.	이 버전에서는 타이틀 업데이트 파일을 따로 선택할 필요가 없습니다.
+Version 	버전 
+The last patch	필요한 타이틀 업데이트
+The final update the game received on Xbox Live. Emergence Native is built for exactly this version of the game, so it needs this file and no other.	Emergence Native에서 이 게임을 플레이하려면 해당 버전의 타이틀 업데이트가 필요합니다. 보유한 파일을 직접 선택하세요.
+It is not included and Emergence Native does not download it. It comes from your own console.	보유한 타이틀 업데이트 파일을 직접 선택하세요. Emergence Native에는 포함되어 있지 않습니다.
+The file	파일
+%.1f MB   ·   fingerprint %s…%s	%.1f MB   ·   파일 식별값 %s…%s
+Update the game on your Xbox 360	보유한 Xbox 360 타이틀 업데이트 파일 확인
+Start it while signed in to Xbox Live and accept the update. If it starts without asking, you already have it	플레이하려는 게임에 맞는 타이틀 업데이트 파일을 준비하세요
+Copy the update off the console	내 타이틀 업데이트 파일 선택
+It is kept in the Cache folder of the console's hard drive. Reading that drive on a PC needs a tool for Xbox 360 drives	보유한 Xbox 360 타이틀 업데이트 파일이 표시된 버전과 일치하는지 확인하세요
+Put it with your game files	내 파일 준비
+Same folder as your extracted game, with the file name unchanged	선택할 타이틀 업데이트 파일의 이름을 확인하세요
+Choose that folder in Set up	‘설치 설정’에서 내 파일 선택
+The file is checked before anything is copied	복사를 시작하기 전에 선택한 파일을 확인합니다
+Check my file	내 파일 검사
+That is the one	파일 확인 완료
+This file is 	확인 결과: 
+, complete and unchanged. Keep it in the folder with your game files and choose that folder in Set up.	입니다. 파일이 온전합니다. ‘설치 설정’에서 이 파일을 선택하세요.
+Not this file	이 파일이 아닙니다
+Looking for updates...	업데이트 확인 중...
+Checked 	확인한 시각: 
+Check again	다시 확인
+Update now	지금 업데이트
+Update everything	모두 업데이트
+This app	이 앱
+ is ready. Android asks once, then the app restarts	 설치 준비 완료. Android에서 확인하면 앱이 다시 시작됩니다
+You have the newest version	최신 버전입니다
+Update  	업데이트  
+Games	게임
+ needs a newer Emergence Native. Update the app first	 실행에 필요한 Emergence Native 버전이 더 높습니다. 먼저 앱을 업데이트하세요
+Not on this device yet. Fetch it, then point it at your own copy of the game	아직 설치되지 않았습니다. 게임 코드를 받은 뒤 보유한 게임 파일을 선택하세요
+Get  	받기  
+Up to date	최신 상태
+. Press to go back to the version before	. 누르면 이전 버전으로 돌아갑니다
+Games update inside the app: nothing else to install, and nothing to close but the game itself. Every download is checked against Emergence Native's own signature before it is used.	게임을 종료한 뒤 앱에서 바로 업데이트하세요. 각 다운로드는 사용 전에 Emergence Native의 서명으로 확인합니다.
+ was not updated	 업데이트되지 않았습니다
+ The version you had is untouched.	 기존 버전은 그대로입니다.
+Downloading Emergence Native	Emergence Native 다운로드 중
+Downloading Emergence Native  	Emergence Native 다운로드 중  
+Emergence Native was not updated	Emergence Native가 업데이트되지 않았습니다
+Android is finishing the update. The app restarts by itself.	Android가 업데이트를 마무리하고 있습니다. 완료되면 앱이 자동으로 다시 시작됩니다.
+Everything is up to date.	모두 최신 상태입니다.
+Go back a version	이전 버전으로 돌아가기
+Puts back the version that was in use before the last update. Saves are not touched. The newer version can be fetched again here at any time.	마지막 업데이트 전에 사용하던 버전으로 되돌립니다. 저장 데이터는 건드리지 않습니다. 새 버전은 언제든지 여기서 다시 받을 수 있습니다.
+Keep this version	이 버전 유지
+Go back	돌아가기
+The earlier version is back.	이전 버전으로 돌아왔습니다.
+There is no earlier version to go back to.	돌아갈 이전 버전이 없습니다.
+Hope Runs Deep	희망은 깊이 흐른다
+Rendezvous with Death	죽음과의 조우
+Brothers to the End	끝까지 함께하는 전우
+Orders Be Damned	명령 따윈 집어치워
+Finish what was started	시작한 싸움을 끝내라
+Found here instead: {0}.	대신 여기서 찾은 파일: {0}.
+Choose a folder, not a single file: the folder that contains default.xex.	파일 하나가 아니라 폴더를 선택하세요. default.xex가 들어 있는 폴더입니다.
+This folder holds a disc image. Extract the disc image to a folder first, then choose the folder that contains default.xex.	이 폴더에는 디스크 이미지가 있습니다. 먼저 이미지를 폴더에 풀고, default.xex가 들어 있는 폴더를 선택하세요.
+No Gears of War 3 files were found here. Choose the folder that contains default.xex and the GearGame folder.	여기서 Gears of War 3 파일을 찾지 못했습니다. default.xex와 GearGame 폴더가 들어 있는 폴더를 선택하세요.
+default.xex is here but the GearGame folder beside it is missing. Choose the folder of the complete extracted disc.	default.xex는 있지만 옆에 있어야 할 GearGame 폴더가 없습니다. 디스크 전체를 푼 폴더를 선택하세요.
+This copy of Gears of War 3 is a different pressing or version than this build was made for, and cannot be installed yet. If you report it, include: media ID {0}, {1} bytes, fingerprint {2}.	이 Gears of War 3 디스크는 지원하는 판본이나 버전과 달라 아직 설치할 수 없습니다. 제보할 때 미디어 ID {0}, {1}바이트, 파일 식별값 {2}를 함께 알려 주세요.
+Title Update 6 was not found. Put the file {0} (3,399,680 bytes, from your console) in the folder you chose and try again.	Title Update 6 파일을 찾지 못했습니다. 보유한 파일 {0}(3,399,680바이트)을 선택하고 다시 시도하세요.
+The title update file is not Title Update 6 for this game, or it is damaged. Copy {0} from the console again.	Title Update 6 파일이 아니거나 손상되었습니다. 보유한 원본 파일 {0}을 다시 선택하세요.
+The title update could not be unpacked correctly. Copy {0} from the console again.	타이틀 업데이트 파일의 압축을 풀 수 없습니다. 보유한 원본 파일 {0}을 다시 선택하세요.
+Not enough free space: the game needs {0} GB and {1} GB is free.	여유 공간이 부족합니다. 게임에 {0}GB가 필요하며 {1}GB가 남아 있습니다.
+A file changed or could not be read completely while copying: {0}	복사하는 동안 파일이 바뀌었거나 끝까지 읽지 못했습니다: {0}
+A copied file did not read back correctly ({0}). The device's storage may be failing or full. Your original files are unchanged.	복사한 파일을 확인할 수 없습니다({0}). 기기의 저장 공간이 부족하거나 저장 장치에 문제가 있을 수 있습니다. 원본 파일은 그대로입니다.
+Unknown extra content.	알 수 없는 추가 콘텐츠입니다.
+Install Gears of War 3 first; extra content is added to the installed game.	보유한 추가 콘텐츠를 사용하려면 먼저 Gears of War 3를 설치하세요.
+That file can no longer be read. Pick it again.	이 파일을 더 이상 읽을 수 없습니다. 다시 선택하세요.
+That file could not be opened. Pick it again.	이 파일을 열 수 없습니다. 다시 선택하세요.
+This is not an Xbox 360 content package. Pick the {0} file as it was copied from the console, not a .zip or a folder.	Xbox 360 콘텐츠 패키지가 아닙니다. .zip이나 폴더 대신 보유한 {0} 파일을 선택하세요.
+This package belongs to another game, not Gears of War 3.	이 패키지는 Gears of War 3가 아닌 다른 게임의 것입니다.
+This file is "{0}". Install it from its own entry.	‘{0}’ 파일입니다. 해당 항목에서 이 파일을 선택하세요.
+This is Gears of War 3 content ("{0}"), but not {1}.	선택한 Gears of War 3 콘텐츠: ‘{0}’. 필요한 콘텐츠: {1}.
+The package is damaged ({0}). Copy it again and retry.	패키지 파일이 손상되었습니다({0}). 보유한 정상 파일을 선택해 다시 시도하세요.
+The game's storage cannot be written.	게임 저장 공간에 쓸 수 없습니다.
+Not enough free space: {0} needs {1} MB, {2} MB are free.	여유 공간이 부족합니다. {0}에 {1}MB가 필요하며 {2}MB가 남아 있습니다.
+The install stopped: {0}. Check free space and that the file is complete, then try again.	설치가 중단되었습니다: {0}. 여유 공간과 파일이 온전한지 확인한 뒤 다시 시도하세요.
+The unpacked content could not be put in place.	압축을 푼 콘텐츠를 설치할 수 없습니다.
+A story campaign set before the first game, with its own arcade mode	첫 작품 이전의 이야기를 다룬 캠페인. 전용 아케이드 모드 포함
+Set up 	설치 설정: 
+Title update	타이틀 업데이트
+ of 	 / 
+of 	/ 
+ across 	 · 
+ games	개 게임
+ gamerscore	 게이머 점수
+ gamerscore. 	 게이머 점수. 
+ freed.	 확보됨.
+ freed	 확보됨
+ is 	: 
+ bytes	바이트
+ left	 남음
+ h 	시간 
+ min	분
+ for 	 — 
+Sample report	보고서 예시
+This title update file is for a different pressing of the disc (media ID {0}). Your disc is media ID {1} and needs the file {2}.	다른 디스크 판본의 타이틀 업데이트입니다(미디어 ID {0}). 보유한 디스크(미디어 ID {1})에 맞는 파일 {2}를 선택하세요.
+This device is tested	테스트를 마친 기기
+This device should work	실행 가능성이 높은 기기
+This device may be too slow	성능이 부족할 수 있는 기기
+This device is not supported	이 기기는 지원되지 않습니다
+an unknown graphics chip	알 수 없는 그래픽 칩
+The games have been run on this graphics chip ({0}).	이 그래픽 칩({0})에서 게임을 실행해 보았습니다.
+{0} is in the family the games are built for, but nobody has tried it yet. If you play, tell us how it runs.	{0} 계열은 지원 대상이지만 이 칩에서는 아직 테스트하지 않았습니다. 플레이해 보셨다면 어땠는지 알려 주세요.
+{0} is older or smaller than the chips the games were tried on. They may start, and will probably run slowly.	이 기기의 칩({0})은 테스트한 칩보다 오래됐거나 성능이 낮습니다. 실행되더라도 느릴 수 있습니다.
+The games need about 8 GB of memory. This device has {0} GB.	게임에는 약 8GB의 메모리가 필요합니다. 이 기기는 {0}GB입니다.
+The games need a Snapdragon chip with an Adreno graphics chip. This device has {0}; there the picture stays black or the game stops at start.	게임에는 Adreno 그래픽 칩이 들어간 Snapdragon 칩이 필요합니다. 이 기기는 {0}입니다. 이런 기기에서는 화면이 검게 나오거나 게임이 시작할 때 종료됩니다.
+No controller found	컨트롤러를 찾을 수 없습니다
+The games are played with a controller and have no touch controls. Connect one, then play.	게임은 컨트롤러로 플레이하며 터치 조작이 없습니다. 컨트롤러를 연결한 뒤 플레이하세요.
+Play anyway	그래도 플레이
+Try anyway	그래도 시도
+The graphics driver that comes with the games does not know {0} yet. A newer driver pack may add it.	현재 그래픽 드라이버에서는 {0} 지원 여부를 확인할 수 없습니다. 새 드라이버 팩에서 지원할 수도 있습니다.
+Its achievements appear here after you first play it	처음 플레이한 뒤 이 게임의 도전 과제가 여기에 나타납니다
+Game settings	게임 설정
+Gameplay options are in the game	게임 내 옵션에서 조절하세요
+Use the game's own Options menu for controls and graphics in this build. They will appear here once the game shares them.	이 버전에서는 게임 내 옵션 메뉴에서 조작과 그래픽을 설정하세요. 게임에서 연동을 지원하면 여기서도 바꿀 수 있습니다.
+Your files	내 파일
+Bring saves in, take them out, see backup status	저장 데이터를 가져오고 내보내며 백업 상태를 확인
+Game files and storage	게임 파일과 저장 공간
+Game files, title update and cache	게임 파일, 타이틀 업데이트, 캐시
+Progress and content	진행 상황 및 콘텐츠
+They appear after you first play it	처음 플레이한 뒤에 나타납니다
+Version and help	버전과 도움말
+Version and updates	버전과 업데이트
+This build	이 빌드
+Help for this game	이 게임 도움말
+Setup, save safety and common problems	설치 설정, 저장 데이터 보호, 자주 겪는 문제
+Emergence Native runs your own copy of the game; no game files are included.	Emergence Native에서 플레이하려면 보유한 게임 파일이 필요합니다. 게임 파일은 포함되어 있지 않습니다.
+This version needs {0}, from your console. Set up checks the file before anything is changed.	필요한 파일: {0}. ‘설치 설정’에서 보유한 파일을 선택하면 먼저 일치 여부를 확인합니다.
+Saves are kept per game and survive removing the game when you choose to keep them. Turn on a backup folder in Saves to copy every save by itself.	저장 데이터는 게임별로 보관됩니다. 게임을 제거할 때 저장 데이터 유지를 선택하면 그대로 남습니다. ‘저장 데이터’에서 백업 폴더를 지정하면 저장할 때마다 자동으로 복사됩니다.
+If it does not start, check the device line on its Set up screen, and send the crash report when Emergence Native offers one.	게임이 시작되지 않으면 ‘설치 설정’에서 기기 정보를 확인하세요. Emergence Native에 오류 보고서가 뜨면 보내 주세요.
+Paste your API key	API 키를 붙여 넣으세요
+Game artwork	게임 이미지
+Artwork needs a free key	게임 이미지용 무료 키 필요
+IGDB could not provide the game pictures. A free SteamGridDB key brings them in instead. It takes about a minute:	IGDB에서 게임 이미지를 불러오지 못했습니다. 대신 무료 SteamGridDB 키를 사용할 수 있습니다. 설정에는 1분 정도 걸립니다.
+1. On another device, open steamgriddb.com and sign in with your Steam account.	1. 다른 기기에서 steamgriddb.com을 열고 Steam 계정으로 로그인하세요.
+2. Open your profile, then Preferences, then API, and generate a key.	2. 프로필에서 환경설정, API 순으로 열고 키를 생성하세요.
+3. Type or paste the 32 letters and digits here.	3. 32자리 영문과 숫자를 여기에 입력하거나 붙여 넣으세요.
+A key is 32 letters and digits.	키는 32자리 영문과 숫자입니다.
+Checking...	확인 중...
+SteamGridDB did not accept this key.	SteamGridDB가 이 키를 받아들이지 않았습니다.
+Key saved. The artwork arrives in a moment.	키를 저장했습니다. 잠시 후 게임 이미지가 표시됩니다.
+Game artwork from IGDB	IGDB 게임 이미지
+One picture per game is downloaded once from IGDB.com and kept on this device. Off: the art from your own game files.	게임마다 IGDB.com에서 이미지 한 장을 한 번만 받아 이 기기에 보관합니다. 끄면 보유한 게임 파일의 이미지를 사용합니다.
+SteamGridDB key	SteamGridDB 키
+Used only when IGDB cannot provide a picture	IGDB가 이미지를 제공하지 못할 때만 사용
+Set	설정됨
+Music volume	음악 음량
+Drag the dial, or press left and right	다이얼을 드래그하거나 방향키의 왼쪽 또는 오른쪽을 누르세요
+Prepared for this device. Clearing it makes the next start longer	이 기기용 셰이더가 준비됐습니다. 지우면 다음 실행에 시간이 더 걸립니다
+Clear shader cache	셰이더 캐시 지우기
+All games	모든 게임
+The shaders prepared for this device are deleted	이 기기에 맞게 준비한 셰이더가 삭제됩니다
+). The next start prepares them again, which takes longer once. Saves, settings and the game's list of shaders are kept.	). 다음 실행 때 셰이더를 다시 준비하므로 한 번만 시간이 더 걸립니다. 저장 데이터와 설정, 게임의 셰이더 목록은 그대로입니다.
+End the game's session first, then clear its shaders.	먼저 게임 세션을 종료한 뒤 셰이더를 지우세요.
+ cleared. The next start prepares shaders again.	 삭제 완료. 다음 실행 때 셰이더를 다시 준비합니다.
+For every game: the next start of each prepares its shaders again	각 게임을 다음에 실행할 때 셰이더를 다시 준비합니다
+A newer version replaced it while this page was open. The list is fresh again: press Update once more.	이 화면을 연 사이에 새 버전이 나왔습니다. 목록을 새로 고쳤으니 ‘업데이트’를 한 번 더 누르세요.
+Preparing shaders	셰이더 준비 중
+Loading	불러오는 중
+Elapsed	경과 시간
+Shaders	셰이더
+Only on the first start after an install or update. Next time it takes about 10 seconds.	설치나 업데이트 후 처음 시작할 때만 그렇습니다. 다음에는 약 10초면 됩니다.
+About %d min	약 %d분
+Starting game	게임 시작 중
+Estimated time left	예상 남은 시간
+%s elapsed	%s 경과
+Prepared	준비됨
+Preparing graphics for this device. Future launches may be quicker while the cache remains valid.	이 기기에 맞게 그래픽을 준비하고 있습니다. 캐시를 계속 사용할 수 있으면 다음 실행이 빨라질 수 있습니다.
+About %d min	약 %d분
+About %d sec	약 %d초
+Estimating time	시간 계산 중
+Still preparing	아직 준비 중
+Achievement unlocked	도전 과제 달성
+Brightness	밝기
+Welcome	환영
+You	나
+Playing	플레이
+Where things are	메뉴 안내
+Welcome to the squad, fresh meat	분대에 온 걸 환영한다, 신참
+Emergence Native is a home for four Gears of War games that run natively on this device, from copies you provide. This walkthrough shows you how to set them up and where everything lives. A to go on, B to go back, Skip whenever you like: it is always in Settings > Help.	Emergence Native에서 보유한 Gears of War 네 편을 이 기기로 바로 즐기세요. 게임 설치 방법과 주요 메뉴를 둘러봅니다. A를 누르면 다음, B를 누르면 뒤로 갑니다. 언제든 건너뛰고 설정 > 도움말에서 다시 볼 수 있습니다.
+Your language	언어
+Emergence Native, and the text in every game that has your language. Change it here at any time.	Emergence Native와 이 언어를 지원하는 게임에 적용됩니다. 언제든 여기서 바꾸세요.
+Choose a language	언어 선택
+Four games, any order	네 게임, 원하는 순서대로
+Gears of War, Gears of War 2, Gears of War 3 and Gears of War: Judgment. Emergence Native includes none of their game data: each one is set up from files you provide, in any order, whenever you want. There is never a second app to install.	Gears of War, Gears of War 2, Gears of War 3, Gears of War: Judgment. Emergence Native에는 게임 데이터가 들어 있지 않습니다. 보유한 게임 파일로 원하는 게임부터 설치하세요. 별도의 앱은 필요 없습니다.
+What each game needs	게임마다 필요한 것
+Two things, both yours to locate and provide: the game's own files, and the title update the game expects. A title update is the official patch that brought a game to its final version. Each game here was built from one exact update, so that is the one it checks for:	보유한 게임 파일과 해당 게임의 타이틀 업데이트 파일을 직접 선택하세요. 게임별로 필요한 타이틀 업데이트는 다음과 같습니다.
+Gears of War: Title Update 5	Gears of War: 타이틀 업데이트 5
+Gears of War 2: Title Update 6	Gears of War 2: 타이틀 업데이트 6
+Gears of War 3: Title Update 6	Gears of War 3: 타이틀 업데이트 6
+Gears of War: Judgment: Title Update 4	Gears of War: Judgment: 타이틀 업데이트 4
+RAAM's Shadow for Gears of War 3 is optional: the game is complete without it. If you want it, locate and provide your own and add it from the game's Details page.	RAAM's Shadow는 Gears of War 3의 선택 콘텐츠입니다. 추가하려면 ‘상세 정보’에서 보유한 파일을 선택하세요.
+Setting up a game	게임 준비하기
+Press the red button on a game. First its code downloads by itself. Then you point it at the folder with your game files, and at your title update file. Both are checked before anything is copied, and your originals are never changed. You see each stage, the time passed and the time left.	게임의 빨간 버튼을 누르면 게임 코드를 자동으로 받습니다. 이어서 보유한 게임 폴더와 타이틀 업데이트 파일을 선택하세요. 복사 전에 파일을 확인하며 원본은 그대로입니다. 화면에서 설치 단계와 경과 시간, 남은 시간을 확인할 수 있습니다.
+The first start	첫 실행
+The first time a game starts, it prepares its graphics for this device: a few minutes, with a bar, the time left and a count. After that a start takes about ten seconds. It happens again only after an update.	게임을 처음 실행하면 이 기기에 맞게 셰이더를 준비합니다. 몇 분 걸리며 진행률, 남은 시간, 준비한 셰이더 수가 표시됩니다. 이후에는 약 10초면 시작되고, 업데이트 후에는 다시 준비합니다.
+Screen brightness	화면 밝기
+The in-game panel has a brightness slider for your screen. Android asks for one permission for that, called Modify system settings. Press below, switch it on for Emergence Native, then come back here.	게임 내 패널에서 화면 밝기를 조절하려면 Android의 ‘시스템 설정 수정’ 권한이 필요합니다. 아래 버튼을 누르고 Emergence Native에 권한을 허용한 뒤 돌아오세요.
+Allow brightness control	밝기 조절 허용
+The Guide button on your controller, or Back, swings in the Emergence Native panel: return to the game, brightness, achievements, settings and End session. On a two-screen handheld the lower screen rests dimmed beside the game; touch it to wake it.	게임 중 컨트롤러의 가이드 버튼이나 뒤로 버튼을 누르면 Emergence Native 패널이 열립니다. 게임으로 돌아가거나 밝기 조절, 도전 과제, 설정, 세션 종료를 선택할 수 있습니다. 듀얼 스크린 기기에서는 플레이 중 아래 화면이 어두워집니다. 터치하면 다시 켜집니다.
+Every game's achievements with their pictures and your progress, all four games in one place. When you earn one in a game, it lands on screen with its medal and gamerscore.	네 게임의 도전 과제와 이미지, 달성 현황을 한곳에서 확인하세요. 도전 과제를 달성하면 화면에 메달과 게이머 점수가 표시됩니다.
+Menu music is one press away here, or Y on a controller. Settings holds motion, the lower screen, privacy and this walkthrough.	여기를 누르거나 컨트롤러의 Y를 눌러 메뉴 음악을 켜고 끄세요. ‘설정’에서는 움직임 효과, 아래 화면, 개인정보를 설정하고 이 둘러보기를 다시 볼 수 있습니다.
+Staying up to date	최신 상태 유지
+Settings > Updates keeps Emergence Native and every game current from inside the app. When something new is ready, it says so here. Only the parts that changed are downloaded, everything is checked against Emergence Native's own signature, and if an update misbehaves you can go back to the version before.	설정 > 업데이트에서 Emergence Native와 게임을 최신 상태로 유지하세요. 새 버전이 나오면 여기에 표시됩니다. 바뀐 부분만 다운로드하고 Emergence Native의 서명으로 확인합니다. 문제가 생기면 이전 버전으로 되돌릴 수 있습니다.
+You are ready	준비 완료
+Pick a game and press the red button. Everything else can wait until you want it. This walkthrough is in Settings > Help as Fresh Meat.	게임을 고르고 빨간 버튼을 누르세요. 나머지는 필요할 때 설정하면 됩니다. 설정 > 도움말 > 신병 교육에서 이 둘러보기를 다시 볼 수 있습니다.
+Fresh Meat	신병 교육
+The walkthrough again: installing your games and their title updates, where everything is, updates	보유한 게임과 타이틀 업데이트 파일 선택, 주요 메뉴와 앱 업데이트를 다시 둘러봅니다
+You only need the games you want to play: one is enough. The next steps show you how to set one up.	원하는 게임만 설치하세요. 한 편이면 충분합니다. 다음 단계에서 설치 방법을 안내합니다.
+Emergence Native runs four Gears of War games natively on this device. This walkthrough shows you how to set them up and where everything is.\n\nA: next.  B: back.  Skip any time. It's also in Settings > Help.	Emergence Native는 이 기기에서 Gears of War 네 편을 네이티브로 실행합니다. 이 안내에서 게임 준비 방법과 메뉴 위치를 알려 드립니다.\n\nA: 다음.  B: 이전.  언제든 건너뛸 수 있습니다. 설정 > 도움말에서도 볼 수 있습니다.
+Who's playing?	누가 플레이하나요?
+Set your name once. Every game uses it for your profile. Press it here to change it any time.	한 번 정한 이름은 모든 게임의 프로필에서 사용합니다. 여기를 눌러 언제든 바꾸세요.
+Set my name	이름 정하기
+Sets the language for Emergence Native and for every game that supports it.	Emergence Native와 해당 언어를 지원하는 모든 게임의 언어를 정합니다.
+Pick your fight	전장을 골라라
+Gears of War, Gears of War 2, Gears of War 3 and Judgment. Install only the ones you want to play, in any order. One is enough.\n\nEmergence Native doesn't include any game data.	Gears of War, Gears of War 2, Gears of War 3, Judgment. 플레이할 게임만 원하는 순서로 설치하세요. 하나로도 충분합니다.\n\nEmergence Native에는 게임 데이터가 들어 있지 않습니다.
+What you'll need	필요한 것
+To install a game, provide your own:\n•  the game's files\n•  its title update\n\nA title update is the official patch that took the game to its final version. Each game expects one:	설치할 때 보유한 파일을 직접 선택하세요.\n•  게임 파일\n•  해당 게임의 타이틀 업데이트 파일\n\n게임별로 필요한 타이틀 업데이트 버전은 다음과 같습니다.
+RAAM's Shadow for Gears of War 3 is optional. To add it, provide your own copy on the game's Details page.	RAAM's Shadow는 Gears of War 3의 선택 콘텐츠입니다. 추가하려면 ‘상세 정보’에서 보유한 파일을 선택하세요.
+Gear up	장비를 갖춰라
+Press the red button on a game:\n1.  The game's code downloads.\n2.  Choose the folder with your game files.\n3.  Choose your title update file.\n\nEverything is checked before it's copied. Your files are never changed.	게임의 빨간 버튼을 누르세요.\n1.  게임 코드를 자동으로 받습니다.\n2.  보유한 게임 파일이 있는 폴더를 선택하세요.\n3.  보유한 타이틀 업데이트 파일을 선택하세요.\n\n복사 전에 파일을 확인하며 원본은 그대로 둡니다.
+The first time you play, the game prepares its graphics for this device. That takes a few minutes, once. After that it starts in about 10 seconds.	첫 실행 때는 이 기기에 맞게 그래픽을 준비하느라 몇 분 걸립니다. 이후에는 약 10초면 시작됩니다.
+You can change screen brightness without leaving a game. Android needs one permission for this. Press below, turn it on for Emergence Native, then come back.	게임 중에도 화면 밝기를 바꿀 수 있습니다. 아래 버튼을 눌러 Android에서 Emergence Native에 밝기 조절 권한을 허용하고 돌아오세요.
+Mid-mission	작전 중
+Press Guide or Back in a game to open the Emergence Native panel: brightness, achievements, settings and End session.\n\nOn two-screen handhelds, the lower screen dims while you play. Touch it to wake it.	게임 중 가이드 버튼이나 뒤로 버튼을 누르면 Emergence Native 패널이 열립니다. 밝기 조절, 도전 과제, 설정, 세션 종료를 선택할 수 있습니다.\n\n듀얼 스크린 기기에서는 플레이 중 아래 화면이 어두워집니다. 터치하면 다시 켜집니다.
+Every game's achievements and your progress, in one place. Earn one in a game and it lands on screen with its medal.	모든 게임의 도전 과제와 달성 현황을 한곳에서 확인하세요. 도전 과제를 달성하면 화면에 메달이 표시됩니다.
+Bring saves in from other Xbox 360 emulators, or take them out. Choose a backup folder and every save is copied there automatically.	다른 Xbox 360 에뮬레이터의 저장 데이터를 가져오거나 내보낼 수 있습니다. 백업 폴더를 선택하면 저장할 때마다 자동으로 복사됩니다.
+Choose backup folder	백업 폴더 선택
+Turn menu music on or off here, or press Y. Everything else is in Settings, including this walkthrough.	여기를 누르거나 Y를 눌러 메뉴 음악을 켜고 끄세요. 이 둘러보기를 포함한 나머지 기능은 ‘설정’에 있습니다.
+Settings > Updates keeps the app and your games current. Only what changed is downloaded. If an update causes trouble, you can roll back.	설정 > 업데이트에서 앱과 게임을 최신으로 유지합니다. 바뀐 부분만 내려받습니다. 업데이트에 문제가 있으면 되돌릴 수 있습니다.
+Squad's ready	분대 준비 완료
+Pick a game and press the red button. Replay this any time from Settings > Help > Fresh Meat.	게임을 고르고 빨간 버튼을 누르세요. 설정 > 도움말 > 신병 교육에서 언제든 다시 볼 수 있습니다.
+Achievements unlocked	도전 과제 달성
+ more	개 더 달성
+Test achievement card	도전 과제 카드 테스트
+Choose your own copy of this add-on: one package file. Emergence Native checks that it is the right one and makes its own copy.	보유한 추가 콘텐츠의 패키지 파일 하나를 선택하세요. Emergence Native가 파일을 확인한 뒤 설치용으로 복사합니다.
+Your Gears games, together in one place. Let's get you set up.\n\nA: next.  B: back.  Skip any time.	내 Gears 게임을 한곳에서 즐기세요. 지금 시작해 볼까요?\n\nA: 다음.  B: 뒤로.  언제든 건너뛸 수 있습니다.
+Each card is one game. Add only the ones you want, in any order. You can add the rest later.	카드 하나가 게임 하나입니다. 원하는 게임만 순서와 상관없이 추가하세요. 나머지는 나중에 추가할 수 있습니다.
+Each game needs two things you provide yourself:\n•  the game's files\n•  its title update, the game's final official patch\n\nEach game expects this one:	게임별로 보유한 파일 두 가지를 직접 선택하세요.\n•  게임 파일\n•  해당 게임의 타이틀 업데이트 파일\n\n게임별로 필요한 타이틀 업데이트 버전은 다음과 같습니다.
+RAAM's Shadow for Gears of War 3 is optional.	RAAM's Shadow는 Gears of War 3의 선택 콘텐츠입니다.
+Put the title update in the same folder as your game files. Then press the game's main button and choose that folder when asked.\n\nEverything is checked before it's copied. Your files are never changed.	게임의 기본 버튼을 누르고 보유한 게임 폴더와 타이틀 업데이트 파일을 선택하세요.\n\n복사 전에 파일을 확인하며 원본은 그대로 둡니다.
+Change brightness from inside a game, without leaving it. Android asks once: press below, switch it on for Emergence Native, then come back. You can skip this and still play.	게임 중에도 화면 밝기를 바꿀 수 있습니다. 아래 버튼을 눌러 Android에서 Emergence Native에 권한을 한 번만 허용하고 돌아오세요. 건너뛰어도 플레이할 수 있습니다.
+Control, this is Delta.	관제, 여기는 델타.
+Squad's ready to move. Choose a game to set up or play, and open Details for its options. In a game, press Guide or Back for your controls.\n\nReplay this from Settings > Help > Quick start.	분대, 출동 준비 완료. 설치하거나 플레이할 게임을 고르세요. ‘상세 정보’에서 게임별 옵션을 볼 수 있습니다. 플레이 중에는 가이드 버튼이나 뒤로 버튼으로 패널을 여세요.\n\n설정 > 도움말 > 빠른 시작에서 다시 볼 수 있습니다.
+Quick start	빠른 시작
+Fresh Meat: a short tour of your library and game setup	신병 교육: 라이브러리와 게임 설치를 간단히 둘러보세요
+The game's final official update. Emergence Native is built for exactly this version of the game, so it needs this file and no other. Provide your own copy.	Emergence Native에는 이 버전의 타이틀 업데이트가 필요합니다. 보유한 파일을 직접 선택하세요.
+Provide your own copy	보유한 파일 선택
+This exact file, complete and unchanged. Check my file confirms it is the right one	보유한 원본 파일을 선택하세요. ‘내 파일 검사’를 누르면 이 버전에 맞는지 확인합니다
+Needs its title update	타이틀 업데이트 필요
+Add title update	타이틀 업데이트 추가
+The game is installed. Add its title update to play.	게임 설치가 끝났습니다. 보유한 타이틀 업데이트 파일을 추가하면 플레이할 수 있습니다.
+The size is right but the contents differ, so the file is damaged or has been changed. Provide a complete, unchanged copy.	크기는 맞지만 내용이 다릅니다. 파일이 손상되었거나 변경되었습니다. 완전하고 변경되지 않은 사본을 준비하세요.
+The game is installed. Add its title update to play: choose a folder that holds it from the game's Set up.	게임 설치가 끝났습니다. ‘설치 설정’에서 보유한 타이틀 업데이트 파일을 선택하면 플레이할 수 있습니다.
+Put the title update in the same folder as your game files. Then press the game's main button and choose that folder when asked.\n\nNo title update yet? Install the game now and add it later.\n\nEverything is checked first. Your files are never changed.	게임의 기본 버튼을 누르고 보유한 게임 폴더와 타이틀 업데이트 파일을 선택하세요.\n\n아직 타이틀 업데이트 파일이 없다면 게임부터 설치하고 나중에 추가하세요.\n\n시작 전에 파일을 확인하며 원본은 그대로 둡니다.
+Title Update 6 was not found. Put the file {0} (3,399,680 bytes) in the folder you choose.	Title Update 6 파일을 찾지 못했습니다. 보유한 파일 {0}(3,399,680바이트)을 선택하세요.
+The title update file is not Title Update 6 for this game, or it is damaged. Provide a complete, unchanged copy of {0}.	Title Update 6 파일이 아니거나 손상되었습니다. 보유한 원본 파일 {0}을 선택하세요.
+The title update could not be unpacked correctly. Provide a complete, unchanged copy of {0}.	타이틀 업데이트 파일의 압축을 풀 수 없습니다. 보유한 원본 파일 {0}을 선택하세요.
+This is not an Xbox 360 content package. Pick the {0} file itself, not a .zip or a folder.	Xbox 360 콘텐츠 패키지가 아닙니다. .zip이나 폴더 대신 보유한 {0} 파일을 선택하세요.
+This version needs {0}. Set up checks the file before anything is changed.	필요한 파일: {0}. ‘설치 설정’에서 보유한 파일을 선택하면 먼저 일치 여부를 확인합니다.
+What it is, and a check for your file	보유한 파일 확인
+Choose the folder that holds 	다음이 든 폴더를 선택하세요: 
+Move out	출동
+It is not included, and Emergence Native does not download it.	Emergence Native에는 이 파일이 포함되어 있지 않습니다. 보유한 파일을 직접 선택하세요.
+The installed game files are not the ones this build expects. Set the game up again from your game folder, with the title update in it.	설치된 게임 파일이 이 버전과 맞지 않습니다. 보유한 게임 폴더와 타이틀 업데이트 파일을 선택해 다시 설치하세요.
+Installed and ready. Add 	설치 완료. 보유한 파일 선택: 
+ to play.	. 이 파일을 추가하면 플레이할 수 있습니다.
+its title update	타이틀 업데이트
+Your game is installed and ready to go. To play, it needs 	게임 설치가 끝났습니다. 플레이에 필요한 파일: 
+. Locate and provide your own copy, then choose Add title update on the game.	. 게임에서 ‘타이틀 업데이트 추가’를 눌러 보유한 파일을 선택하세요.
+Press the game's main button. Choose your game folder, then your title update file.\n\nNo title update yet? Install the game now and add it later. The game tells you which one it needs.\n\nEverything is checked first. Your files are never changed.	게임의 기본 버튼을 누르세요. 보유한 게임 폴더를 선택한 뒤 타이틀 업데이트 파일을 선택하세요.\n\n아직 파일이 없다면 게임부터 설치하고 나중에 추가하세요. 필요한 타이틀 업데이트는 게임에 표시됩니다.\n\n시작 전에 파일을 확인하며 원본은 그대로 둡니다.
+Choose your 	선택할 파일: 
+ file	의 원본
+Then your 	다음에 선택할 파일: 
+Step 2 of 2	2단계 중 2단계
+Now the title update	타이틀 업데이트 선택
+ needs this exact title update to play. Choose your copy of the file.	의 타이틀 업데이트 파일이 필요합니다. 보유한 파일을 선택하세요.
+What is it?	이게 뭔가요?
+I don't have it yet	아직 없어요
+Add 	추가: 
+Your game is installed and ready. Choose your copy of this file to play.	게임 설치가 끝났습니다. 보유한 파일을 선택하면 플레이할 수 있습니다.
+Install the game now	지금 게임 설치
+We'll install your game and keep it ready to go. To play, you'll need 	게임을 먼저 설치합니다. 플레이에 필요한 파일: 
+Install game	게임 설치
+The file could not be copied. Check free space and try again.	파일을 복사하지 못했습니다. 여유 공간을 확인하고 다시 시도하세요.
+Cancel	취소
+Choose again	다시 선택
+What's a title update?	타이틀 업데이트란?
+And a check for your file	내 파일이 맞는지 확인하세요
+Controls, display and audio for this game open here in a coming version.	이후 버전에서 이 게임의 조작, 화면, 오디오를 여기서 설정할 수 있습니다.
+Achievements  	도전 과제  
+Xbox 360 shaders are rebuilt for this device's graphics chip. It happens once; later starts are quick.	Xbox 360 셰이더를 이 기기의 그래픽 칩에 맞게 한 번만 다시 만듭니다. 이후에는 게임이 빠르게 시작됩니다.
+This takes a few minutes the first time	처음에는 몇 분 걸립니다
+Did you know	알고 계셨나요
+Every game here was translated from Xbox 360 code into code this device runs directly.	여기 있는 모든 게임은 Xbox 360 코드를 이 기기가 직접 실행하는 코드로 변환한 것입니다.
+A shader is a small program that tells the graphics chip how a surface looks. One chapter can use thousands.	셰이더는 그래픽 칩이 표면을 어떻게 그릴지 정하는 작은 프로그램입니다. 한 챕터에 수천 개가 쓰이기도 합니다.
+The Xbox 360's graphics chip spoke its own shader language. Each shader is rebuilt for this device, once.	Xbox 360의 그래픽 칩은 고유한 셰이더 언어를 썼습니다. 각 셰이더는 이 기기에 맞게 한 번 다시 만들어집니다.
+The Xbox 360 drew each frame in two halves to fit its 10 MB of fast video memory.	Xbox 360은 10MB의 고속 비디오 메모리를 활용하기 위해 각 프레임을 반씩 나눠 그렸습니다.
+The 360 placed its anti-aliasing samples in its own pattern. Matching it exactly keeps faces and armour lit correctly.	360은 안티앨리어싱 샘플을 고유한 패턴으로 배치했습니다. 이를 정확히 맞추면 얼굴과 갑옷의 조명이 올바르게 유지됩니다.
+New areas get their shaders built while the level loads, before you walk in.	새 구역의 셰이더는 레벨을 불러올 때 미리 준비됩니다.
+Press Home during play to pause, change brightness, or end your session.	플레이 중 홈 버튼을 눌러 일시 정지하거나 밝기를 조절하고 세션을 종료할 수 있습니다.
+Your achievements from all four games live together in Emergence Native.	네 게임의 도전 과제가 Emergence Native에 함께 모여 있습니다.
+The menu music, Year Zero, was made for Emergence Native.	메뉴 음악 Year Zero는 Emergence Native를 위해 만들어졌습니다.
+Graphics	그래픽
+Graphics quality	그래픽 품질
+High is the full picture. Medium and Low ease the load on the graphics chip. Recommended picks for this device. Used from the next game start	‘높음’은 최고 화질로 표시합니다. ‘중간’과 ‘낮음’은 그래픽 칩의 부담을 줄입니다. ‘권장’은 기기에 맞는 화질을 선택합니다. 변경 사항은 다음 게임 실행부터 적용됩니다
+Resolution	해상도
+Every game draws at its own 720p, as on the console	모든 게임은 콘솔과 같은 기본 해상도인 720p로 표시됩니다
+Native	기본 해상도
+Low	낮음
+Medium	중간
+High	높음
+Recommended: 	권장: 
+Close game	게임 닫기
+Close this game	이 게임 닫기
+The game closes now. Progress since the last checkpoint is not kept.	게임이 지금 닫힙니다. 마지막 체크포인트 이후의 진행 상황은 저장되지 않습니다.
+Keep it open	열어 두기
+Interface sounds	인터페이스 소리
+Soft sounds for moving, selecting and going back with a controller	컨트롤러로 이동, 선택, 뒤로 갈 때 나는 부드러운 소리
+Controller rumble	컨트롤러 진동
+A light rumble as you move and select in the menus	메뉴에서 이동하고 선택할 때 가벼운 진동
+Title Update 6	타이틀 업데이트 6
+updates ready	건의 업데이트가 있습니다
+Performance reports	성능 보고
+After you play, Emergence Native sends a short performance summary to the project: frame rates, slow moments and their causes, which map you were on, shaders that were missing, and your device's chip. No account, no saves, no names. It helps us fix slowdowns in later updates. You can turn it off in Settings, under Privacy.	플레이가 끝나면 Emergence Native가 개발팀에 간단한 성능 보고서를 보냅니다. 프레임률, 게임이 느려진 구간과 원인, 플레이한 맵, 누락된 셰이더, 기기의 칩 정보가 포함됩니다. 계정 정보, 저장 데이터, 이름은 보내지 않습니다. 이 정보는 향후 업데이트에서 게임이 느려지는 문제를 해결하는 데 쓰입니다. 설정 > 개인정보에서 보고서 전송을 끌 수 있습니다.
+1 update ready	업데이트가 1건 있습니다
+ready	건 있음
+After you play: frame rates, slow moments and their causes, which map, missing shaders and your chip. No account, no saves, no names. Helps fix slowdowns in later updates.	플레이가 끝나면 프레임률, 게임이 느려진 구간과 원인, 플레이한 맵, 누락된 셰이더, 기기의 칩 정보를 보냅니다. 계정 정보, 저장 데이터, 이름은 보내지 않습니다. 향후 업데이트에서 게임이 느려지는 문제를 해결하는 데 쓰입니다.
+Show a performance report	성능 보고서 미리보기
+Exactly what would be sent for your last session of the selected game	선택한 게임의 마지막 세션에서 어떤 정보가 전송될지 확인합니다
+No session of a minute or more to report yet.	아직 1분 이상 플레이한 세션이 없습니다.
+The report could not be made: 	보고서를 만들 수 없습니다: 
+Performance report	성능 보고서

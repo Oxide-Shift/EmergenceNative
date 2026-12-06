@@ -1,0 +1,136 @@
+Subject: Memory uploads: recently needed pages written since are uploaded at the start of the frame
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 2's hospital on the Thor: 15 to 21 fps with 850 to 1,600 memory uploads and 740 to
+ 1,000 render passes a frame, the command thread blocked in the driver. An upload in the middle
+ of a frame needs a barrier, which ends the open render pass; a tile-based GPU pays for each
+ restart. Hoisting (0061 to 0065) moves such copies ahead inside a submission and needs a guard.
+ EN_PRELOAD_UPLOADS=1 (environment, off by default): when a frame opens, every page that a draw
+ requested within the last 16 frames and that is invalid now (the title wrote it) is uploaded
+ before the first pass. No reordering inside a submission; a page written again later is found
+ invalid at its draw and uploaded there as before. Logged every 5 s: pages preloaded.
+Reference build, Gears 3 "Anchored", 30 s of play: uploads in the middle of a frame 206 -> 23
+ (median), about 1,000 pages preloaded a frame, render passes unchanged at 98 (this scene's passes
+ end for other reasons). The gain has to be measured where uploads end passes (Gears 2, Gears 1).
+diff --git a/src/gpu/xenos/shared_memory.cpp b/src/gpu/xenos/shared_memory.cpp
+index 0819e9d..59f9741 100644
+--- a/src/gpu/xenos/shared_memory.cpp
++++ b/src/gpu/xenos/shared_memory.cpp
+@@ -353,6 +353,73 @@ void SharedMemory::UnlinkWatchRange(WatchRange* range) {
+   watch_range_first_free_ = range;
+ }
+ 
++// EN_PRELOAD_UPLOADS=1: an upload in the middle of a frame ends the render pass that is open (the
++// copy needs a barrier), and a tile-based GPU pays for every restart. Titles rewrite the same
++// pages of per-frame vertex data in a ring, so at the start of each frame the pages a draw needed
++// within the last 16 frames that have been written since are uploaded in one go, before the first
++// pass opens. The bytes are the ones the draws would be given anyway; a page the title writes
++// again later is found invalid at the draw and uploaded there as before.
++namespace {
++std::vector<u8>* en_page_age = nullptr;
++u64 en_preload_pages = 0, en_preload_frames = 0;
++std::chrono::steady_clock::time_point en_preload_logged;
++bool EnPreloadOn() {
++  static const bool on = [] {
++    const char* value = std::getenv("EN_PRELOAD_UPLOADS");
++    return value && *value && *value != '0';
++  }();
++  return on;
++}
++}  // namespace
++
++void SharedMemory::PreloadWrittenPages() {
++  if (!EnPreloadOn() || !en_page_age) {
++    return;
++  }
++  std::vector<u8>& age = *en_page_age;
++  upload_ranges_.clear();
++  {
++    auto lock = AcquireLock();
++    const u32 blocks = static_cast<u32>(age.size() >> 6);
++    for (u32 i = 0; i < blocks; ++i) {
++      u64 invalid = ~system_page_flags_valid_[i];
++      while (invalid) {
++        u32 bit;
++        rex::bit_scan_forward(invalid, &bit);
++        invalid &= invalid - 1;
++        const u32 page = (i << 6) + bit;
++        if (age[page] <= 16) {
++          if (!upload_ranges_.empty() &&
++              upload_ranges_.back().first + upload_ranges_.back().second == page) {
++            ++upload_ranges_.back().second;
++          } else {
++            upload_ranges_.emplace_back(page, 1);
++          }
++          ++en_preload_pages;
++        }
++      }
++    }
++  }
++  for (u8& value : age) {
++    value += value < 255;
++  }
++  bool allocated = true;
++  for (const std::pair<u32, u32>& range : upload_ranges_) {
++    allocated = allocated && AllocateHostGPUMemory(range.first << page_size_log2_,
++                                                   range.second << page_size_log2_);
++  }
++  if (allocated && !upload_ranges_.empty()) {
++    UploadRanges(upload_ranges_);
++  }
++  ++en_preload_frames;
++  const auto now = std::chrono::steady_clock::now();
++  if (now - en_preload_logged > std::chrono::seconds(5)) {
++    en_preload_logged = now;
++    REXGPU_INFO("EN preload 5 s: {} pages uploaded at the start of {} frames", en_preload_pages,
++                en_preload_frames);
++    en_preload_pages = en_preload_frames = 0;
++  }
++}
+ bool SharedMemory::RequestRanges(const std::pair<u32, u32>* ranges, size_t count) {
+   if (ranges == nullptr || !count) {
+     return true;
+@@ -405,6 +472,17 @@ bool SharedMemory::RequestRanges(const std::pair<u32, u32>* ranges, size_t count
+     }
+   }
+ 
++  if (EnPreloadOn()) {
++    if (!en_page_age) {
++      en_page_age = new std::vector<u8>(kBufferSize >> page_size_log2_, 255);
++    }
++    for (const std::pair<u32, u32>& range : merged_ranges) {
++      const u32 first = range.first >> page_size_log2_;
++      const u32 last = (range.first + range.second - 1) >> page_size_log2_;
++      std::memset(en_page_age->data() + first, 0, last - first + 1);
++    }
++  }
++
+   upload_ranges_.clear();
+   auto append_upload_range = [this](u32 page_start, u32 page_count) {
+     if (!page_count) {
+diff --git a/src/gpu/xenos/shared_memory.h b/src/gpu/xenos/shared_memory.h
+index 0eba0a2..f55b501 100644
+--- a/src/gpu/xenos/shared_memory.h
++++ b/src/gpu/xenos/shared_memory.h
+@@ -86,6 +86,8 @@ class REX_GPU_XENOS_API SharedMemory : public rex::NonCopyable, public IPhysical
+    */
+   bool RequestRanges(const std::pair<u32, u32>* ranges, size_t count);
+   bool RequestRange(u32 start, u32 length);
++  /** EN_PRELOAD_UPLOADS: uploads, before a frame's first pass, the recently needed pages written since. */
++  void PreloadWrittenPages();
+ 
+   /**
+    * Marks the range as modified by the CPU and invalidates GPU written pages inside it. Unless
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index cd85f50..ccea1a3 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -5825,6 +5825,7 @@ bool VulkanCommandProcessor::BeginSubmission(bool is_guest_command) {
+ 
+   if (is_opening_frame) {
+     frame_open_ = true;
++    shared_memory_->PreloadWrittenPages();
+     if (en_frame_missing_draw_) {
+       // The frame before this one: held back for what was missing, or shown without it.
+       ++en_missing_frames_[frame_used_async_placeholder_pipeline_ ? 1 : 0];

@@ -1,0 +1,826 @@
+Subject: Early shaders are translated by a thread of their own; libraries are kept by shader, not by module
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-01. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: With 0070 the pipelines still not linked at their draw were mostly those whose pixel shader
+ had been handed over but not translated yet (Judgment, PC: 177 of 217), piling up at start-up and
+ at a section's load, when hundreds arrive within seconds and the command processor's thread,
+ which translated them between submissions, is busy loading.
+ - VulkanPipelineCache::EarlyThread takes handed-over shaders the moment they arrive, newest
+   first, with a translator and shader objects of its own (nothing shared with the command
+   processor's thread), and queues one library job per shader and form for the creation
+   threads (LibraryMode::kEarlyPart, BuildEarlyPart: the part's state as a plain triangle draw
+   gives it). ProcessEarlyShaders, the stand-in vertex shader and the made-up descriptions are
+   gone.
+ - A shader library whose stage is a plain guest shader is kept by microcode hash and
+   modification (LibraryShaderIds) instead of the shader module, so the library made from the
+   early thread's module is the one the draw finds.
+ - VulkanCommandProcessor::GetPipelineLayout is under a mutex (the early thread asks it for the
+   half layouts).
+ PC (NVIDIA), Gears 3 Act III chapter 1 from an empty cache, 2 minutes, with the Gears 3 hooks:
+ pipelines linked at the draw 54 -> 636, sent to the creation threads 755 -> 135, draws left out
+ (4 ms budget) 314 -> 5, hitch lines over 100 ms 44 -> 6; no failures, picture as before.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 2058497..646748d 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -3378,6 +3378,9 @@ VkDescriptorSetLayout VulkanCommandProcessor::GetTextureDescriptorSetLayout(bool
+ const VulkanPipelineCache::IPipelineLayoutProvider* VulkanCommandProcessor::GetPipelineLayout(
+     size_t texture_count_pixel, size_t sampler_count_pixel, size_t texture_count_vertex,
+     size_t sampler_count_vertex) {
++  // Also called by the pipeline cache's early-shader thread (SDK 0071); everything below, and
++  // GetTextureDescriptorSetLayout, is only reached through here.
++  std::lock_guard<std::mutex> pipeline_layouts_lock(pipeline_layouts_mutex_);
+   PipelineLayoutKey pipeline_layout_key;
+   pipeline_layout_key.texture_count_pixel = static_cast<u16>(texture_count_pixel);
+   pipeline_layout_key.sampler_count_pixel = static_cast<u16>(sampler_count_pixel);
+diff --git a/src/gpu/xenos/vulkan/command_processor.h b/src/gpu/xenos/vulkan/command_processor.h
+index 00d0a41..21a9750 100644
+--- a/src/gpu/xenos/vulkan/command_processor.h
++++ b/src/gpu/xenos/vulkan/command_processor.h
+@@ -608,6 +608,8 @@ class VulkanCommandProcessor : public CommandProcessor {
+    * sets), by that set's layout; [0] vertex, [1] pixel. A shader's library is built against
+    * its half, so it does not depend on the other shader's texture count. */
+   std::unordered_map<VkDescriptorSetLayout, VkPipelineLayout> library_half_layouts_[2];
++  /** For GetPipelineLayout, which the early-shader thread calls too. */
++  std::mutex pipeline_layouts_mutex_;
+ 
+   static constexpr u32 kLinkedTypeDescriptorPoolSetCount = 32768;
+   static const VkDescriptorPoolSize kDescriptorPoolSizeUniformBuffer;
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index 949c997..f906226 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -128,7 +128,6 @@ bool VulkanPipelineCache::Initialize() {
+   early_shaders_ = pipeline_libraries_ && dynamic_draw_state_ &&
+                    command_processor_.GetVulkanSettings().early_shaders.Get() &&
+                    !render_target_cache_.IsDepthFloat24ConvertedInPixelShader();
+-  rex::perf::EarlyShadersWanted(early_shaders_);
+ 
+   shader_translator_ = std::make_unique<SPIRVShaderTranslator>(
+       SPIRVShaderTranslator::Features(vulkan_device),
+@@ -225,6 +224,15 @@ bool VulkanPipelineCache::Initialize() {
+       creation_threads_.push_back(std::move(creation_thread));
+     }
+   }
++  // gpu.vulkan.early_shaders: its libraries are made by the creation threads.
++  early_shaders_ = early_shaders_ && !creation_threads_.empty();
++  if (early_shaders_) {
++    early_thread_stop_.store(false, std::memory_order_relaxed);
++    early_thread_ = rex::platform::Thread::Create({}, [this]() { EarlyThread(); });
++    REX_ASSERT(early_thread_ != nullptr);
++    early_thread_->SetName("Vulkan Early Shaders");
++  }
++  rex::perf::EarlyShadersWanted(early_shaders_);
+ 
+   return true;
+ }
+@@ -759,9 +767,6 @@ void VulkanPipelineCache::EndSubmission() {
+     storage_.pipeline_file_flush_needed = false;
+   }
+   if (pipeline_libraries_) {
+-    if (early_shaders_) {
+-      ProcessEarlyShaders();
+-    }
+     LogLibraryCounts();
+   }
+ 
+@@ -802,6 +807,14 @@ void VulkanPipelineCache::EndSubmission() {
+ }
+ 
+ void VulkanPipelineCache::Shutdown() {
++  // The early-shader thread first: it hands work to the creation threads.
++  rex::perf::EarlyShadersWanted(false);
++  if (early_thread_) {
++    early_thread_stop_.store(true, std::memory_order_relaxed);
++    rex::platform::Wait(early_thread_.get(), false);
++    early_thread_.reset();
++  }
++  early_shaders_ = false;
+   // Shut down creation threads before destroying any pipelines they may touch.
+   if (!creation_threads_.empty()) {
+     {
+@@ -837,11 +850,9 @@ void VulkanPipelineCache::Shutdown() {
+ 
+   ProcessDeferredPipelineDestructions(true);
+   DestroyLibraryParts();
+-  rex::perf::EarlyShadersWanted(false);
+-  early_shaders_ = false;
+-  early_descriptions_.clear();
+-  early_pixel_shaders_waiting_.clear();
+-  early_stand_in_vertex_shader_hash_ = 0;
++  // The early thread's shader objects (and their modules), after the libraries made of them.
++  early_shader_objects_.clear();
++  early_pixel_modifications_.clear();
+ 
+   last_pipeline_ = nullptr;
+   for (const auto& pipeline_pair : pipelines_) {
+@@ -1208,12 +1219,6 @@ bool VulkanPipelineCache::ConfigurePipeline(
+   // keeps the full description (lists stay usable with the setting off; at start they are
+   // reduced to their lookup forms).
+   const PipelineDescription stored_form = description;
+-  if (early_shaders_ && !early_stand_in_vertex_shader_hash_ && pixel_shader &&
+-      SPIRVShaderTranslator::Modification(description.vertex_shader_modification)
+-          .vertex.interpolators_by_index) {
+-    early_stand_in_vertex_shader_hash_ = description.vertex_shader_hash;
+-    early_stand_in_vertex_shader_modification_ = description.vertex_shader_modification;
+-  }
+   if (dynamic_draw_state_) {
+     if (draw_state_out) {
+       *draw_state_out = MakeDynamicDrawState(description);
+@@ -1317,8 +1322,17 @@ bool VulkanPipelineCache::ConfigurePipeline(
+       library_links_queued_.fetch_add(1, std::memory_order_relaxed);
+       if (early_shaders_ && description.pixel_shader_hash) {
+         // For the log: was this pixel shader handed over early, and in the form asked for now?
+-        auto early_it = early_pixel_modifications_.find(description.pixel_shader_hash);
+-        if (early_it == early_pixel_modifications_.end()) {
++        u64 early_modification = 0;
++        bool early_known;
++        {
++          std::lock_guard<std::mutex> early_guard(early_lock_);
++          auto early_found = early_pixel_modifications_.find(description.pixel_shader_hash);
++          early_known = early_found != early_pixel_modifications_.end();
++          if (early_known) {
++            early_modification = early_found->second;
++          }
++        }
++        if (!early_known) {
+           // Not seen here yet: either still waiting to be translated, or really never handed
+           // over (then the first 12 are logged, for the title's hooks to be checked against).
+           const auto& ucode = pixel_shader->GetShader().GetUcodeData();
+@@ -1328,14 +1342,14 @@ bool VulkanPipelineCache::ConfigurePipeline(
+             REXGPU_INFO("EN early shader never handed over: PS {:016X}, {} dwords",
+                         description.pixel_shader_hash, ucode.size());
+           }
+-        } else if (early_it->second == description.pixel_shader_modification) {
++        } else if (early_modification == description.pixel_shader_modification) {
+           ++early_miss_[1];
+         } else {
+           if (++early_miss_[2] <= 12) {
+             REXGPU_INFO(
+                 "EN early shader in another form: PS {:016X} built early as {:016X}, the draw "
+                 "asks for {:016X} (VS {:016X} as {:016X})",
+-                description.pixel_shader_hash, early_it->second,
++                description.pixel_shader_hash, early_modification,
+                 description.pixel_shader_modification, description.vertex_shader_hash,
+                 description.vertex_shader_modification);
+           }
+@@ -3099,6 +3113,33 @@ bool VulkanPipelineCache::TryGetPipelineCreationArgumentsForDescription(
+   return true;
+ }
+ 
++u32 VulkanPipelineCache::FillPipelineDynamicStates(std::array<VkDynamicState, 14>& dynamic_states,
++                                                   bool edram_fragment_shader_interlock) const {
++  u32 count = 0;
++  // Viewport, scissor and, without FSI, depth bias, blend constants and stencil state are dynamic.
++  dynamic_states[count++] = VK_DYNAMIC_STATE_VIEWPORT;
++  dynamic_states[count++] = VK_DYNAMIC_STATE_SCISSOR;
++  if (!edram_fragment_shader_interlock) {
++    dynamic_states[count++] = VK_DYNAMIC_STATE_DEPTH_BIAS;
++    dynamic_states[count++] = VK_DYNAMIC_STATE_BLEND_CONSTANTS;
++    dynamic_states[count++] = VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK;
++    dynamic_states[count++] = VK_DYNAMIC_STATE_STENCIL_WRITE_MASK;
++    dynamic_states[count++] = VK_DYNAMIC_STATE_STENCIL_REFERENCE;
++  }
++  if (dynamic_draw_state_) {
++    // gpu.vulkan.dynamic_draw_state (host render targets only): the command processor sets
++    // these for every draw from the full description (MakeDynamicDrawState).
++    dynamic_states[count++] = VK_DYNAMIC_STATE_CULL_MODE;
++    dynamic_states[count++] = VK_DYNAMIC_STATE_FRONT_FACE;
++    dynamic_states[count++] = VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE;
++    dynamic_states[count++] = VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE;
++    dynamic_states[count++] = VK_DYNAMIC_STATE_DEPTH_COMPARE_OP;
++    dynamic_states[count++] = VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE;
++    dynamic_states[count++] = VK_DYNAMIC_STATE_STENCIL_OP;
++  }
++  return count;
++}
++
+ bool VulkanPipelineCache::CreatePipeline(const PipelineCreationArguments& creation_arguments,
+                                          VkShaderModule fragment_shader_override) {
+   rex::perf::EventTimer event_timer(rex::perf::GetFrameEvents().pipeline_us,
+@@ -3497,29 +3538,9 @@ bool VulkanPipelineCache::CreatePipeline(const PipelineCreationArguments& creati
+   dynamic_state.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+   dynamic_state.pNext = nullptr;
+   dynamic_state.flags = 0;
+-  dynamic_state.dynamicStateCount = 0;
++  dynamic_state.dynamicStateCount =
++      FillPipelineDynamicStates(dynamic_states, edram_fragment_shader_interlock);
+   dynamic_state.pDynamicStates = dynamic_states.data();
+-  // Viewport, scissor and, without FSI, depth bias, blend constants and stencil state are dynamic.
+-  dynamic_states[dynamic_state.dynamicStateCount++] = VK_DYNAMIC_STATE_VIEWPORT;
+-  dynamic_states[dynamic_state.dynamicStateCount++] = VK_DYNAMIC_STATE_SCISSOR;
+-  if (!edram_fragment_shader_interlock) {
+-    dynamic_states[dynamic_state.dynamicStateCount++] = VK_DYNAMIC_STATE_DEPTH_BIAS;
+-    dynamic_states[dynamic_state.dynamicStateCount++] = VK_DYNAMIC_STATE_BLEND_CONSTANTS;
+-    dynamic_states[dynamic_state.dynamicStateCount++] = VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK;
+-    dynamic_states[dynamic_state.dynamicStateCount++] = VK_DYNAMIC_STATE_STENCIL_WRITE_MASK;
+-    dynamic_states[dynamic_state.dynamicStateCount++] = VK_DYNAMIC_STATE_STENCIL_REFERENCE;
+-  }
+-  if (dynamic_draw_state_) {
+-    // gpu.vulkan.dynamic_draw_state (host render targets only): the command processor sets
+-    // these for every draw from the full description (MakeDynamicDrawState).
+-    dynamic_states[dynamic_state.dynamicStateCount++] = VK_DYNAMIC_STATE_CULL_MODE;
+-    dynamic_states[dynamic_state.dynamicStateCount++] = VK_DYNAMIC_STATE_FRONT_FACE;
+-    dynamic_states[dynamic_state.dynamicStateCount++] = VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE;
+-    dynamic_states[dynamic_state.dynamicStateCount++] = VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE;
+-    dynamic_states[dynamic_state.dynamicStateCount++] = VK_DYNAMIC_STATE_DEPTH_COMPARE_OP;
+-    dynamic_states[dynamic_state.dynamicStateCount++] = VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE;
+-    dynamic_states[dynamic_state.dynamicStateCount++] = VK_DYNAMIC_STATE_STENCIL_OP;
+-  }
+ 
+   VkPipelineTessellationStateCreateInfo tessellation_state = {};
+   if (tessellated) {
+@@ -3589,13 +3610,24 @@ bool VulkanPipelineCache::CreatePipeline(const PipelineCreationArguments& creati
+   VkResult create_result = VK_ERROR_UNKNOWN;
+   bool from_libraries = false;
+   bool library_parts_missing = false;
++  // What the shader libraries are kept by: the guest shader and its form, not the module (an
++  // early library is made from a module of its own, see EarlyThread).
++  LibraryShaderIds library_ids;
++  if (!tessellated && creation_arguments.geometry_shader == VK_NULL_HANDLE) {
++    library_ids.vertex_hash = creation_arguments.vertex_shader->GetShader().GetUcodeDataHash();
++    library_ids.vertex_modification = creation_arguments.vertex_shader->GetModification();
++  }
++  if (creation_arguments.pixel_shader && !creating_placeholder) {
++    library_ids.pixel_hash = creation_arguments.pixel_shader->GetShader().GetUcodeDataHash();
++    library_ids.pixel_modification = creation_arguments.pixel_shader->GetModification();
++  }
+   if (library_building_parts) {
+     if (pipeline_libraries_ && use_dynamic_rendering) {
+       // Fails for pipelines that stay whole (no pixel shader); nothing is lost then.
+       VkPipeline unused = VK_NULL_HANDLE;
+       if (LinkPipelineFromLibraries(pipeline_create_info, *creation_arguments.pipeline_layout,
+-                                    false, false, unused, creation_arguments.library_parts) ==
+-              LibraryLinkResult::kLinked &&
++                                    false, false, unused, creation_arguments.library_parts,
++                                    &library_ids) == LibraryLinkResult::kLinked &&
+           unused != VK_NULL_HANDLE) {
+         dfn.vkDestroyPipeline(device, unused, nullptr);
+       }
+@@ -3613,7 +3645,7 @@ bool VulkanPipelineCache::CreatePipeline(const PipelineCreationArguments& creati
+     LibraryLinkResult link_result = LinkPipelineFromLibraries(
+         pipeline_create_info, *creation_arguments.pipeline_layout,
+         library_link_if_ready || (!library_optimizing && !parts_first), library_optimizing,
+-        pipeline);
++        pipeline, 0, &library_ids);
+     if (link_result == LibraryLinkResult::kLinked) {
+       create_result = VK_SUCCESS;
+       from_libraries = true;
+@@ -3715,7 +3747,8 @@ bool VulkanPipelineCache::CreatePipeline(const PipelineCreationArguments& creati
+ 
+ VulkanPipelineCache::LibraryLinkResult VulkanPipelineCache::LinkPipelineFromLibraries(
+     const VkGraphicsPipelineCreateInfo& create_info, const IPipelineLayoutProvider& layout_provider,
+-    bool only_if_ready, bool optimized, VkPipeline& pipeline_out, u32 parts_only) {
++    bool only_if_ready, bool optimized, VkPipeline& pipeline_out, u32 parts_only,
++    const LibraryShaderIds* ids) {
+   pipeline_out = VK_NULL_HANDLE;
+   const VkPipelineLayout pre_raster_layout = layout_provider.GetPreRasterizationLayout();
+   const VkPipelineLayout fragment_layout = layout_provider.GetFragmentLayout();
+@@ -3731,8 +3764,8 @@ VulkanPipelineCache::LibraryLinkResult VulkanPipelineCache::LinkPipelineFromLibr
+   }
+   VkPipeline parts[4] = {};
+   if (only_if_ready) {
+-    parts[1] = GetLibraryPart(1, create_info, pre_raster_layout, false);
+-    parts[2] = GetLibraryPart(2, create_info, fragment_layout, false);
++    parts[1] = GetLibraryPart(1, create_info, pre_raster_layout, false, ids);
++    parts[2] = GetLibraryPart(2, create_info, fragment_layout, false, ids);
+     if (parts[1] == VK_NULL_HANDLE || parts[2] == VK_NULL_HANDLE) {
+       // For the log: which library a pipeline that could not be linked at once was missing.
+       library_not_ready_[(parts[1] == VK_NULL_HANDLE ? 1 : 0) | (parts[2] == VK_NULL_HANDLE ? 2 : 0)]
+@@ -3744,15 +3777,15 @@ VulkanPipelineCache::LibraryLinkResult VulkanPipelineCache::LinkPipelineFromLibr
+     // pixel shader comes with a stand-in vertex shader that must not be compiled for it.
+     bool made = true;
+     if (parts_only & 0b01) {
+-      made &= GetLibraryPart(1, create_info, pre_raster_layout, true) != VK_NULL_HANDLE;
++      made &= GetLibraryPart(1, create_info, pre_raster_layout, true, ids) != VK_NULL_HANDLE;
+     }
+     if (parts_only & 0b10) {
+-      made &= GetLibraryPart(2, create_info, fragment_layout, true) != VK_NULL_HANDLE;
++      made &= GetLibraryPart(2, create_info, fragment_layout, true, ids) != VK_NULL_HANDLE;
+     }
+     return made ? LibraryLinkResult::kLinked : LibraryLinkResult::kFailed;
+   } else {
+-    parts[1] = GetLibraryPart(1, create_info, pre_raster_layout, true);
+-    parts[2] = GetLibraryPart(2, create_info, fragment_layout, true);
++    parts[1] = GetLibraryPart(1, create_info, pre_raster_layout, true, ids);
++    parts[2] = GetLibraryPart(2, create_info, fragment_layout, true, ids);
+   }
+   parts[0] = GetLibraryPart(0, create_info, create_info.layout, true);
+   parts[3] = GetLibraryPart(3, create_info, create_info.layout, true);
+@@ -3786,7 +3819,8 @@ VulkanPipelineCache::LibraryLinkResult VulkanPipelineCache::LinkPipelineFromLibr
+ VkPipeline VulkanPipelineCache::GetLibraryPart(u32 part,
+                                                const VkGraphicsPipelineCreateInfo& create_info,
+                                                VkPipelineLayout part_layout,
+-                                               bool create_if_missing) {
++                                               bool create_if_missing,
++                                               const LibraryShaderIds* ids) {
+   // The key: the bytes of everything this part's state consists of.
+   std::string key;
+   auto add = [&key](const auto& value) {
+@@ -3800,10 +3834,17 @@ VkPipeline VulkanPipelineCache::GetLibraryPart(u32 part,
+       add(create_info.pInputAssemblyState->primitiveRestartEnable);
+       break;
+     case 1: {
+-      for (u32 s = 0; s < create_info.stageCount; ++s) {
+-        if (create_info.pStages[s].stage != VK_SHADER_STAGE_FRAGMENT_BIT) {
+-          add(create_info.pStages[s].stage);
+-          add(create_info.pStages[s].module);
++      if (ids && ids->vertex_hash) {
++        // A plain guest vertex shader: by what it is, so a library made early from another
++        // module of the same translation is this one.
++        add(ids->vertex_hash);
++        add(ids->vertex_modification);
++      } else {
++        for (u32 s = 0; s < create_info.stageCount; ++s) {
++          if (create_info.pStages[s].stage != VK_SHADER_STAGE_FRAGMENT_BIT) {
++            add(create_info.pStages[s].stage);
++            add(create_info.pStages[s].module);
++          }
+         }
+       }
+       const u32 patch_control_points =
+@@ -3819,9 +3860,14 @@ VkPipeline VulkanPipelineCache::GetLibraryPart(u32 part,
+       add(part_layout);
+     } break;
+     case 2: {
+-      for (u32 s = 0; s < create_info.stageCount; ++s) {
+-        if (create_info.pStages[s].stage == VK_SHADER_STAGE_FRAGMENT_BIT) {
+-          add(create_info.pStages[s].module);
++      if (ids && ids->pixel_hash) {
++        add(ids->pixel_hash);
++        add(ids->pixel_modification);
++      } else {
++        for (u32 s = 0; s < create_info.stageCount; ++s) {
++          if (create_info.pStages[s].stage == VK_SHADER_STAGE_FRAGMENT_BIT) {
++            add(create_info.pStages[s].module);
++          }
+         }
+       }
+       // The sample count belongs to the fragment shader's state only with sample shading;
+@@ -3937,159 +3983,197 @@ VkPipeline VulkanPipelineCache::GetLibraryPart(u32 part,
+   return library;
+ }
+ 
+-VulkanShader::VulkanTranslation* VulkanPipelineCache::GetEarlyTranslation(
+-    VulkanShader& shader, u32 interpolators_available) {
+-  if (!shader.IsUcodeAnalyzed()) {
+-    shader.AnalyzeUcode(ucode_disasm_buffer_,
+-                        command_processor_.GetXenosSettings().dump_shaders.Get());
+-  }
+-  // The register count of the draw is not known; shaders that address registers dynamically
+-  // need it.
+-  if (shader.GetDynamicAddressableRegisterCount(0)) {
+-    return nullptr;
+-  }
+-  using DepthStencilMode = SPIRVShaderTranslator::Modification::DepthStencilMode;
+-  SPIRVShaderTranslator::Modification modification(0);
+-  if (shader.GetType() == xenos::ShaderType::kPixel) {
+-    // As GetCurrentPixelShaderModification and GetLibraryShaderModifications give for a
+-    // triangle draw without a generated parameter, alpha test or alpha to coverage, by a
+-    // vertex shader that writes every interpolator this shader reads, to a 1x target.
+-    modification =
+-        SPIRVShaderTranslator::Modification(shader_translator_->GetDefaultPixelShaderModification(0));
+-    // Handed over with its vertex shader, the mask is cut to what that one writes, as at the
+-    // draw (Judgment: 26 early libraries were in another form than their draw asked for, nearly
+-    // all by a vertex shader writing fewer interpolators than the pixel shader can read).
+-    modification.pixel.interpolator_mask = shader.GetReadsInterpolators() & interpolators_available;
+-    modification.pixel.interpolators_by_index = 1;
+-    modification.pixel.depth_stencil_mode = shader.IsImplicitEarlyZWriteAllowed()
+-                                                ? DepthStencilMode::kEarlyHint
+-                                                : DepthStencilMode::kNoModifiers;
++void VulkanPipelineCache::BuildEarlyPart(const PipelineCreationArguments& arguments) {
++  // The state a plain triangle draw gives the part with the draw-time state on (CreatePipeline
++  // on a normalized description): what is not listed is zero there too.
++  const bool pixel = arguments.early_part == 2;
++  VkPipelineShaderStageCreateInfo stage = {};
++  stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
++  stage.stage = pixel ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_VERTEX_BIT;
++  stage.module = arguments.early_module;
++  stage.pName = "main";
++  VkPipelineVertexInputStateCreateInfo vertex_input_state = {};
++  vertex_input_state.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
++  VkPipelineInputAssemblyStateCreateInfo input_assembly_state = {};
++  input_assembly_state.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
++  input_assembly_state.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
++  VkPipelineViewportStateCreateInfo viewport_state = {};
++  viewport_state.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
++  viewport_state.viewportCount = 1;
++  viewport_state.scissorCount = 1;
++  VkPipelineRasterizationStateCreateInfo rasterization_state = {};
++  rasterization_state.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
++  rasterization_state.polygonMode = VK_POLYGON_MODE_FILL;
++  rasterization_state.cullMode = VK_CULL_MODE_NONE;
++  rasterization_state.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
++  rasterization_state.depthBiasEnable = VK_TRUE;
++  rasterization_state.lineWidth = 1.0f;
++  VkPipelineMultisampleStateCreateInfo multisample_state =
++      objects::BuildMultisampleState(VK_SAMPLE_COUNT_1_BIT);
++  VkPipelineDepthStencilStateCreateInfo depth_stencil_state = {};
++  depth_stencil_state.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
++  VkPipelineColorBlendStateCreateInfo color_blend_state = {};
++  color_blend_state.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
++  std::array<VkDynamicState, 14> dynamic_states;
++  VkPipelineDynamicStateCreateInfo dynamic_state = {};
++  dynamic_state.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
++  dynamic_state.dynamicStateCount = FillPipelineDynamicStates(dynamic_states, false);
++  dynamic_state.pDynamicStates = dynamic_states.data();
++  VkPipelineRenderingCreateInfo rendering = {};
++  rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
++  VkGraphicsPipelineCreateInfo create_info = {};
++  create_info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
++  create_info.pNext = &rendering;
++  create_info.stageCount = 1;
++  create_info.pStages = &stage;
++  create_info.pVertexInputState = &vertex_input_state;
++  create_info.pInputAssemblyState = &input_assembly_state;
++  create_info.pViewportState = &viewport_state;
++  create_info.pRasterizationState = &rasterization_state;
++  create_info.pMultisampleState = &multisample_state;
++  create_info.pDepthStencilState = &depth_stencil_state;
++  create_info.pColorBlendState = &color_blend_state;
++  create_info.pDynamicState = &dynamic_state;
++  create_info.layout = arguments.early_layout;
++  create_info.basePipelineIndex = -1;
++  LibraryShaderIds ids;
++  if (pixel) {
++    ids.pixel_hash = arguments.early_hash;
++    ids.pixel_modification = arguments.early_modification;
+   } else {
+-    // As GetCurrentVertexShaderModification gives for a plain triangle draw without user clip
+-    // planes.
+-    modification = SPIRVShaderTranslator::Modification(
+-        shader_translator_->GetDefaultVertexShaderModification(
+-            0, Shader::HostVertexShaderType::kVertex));
+-    modification.vertex.interpolator_mask = shader.GetWritesInterpolators();
+-    modification.vertex.interpolators_by_index = 1;
+-    modification.vertex.vertex_kill_and = static_cast<u32>(
+-        command_processor_.GetVulkanDevice()->GetProperties().shaderCullDistance &&
+-        (shader.GetWritesPointSizeEdgeFlagKillVertex() & 0b100));
+-  }
+-  bool translation_is_new = false;
+-  auto* translation = static_cast<VulkanShader::VulkanTranslation*>(
+-      shader.GetOrCreateTranslation(modification.value, &translation_is_new));
+-  if (!translation->IsTranslated() && !TranslateAnalyzedShader(*shader_translator_, *translation)) {
+-    if (translation_is_new) {
+-      shader.DestroyTranslation(modification.value);
+-    }
+-    return nullptr;
++    ids.vertex_hash = arguments.early_hash;
++    ids.vertex_modification = arguments.early_modification;
+   }
+-  return translation->IsValid() ? translation : nullptr;
++  GetLibraryPart(arguments.early_part, create_info, arguments.early_layout, true, &ids);
+ }
+ 
+-void VulkanPipelineCache::ProcessEarlyShaders() {
+-  // Translating is the cost here (the libraries are made by creation thread 0): a few per
+-  // submission, so a level load's hundreds are spread over some seconds of frames.
+-  const auto start = std::chrono::steady_clock::now();
+-  auto queue_parts = [this](u64 vertex_hash, u64 vertex_modification, u64 pixel_hash,
+-                            u64 pixel_modification, u8 parts) {
+-    PipelineDescription description;
+-    std::memset(&description, 0, sizeof(description));
+-    description.vertex_shader_hash = vertex_hash;
+-    description.vertex_shader_modification = vertex_modification;
+-    description.pixel_shader_hash = pixel_hash;
+-    description.pixel_shader_modification = pixel_modification;
+-    description.primitive_topology = PipelinePrimitiveTopology::kTriangleList;
+-    description.polygon_mode = PipelinePolygonMode::kFill;
+-    NormalizeForDynamicDrawState(description);
+-    early_descriptions_.emplace_back(description, Pipeline());
+-    PipelineCreationArguments creation_arguments;
+-    if (!TryGetPipelineCreationArgumentsForDescription(description, &early_descriptions_.back(),
+-                                                       creation_arguments)) {
+-      ++early_skipped_;
++void VulkanPipelineCache::EarlyThread() {
++  // Shaders a title hands over (rex::perf::EarlyShaderPush / EarlyShaderPair) are translated
++  // here the moment they arrive, with a translator and shader objects of this thread's own, so
++  // nothing of it waits for a frame or shares state with the command processor's thread (a
++  // level load hands over hundreds within seconds while few frames are drawn, and their draws
++  // follow 2 to 10 s later). The library of each goes to the creation threads, newest first;
++  // the first draw with the shader finds it by microcode hash and form.
++  const gpu::vulkan::VulkanDevice* const vulkan_device = command_processor_.GetVulkanDevice();
++  SPIRVShaderTranslator translator(SPIRVShaderTranslator::Features(vulkan_device),
++                                   render_target_cache_.IsMSAA2xAttachmentsSupported(),
++                                   render_target_cache_.IsMSAA2xNoAttachmentsSupported(), false,
++                                   render_target_cache_.GetDrawResolutionScaleX(),
++                                   render_target_cache_.GetDrawResolutionScaleY());
++  string::StringBuffer disassembly;
++  const bool cull_distance = vulkan_device->GetProperties().shaderCullDistance;
++  using DepthStencilMode = SPIRVShaderTranslator::Modification::DepthStencilMode;
++  // Libraries already asked for, by hash and form.
++  std::set<std::pair<u64, u64>> asked;
++
++  auto load = [&](xenos::ShaderType type, const std::vector<u32>& dwords) -> VulkanShader* {
++    const u64 hash = XXH3_64bits(dwords.data(), dwords.size() * sizeof(u32));
++    auto it = early_shader_objects_.find(hash);
++    if (it == early_shader_objects_.end()) {
++      it = early_shader_objects_
++               .emplace(hash, std::make_unique<VulkanShader>(vulkan_device, type, hash,
++                                                             dwords.data(), dwords.size()))
++               .first;
++    }
++    VulkanShader* shader = it->second.get();
++    if (!shader->IsUcodeAnalyzed()) {
++      shader->AnalyzeUcode(disassembly, {});
++    }
++    // The register count of the draw is not known; shaders that address registers dynamically
++    // need it.
++    return shader->GetDynamicAddressableRegisterCount(0) ? nullptr : shader;
++  };
++  auto ask = [&](VulkanShader& shader, u64 modification) {
++    const bool pixel = shader.GetType() == xenos::ShaderType::kPixel;
++    if (!asked.emplace(shader.GetUcodeDataHash(), modification).second) {
+       return;
+     }
+-    creation_arguments.library_mode = PipelineCreationArguments::LibraryMode::kBuildParts;
+-    creation_arguments.library_parts = parts;
+-    creation_arguments.priority = pipeline_priority::kPriorityLowest;
++    bool translation_is_new = false;
++    auto* translation = static_cast<VulkanShader::VulkanTranslation*>(
++        shader.GetOrCreateTranslation(modification, &translation_is_new));
++    if (!translation->IsTranslated()) {
++      translator.TranslateAnalyzedShader(*translation);
++    }
++    const VkShaderModule module =
++        translation->IsValid() ? translation->GetOrCreateShaderModule() : VK_NULL_HANDLE;
++    if (module == VK_NULL_HANDLE) {
++      early_skipped_.fetch_add(1, std::memory_order_relaxed);
++      return;
++    }
++    const size_t textures = shader.GetTextureBindingsAfterTranslation().size();
++    const size_t samplers = shader.GetSamplerBindingsAfterTranslation().size();
++    const IPipelineLayoutProvider* layout =
++        pixel ? command_processor_.GetPipelineLayout(textures, samplers, 0, 0)
++              : command_processor_.GetPipelineLayout(0, 0, textures, samplers);
++    const VkPipelineLayout part_layout =
++        !layout ? VK_NULL_HANDLE
++                : (pixel ? layout->GetFragmentLayout() : layout->GetPreRasterizationLayout());
++    if (part_layout == VK_NULL_HANDLE) {
++      early_skipped_.fetch_add(1, std::memory_order_relaxed);
++      return;
++    }
++    PipelineCreationArguments arguments;
++    arguments.library_mode = PipelineCreationArguments::LibraryMode::kEarlyPart;
++    arguments.early_part = pixel ? 2 : 1;
++    arguments.early_module = module;
++    arguments.early_layout = part_layout;
++    arguments.early_hash = shader.GetUcodeDataHash();
++    arguments.early_modification = modification;
++    if (pixel) {
++      std::lock_guard<std::mutex> lock(early_lock_);
++      early_pixel_modifications_[arguments.early_hash] = modification;
++    }
+     {
+       std::lock_guard<std::mutex> lock(creation_request_lock_);
+-      library_queue_.push_back(creation_arguments);
++      library_queue_.push_back(arguments);
+     }
+     creation_request_cond_.notify_all();
+-    early_queued_[0] += parts & 0b01;
+-    early_queued_[1] += (parts >> 1) & 0b01;
+-    if (parts & 0b10) {
+-      early_pixel_modifications_[pixel_hash] = pixel_modification;
+-    }
++    early_queued_[pixel ? 1 : 0].fetch_add(1, std::memory_order_relaxed);
+   };
+ 
+-  // Pixel shaders that came before any draw had given a vertex shader to stand in.
+-  if (early_stand_in_vertex_shader_hash_ && !early_pixel_shaders_waiting_.empty()) {
+-    for (u64 pixel_hash : early_pixel_shaders_waiting_) {
+-      auto shader_it = shaders_.find(pixel_hash);
+-      if (shader_it == shaders_.end()) {
+-        continue;
+-      }
+-      if (VulkanShader::VulkanTranslation* pixel = GetEarlyTranslation(*shader_it->second)) {
+-        queue_parts(early_stand_in_vertex_shader_hash_, early_stand_in_vertex_shader_modification_,
+-                    pixel_hash, pixel->GetModification(), 0b10);
+-      }
+-    }
+-    early_pixel_shaders_waiting_.clear();
+-  }
+-
+-  // With a backlog (a level load hands over hundreds within seconds, and their draws follow a
+-  // few seconds later) more time goes into it: about a millisecond per shader here, and a
+-  // library not asked for in time costs its draws far more than a longer frame while loading.
+-  // A level load's burst (hundreds within a few seconds, drawn 2 to 10 s later, and few
+-  // submissions while loading) gets more still: with 128 or more waiting, up to 30 ms.
+-  const size_t waiting = rex::perf::EarlyShadersWaiting();
+-  const u32 taken_max = waiting >= 128 ? 128 : (waiting >= 16 ? 32 : 8);
+-  const auto budget =
+-      std::chrono::microseconds(waiting >= 128 ? 30000 : (waiting >= 16 ? 8000 : 1500));
+   rex::perf::EarlyShaders shaders;
+-  for (u32 taken = 0; taken < taken_max; ++taken) {
+-    if (std::chrono::steady_clock::now() - start > budget || !rex::perf::EarlyShaderPop(&shaders)) {
+-      break;
++  while (!early_thread_stop_.load(std::memory_order_relaxed)) {
++    if (!rex::perf::EarlyShaderPop(&shaders)) {
++      std::this_thread::sleep_for(std::chrono::milliseconds(2));
++      continue;
+     }
+-    VulkanShader::VulkanTranslation* vertex = nullptr;
+-    VulkanShader::VulkanTranslation* pixel = nullptr;
+-    u64 vertex_hash = 0, pixel_hash = 0;
+     u32 interpolators_available = 0xFFFF;
+     if (!shaders.vertex.empty()) {
+-      ++early_taken_[0];
+-      VulkanShader* shader = LoadShader(xenos::ShaderType::kVertex, shaders.vertex.data(),
+-                                        static_cast<u32>(shaders.vertex.size()));
+-      vertex_hash = shader->GetUcodeDataHash();
+-      vertex = GetEarlyTranslation(*shader);
+-      if (vertex) {
++      early_taken_[0].fetch_add(1, std::memory_order_relaxed);
++      if (VulkanShader* shader = load(xenos::ShaderType::kVertex, shaders.vertex)) {
++        // As GetCurrentVertexShaderModification and GetLibraryShaderModifications give for a
++        // plain triangle draw without user clip planes.
++        SPIRVShaderTranslator::Modification modification(
++            translator.GetDefaultVertexShaderModification(0, Shader::HostVertexShaderType::kVertex));
++        modification.vertex.interpolator_mask = shader->GetWritesInterpolators();
++        modification.vertex.interpolators_by_index = 1;
++        modification.vertex.vertex_kill_and = static_cast<u32>(
++            cull_distance && (shader->GetWritesPointSizeEdgeFlagKillVertex() & 0b100));
+         interpolators_available = shader->GetWritesInterpolators();
++        ask(*shader, modification.value);
++      } else {
++        early_skipped_.fetch_add(1, std::memory_order_relaxed);
+       }
+     }
+     if (!shaders.pixel.empty()) {
+-      ++early_taken_[1];
+-      VulkanShader* shader = LoadShader(xenos::ShaderType::kPixel, shaders.pixel.data(),
+-                                        static_cast<u32>(shaders.pixel.size()));
+-      pixel_hash = shader->GetUcodeDataHash();
+-      pixel = GetEarlyTranslation(*shader, interpolators_available);
+-    }
+-    if (vertex && pixel) {
+-      queue_parts(vertex_hash, vertex->GetModification(), pixel_hash, pixel->GetModification(),
+-                  0b11);
+-    } else if (pixel) {
+-      if (early_stand_in_vertex_shader_hash_) {
+-        queue_parts(early_stand_in_vertex_shader_hash_, early_stand_in_vertex_shader_modification_,
+-                    pixel_hash, pixel->GetModification(), 0b10);
++      early_taken_[1].fetch_add(1, std::memory_order_relaxed);
++      if (VulkanShader* shader = load(xenos::ShaderType::kPixel, shaders.pixel)) {
++        // As for a triangle draw without a generated parameter, alpha test or alpha to
++        // coverage, to a 1x target; the mask is what the shader's own code reads, cut to what
++        // its vertex shader writes when the two were handed over together.
++        SPIRVShaderTranslator::Modification modification(
++            translator.GetDefaultPixelShaderModification(0));
++        modification.pixel.interpolator_mask =
++            shader->GetReadsInterpolators() & interpolators_available;
++        modification.pixel.interpolators_by_index = 1;
++        modification.pixel.depth_stencil_mode = shader->IsImplicitEarlyZWriteAllowed()
++                                                    ? DepthStencilMode::kEarlyHint
++                                                    : DepthStencilMode::kNoModifiers;
++        ask(*shader, modification.value);
+       } else {
+-        early_pixel_shaders_waiting_.push_back(pixel_hash);
++        early_skipped_.fetch_add(1, std::memory_order_relaxed);
+       }
+-    } else if (!vertex) {
+-      ++early_skipped_;
+     }
+-    // A vertex shader alone has no pixel shader to describe a pipeline with: its library is
+-    // made when it comes paired (the title's bound-state hook), or at its first draw.
+   }
+ }
+ 
+@@ -4113,9 +4197,10 @@ void VulkanPipelineCache::LogLibraryCounts() {
+   library_log_since_ = now;
+   if (early_shaders_) {
+     static u64 early_logged = 0;
++    const u64 taken[2] = {early_taken_[0].load(std::memory_order_relaxed),
++                          early_taken_[1].load(std::memory_order_relaxed)};
+     const u64 early_total =
+-        early_taken_[0] + early_taken_[1] + early_miss_[0] + early_miss_[1] + early_miss_[2] +
+-        early_miss_[3];
++        taken[0] + taken[1] + early_miss_[0] + early_miss_[1] + early_miss_[2] + early_miss_[3];
+     if (early_total != early_logged) {
+       early_logged = early_total;
+       size_t library_work_waiting;
+@@ -4125,13 +4210,14 @@ void VulkanPipelineCache::LogLibraryCounts() {
+       }
+       REXGPU_INFO(
+           "EN early shaders so far: {} vertex and {} pixel handed over; libraries asked for: {} "
+-          "vertex, {} pixel; {} not usable; {} pixel waiting for a first draw; still to "
++          "vertex, {} pixel; {} not usable; still to "
+           "translate {}, libraries still to make {} | pipelines not linked at the draw, by "
+           "their pixel shader: never handed over {}, handed over but not translated yet {}, "
+           "handed over in the form asked for (not made in time) {}, handed over in another "
+           "form {}",
+-          early_taken_[0], early_taken_[1], early_queued_[0], early_queued_[1], early_skipped_,
+-          early_pixel_shaders_waiting_.size(), rex::perf::EarlyShadersWaiting(),
++          taken[0], taken[1], early_queued_[0].load(std::memory_order_relaxed),
++          early_queued_[1].load(std::memory_order_relaxed),
++          early_skipped_.load(std::memory_order_relaxed), rex::perf::EarlyShadersWaiting(),
+           library_work_waiting, early_miss_[0], early_miss_[3], early_miss_[1], early_miss_[2]);
+     }
+   }
+@@ -4189,7 +4275,12 @@ void VulkanPipelineCache::CreationThread(size_t thread_index) {
+         creation_arguments = library_queue_.back();
+         library_queue_.pop_back();
+         lock.unlock();
+-        CreatePipeline(creation_arguments);
++        if (creation_arguments.library_mode ==
++            PipelineCreationArguments::LibraryMode::kEarlyPart) {
++          BuildEarlyPart(creation_arguments);
++        } else {
++          CreatePipeline(creation_arguments);
++        }
+         continue;
+       }
+       if (thread_index >= creation_threads_shutdown_from_ || creation_queue_.empty()) {
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.h b/src/gpu/xenos/vulkan/pipeline_cache.h
+index ddde28b..9a19b58 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.h
++++ b/src/gpu/xenos/vulkan/pipeline_cache.h
+@@ -326,10 +326,25 @@ class VulkanPipelineCache {
+      * done and false is returned. kOptimize: replace the fast-linked pipeline by the link-time
+      * optimized one. kBuildParts: compile the two shader libraries of a pipeline that was
+      * created whole, for later combinations; the pipeline itself is left alone. */
+-    enum class LibraryMode : u8 { kNormal, kLinkIfReady, kOptimize, kBuildParts };
++    enum class LibraryMode : u8 { kNormal, kLinkIfReady, kOptimize, kBuildParts, kEarlyPart };
+     LibraryMode library_mode = LibraryMode::kNormal;
+     /** kBuildParts: which shader libraries (bit 0 pre-rasterization, bit 1 fragment). */
+     u8 library_parts = 0b11;
++    /** kEarlyPart (BuildEarlyPart): one shader library of a shader handed over early; nothing
++     * else of the arguments is used. early_part: 1 pre-rasterization, 2 fragment. */
++    u8 early_part = 0;
++    VkShaderModule early_module = VK_NULL_HANDLE;
++    VkPipelineLayout early_layout = VK_NULL_HANDLE;
++    u64 early_hash = 0;
++    u64 early_modification = 0;
++  };
++  /** What a shader library is kept by when its stage is a guest shader: the microcode's hash
++   * and the translation's modification (0 hash: by the stage's modules instead). */
++  struct LibraryShaderIds {
++    u64 vertex_hash = 0;
++    u64 vertex_modification = 0;
++    u64 pixel_hash = 0;
++    u64 pixel_modification = 0;
+   };
+   struct PipelineCreationArgumentsPriorityComparator {
+     bool operator()(const PipelineCreationArguments& a, const PipelineCreationArguments& b) const {
+@@ -437,37 +452,36 @@ class VulkanPipelineCache {
+   LibraryLinkResult LinkPipelineFromLibraries(const VkGraphicsPipelineCreateInfo& create_info,
+                                               const IPipelineLayoutProvider& layout_provider,
+                                               bool only_if_ready, bool optimized,
+-                                              VkPipeline& pipeline_out, u32 parts_only = 0);
++                                              VkPipeline& pipeline_out, u32 parts_only = 0,
++                                              const LibraryShaderIds* ids = nullptr);
++  /** The dynamic states every guest pipeline and library part is created with. */
++  u32 FillPipelineDynamicStates(std::array<VkDynamicState, 14>& dynamic_states,
++                                bool edram_fragment_shader_interlock) const;
+ 
+   // gpu.vulkan.early_shaders (needs pipeline libraries and the draw-time state): shaders a
+-  // title hands over when it creates them (rex::perf::EarlyShaderPush) are translated on the
+-  // command processor's thread, a few per submission, and their libraries made by creation
+-  // thread 0, so the first draw with them only links.
+-  void ProcessEarlyShaders();
+-  /** The translation a draw will most likely ask for, or nullptr when that cannot be told. */
+-  VulkanShader::VulkanTranslation* GetEarlyTranslation(VulkanShader& shader,
+-                                                       u32 interpolators_available = 0xFFFF);
++  // title hands over when it creates them (rex::perf::EarlyShaderPush) are translated by a
++  // thread of their own (EarlyThread) and their libraries made by the creation threads
++  // (BuildEarlyPart), so the first draw with them only links.
++  void EarlyThread();
++  void BuildEarlyPart(const PipelineCreationArguments& arguments);
+   bool early_shaders_ = false;
+-  /** A plain vertex shader translation seen in a draw: an early pixel shader's library is made
+-   * from a description that needs some vertex shader, which is then not compiled for it. */
+-  u64 early_stand_in_vertex_shader_hash_ = 0;
+-  u64 early_stand_in_vertex_shader_modification_ = 0;
+-  /** Descriptions made up for early shaders (never drawn with); the creation arguments point
+-   * into it, so entries are never removed. */
+-  std::deque<std::pair<const PipelineDescription, Pipeline>> early_descriptions_;
+-  /** Pixel shaders that arrived before any draw gave a stand-in vertex shader. */
+-  std::vector<u64> early_pixel_shaders_waiting_;
+-  u64 early_taken_[2] = {};
+-  u64 early_queued_[2] = {};
+-  u64 early_skipped_ = 0;
+-  /** Pixel shader -> the modification its early library was asked for with, and how pipelines
+-   * that could not be linked at the draw stand to it: [0] never handed over, [1] handed over
+-   * in the form asked for, [2] in another form, [3] handed over but still waiting to be
+-   * translated. Command processor thread only. */
++  std::unique_ptr<rex::platform::Thread> early_thread_;
++  std::atomic<bool> early_thread_stop_{false};
++  /** The early thread's own shader objects and translations (never used for drawing). */
++  std::unordered_map<u64, std::unique_ptr<VulkanShader>> early_shader_objects_;
++  std::atomic<u64> early_taken_[2] = {};
++  std::atomic<u64> early_queued_[2] = {};
++  std::atomic<u64> early_skipped_{0};
++  /** Pixel shader -> the modification its early library was asked for with (under
++   * early_lock_), and how pipelines that could not be linked at the draw stand to it: [0]
++   * never handed over, [1] handed over in the form asked for, [2] in another form, [3] handed
++   * over but still waiting to be translated (command processor thread only). */
++  std::mutex early_lock_;
+   std::unordered_map<u64, u64> early_pixel_modifications_;
+   u64 early_miss_[4] = {};
+   VkPipeline GetLibraryPart(u32 part, const VkGraphicsPipelineCreateInfo& create_info,
+-                            VkPipelineLayout part_layout, bool create_if_missing);
++                            VkPipelineLayout part_layout, bool create_if_missing,
++                            const LibraryShaderIds* ids = nullptr);
+   void DestroyLibraryParts();
+   void LogLibraryCounts();
+   bool pipeline_libraries_ = false;

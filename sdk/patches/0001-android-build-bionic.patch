@@ -1,0 +1,66 @@
+Subject: Android/Bionic libraries and desktop-only build guards (GPL-3.0 adaptation plus original guards)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d
+Provenance: MCLA e27ed2f95a9fdd5fbe552a9e627bc3d3bd049650; 0001-android-build-bionic.patch adaptation.
+Source: https://github.com/gabrielbskk/mcla-recomp-source/tree/e27ed2f95a9fdd5fbe552a9e627bc3d3bd049650
+Source file: patches/rexglue-android-bionic-link.patch
+License: GPL-3.0-only adaptation; additional Android guards original
+Adaptations and limits: sdk/patches/README.md
+
+diff --git a/src/base/CMakeLists.txt b/src/base/CMakeLists.txt
+--- a/src/base/CMakeLists.txt
++++ b/src/base/CMakeLists.txt
+@@ -157,6 +157,9 @@
+ 
+ if (APPLE)
+   target_link_libraries(rexbase PRIVATE pthread)
++elseif (ANDROID)
++  # Bionic supplies pthread and realtime APIs in libc.
++  target_link_libraries(rexbase PRIVATE dl log android)
+ elseif (UNIX)
+   target_link_libraries(rexbase PRIVATE pthread rt dl)
+ endif ()
+diff --git a/src/gpu/CMakeLists.txt b/src/gpu/CMakeLists.txt
+--- a/src/gpu/CMakeLists.txt
++++ b/src/gpu/CMakeLists.txt
+@@ -16,7 +16,7 @@
+ )
+ rexglue_add_version_resource(rexgpu DESCRIPTION "ReXGlue graphics")
+ 
+-if (NOT WIN32 AND NOT APPLE)
++if (NOT WIN32 AND NOT APPLE AND NOT ANDROID)
+   find_package(PkgConfig REQUIRED)
+   pkg_check_modules(X11_XCB REQUIRED x11-xcb)
+   pkg_check_modules(WAYLAND REQUIRED wayland-client)
+diff --git a/thirdparty/CMakeLists.txt b/thirdparty/CMakeLists.txt
+--- a/thirdparty/CMakeLists.txt
++++ b/thirdparty/CMakeLists.txt
+@@ -245,7 +245,7 @@
+ set(SDL_TRAY OFF)
+ set(SDL_CAMERA OFF)
+ 
+-# Disable graphics APIs (unused without video) — only on non-Apple
++# Disable graphics APIs (unused without video) â€” only on non-Apple
+ set(SDL_OPENGL OFF)
+ set(SDL_OPENGLES OFF)
+ 
+@@ -256,7 +256,7 @@
+ 
+ # Linux video and audio backends. Both video drivers are always built so the
+ # one in use stays a runtime choice.
+-if (UNIX AND NOT APPLE)
++if (UNIX AND NOT APPLE AND NOT ANDROID)
+   set(SDL_X11 ON)
+   set(SDL_WAYLAND ON)
+   set(SDL_ALSA ON)
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -177,6 +177,8 @@
+   else ()
+     message(FATAL_ERROR "Unsupported Windows architecture: ${REX_TARGET_PROCESSOR}")
+   endif ()
++elseif (ANDROID)
++  set(REX_PLATFORM "android-${ANDROID_ABI}")
+ elseif (UNIX AND NOT APPLE)
+   if (REX_TARGET_PROCESSOR MATCHES "AMD64|x86_64")
+     set(REX_PLATFORM "linux-amd64")

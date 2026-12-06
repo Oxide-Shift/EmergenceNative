@@ -1,0 +1,60 @@
+# Emergence Native - Gears of War (title ID to be confirmed from default.xex):
+# recompiler manifest TEMPLATE.
+#
+# tools/gow1_codegen.py fills the @PLACEHOLDERS@ and writes the real manifest to
+# private/work/gow1/ (ignored by git); see docs/OWNER_CODEGEN_GOW1.md. Code generation is
+# run only with the owner's go-ahead, every time.
+#
+# Starting point, written 2026-11-29 before any run, modelled on the Judgment template
+# (games/gowj/codegen/gowj_manifest.toml.in). No function hints, no switch tables, no hooks yet.
+# Gears of War (2006) is an older Unreal Engine 3 build than Gears 3 and Judgment, so their
+# addresses and opcode matches are leads only, never copied in unchecked.
+#
+#  - sdk_version is not set: codegen writes it after its first successful run.
+#  - template_dir is not set: the pinned SDK's built-in templates are used.
+#  - hook_sources is empty: hooks are added with the title host (games/gow1/engine).
+#  - cr_as_local is false until a scan shows this game's code does not read ctx.cr.
+#
+# Addresses added here are valid ONLY for the disc executable with Title Update 5 applied.
+
+[project]
+name = "gow1"
+game_root = "@GAME_ROOT@"
+hook_sources = []
+
+[entrypoint]
+file_path = "@XEX_PATH@"
+out_directory_path = "@OUT_DIR@"
+includes = []
+cr_as_local = false
+
+[entrypoint.functions]
+
+# Tail-branch targets in no function. Run 1, 2026-11-29: validation failed with no output,
+# "b <target> ... has a target in no function". Three entries 8 bytes apart, each reached by a
+# plain `b` from inside one function at 0x829D9504..0x829D9554; the same kind of fault Gears 2's
+# first run had. Declared as functions so the branches become tail calls.
+0x829D83B0 = {}   # from b at 0x829D9504
+0x829D83B8 = {}   # from b at 0x829D9554
+0x829D83C0 = {}   # from b at 0x829D951C
+
+# A function's tail placed after the next function. Run 2, 2026-11-29: three "Unresolved
+# conditional branch" lines (0x823B5544 -> 0x823B5554, 0x823B5564 -> 0x823B5578,
+# 0x823B5570 -> 0x823B555C), generated as REXCPU_FATAL. sub_823B54B0 is four instructions that
+# end in `b 0x823B5528`; sub_823B54C0 (prologue, blr at 0x823B5524) sits between, and the code
+# from 0x823B5528 to the next function at 0x823B5588 has no caller but that branch. Same form as
+# the tails in games/gow2/codegen/gow2_manifest.toml.in.
+0x823B5528 = { parent = 0x823B54B0, end = 0x823B5588 }   # tail, b from 0x823B54BC
+
+# Functions reached only through virtual tables. First PC boot, 2026-11-29: "Call to invalid or
+# unregistered function at guest address 0x829D83C8" on guest thread XThreadA29C, 1.5 s after
+# start. tools/scan_pointer_tables.py on the TU5 image found 13 targets; these 6 are code by their
+# first instruction and sit in the vtable area at 0x8213D8xx..0x8213DDxx. The other 7 point at a
+# bl/bctrl inside a function (exception state-map entries, as Gears 2 found) and are left out:
+# 0x82B03D54, 0x82B04DE8, 0x82D3329C, 0x82D46D68, 0x82D97F70, 0x82D9B024, 0x82E11DCC.
+0x829D82F0 = {}   # 2 refs, first 0x8213DC20; inside sub_829D82E0 (+0x10); addi r3,r3,-4 (adjustor thunk)
+0x829D8328 = {}   # 7 refs, first 0x8213D8D4; inside sub_829D82E0 (+0x48); addi r3,r3,-4 (adjustor thunk)
+0x829D8338 = {}   # 1 ref,  first 0x8213DD7C; inside sub_829D82E0 (+0x58); addi r3,r3,-16 (adjustor thunk)
+0x829D83C8 = {}   # 2 refs, first 0x8213DBB4; inside sub_829D83C0 (+0x8);  lbz r11,172(r3) (the crash)
+0x829D83D8 = {}   # 2 refs, first 0x8213DBDC; inside sub_829D83C0 (+0x18); lfs f0,112(r3)
+0x829D8430 = {}   # 2 refs, first 0x8213DBEC; inside sub_829D83E8 (+0x48); lfs f0,116(r3)

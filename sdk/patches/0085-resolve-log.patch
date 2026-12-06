@@ -1,0 +1,43 @@
+Subject: Diagnosis: log every resolve (EN_LOG_RESOLVES)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-02. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 2 shows one-frame black holes in explosion smoke in cutscenes, on the PC as on the
+ Thor, varying from run to run at the same moment, and no format or resolve switch removes them:
+ a timing fault, most likely a half-size translucency target or a downsampled depth that the
+ composite reads one frame stale. EN_LOG_RESOLVES=1 writes one line per resolve: the copy shader
+ (the format), whether it was resolved directly from the host render target, the EDRAM tiles it
+ reads, the destination and its size, and the clears. Diagnosis only; nothing else changes.
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.cpp b/src/gpu/xenos/vulkan/render_target_cache.cpp
+index 07a74cf..4c89974 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.cpp
++++ b/src/gpu/xenos/vulkan/render_target_cache.cpp
+@@ -1199,6 +1199,28 @@ bool VulkanRenderTargetCache::Resolve(IPhysicalMemory& memory, VulkanSharedMemor
+             ++direct_resolve_fallback_count_;
+           }
+         }
++        // EN_LOG_RESOLVES=1 (diagnosis): one line per resolve, with the time from the log line,
++        // so a fault seen in a recording can be matched to the resolves around it (whether a
++        // render target the title reads back, e.g. UE3's half-size translucency, is resolved
++        // in every frame, where it lands, and which copy shader, i.e. format, it takes).
++        {
++          static const bool en_log_resolves = [] {
++            const char* v = std::getenv("EN_LOG_RESOLVES");
++            return v && *v && *v != '0';
++          }();
++          if (en_log_resolves) {
++            u32 span_base, span_row_length, span_rows, span_pitch;
++            resolve_info.GetCopyEDRAMTileSpan(span_base, span_row_length, span_rows, span_pitch);
++            REXGPU_INFO(
++                "EN resolve: copy shader {} direct {} | EDRAM tiles from {} ({} x {} rows, pitch {}) "
++                "| dest {:08X} + {:X} bytes, {} x {} | clears colour {} depth {}",
++                static_cast<u32>(copy_shader), direct_resolved, span_base, span_row_length,
++                span_rows, span_pitch, resolve_info.copy_dest_extent_start,
++                resolve_info.copy_dest_extent_length, resolve_info.coordinate_info.width_div_8 * 8,
++                resolve_info.height_div_8 * 8, resolve_info.IsClearingColor(),
++                resolve_info.IsClearingDepth());
++          }
++        }
+         if (!direct_resolved) {
+           u32 dump_base;
+           u32 dump_row_length_used;

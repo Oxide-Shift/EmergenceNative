@@ -1,0 +1,107 @@
+Subject: EN_KILL_VERTEX_CLIP: killed vertices clipped instead of NaN; signature dumps large constant changes
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-05. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: (1) Gears 2's black bars from Marcus's holstered Lancer to the screen edge come back at the
+ same moments of the same moves in every run (deterministic per pose) and survive every timing and
+ clamp switch. The Vulkan path implements a vertex shader's vertex kill (any killed vertex kills
+ its primitives) by writing NaN to w; desktop drivers drop NaN primitives, Turnip may draw them as
+ spikes to the edge. With EN_KILL_VERTEX_CLIP=1 (default off) such a shader gets one more clip
+ distance instead: -1e30 at a killed vertex, +1e-30 at the others, so every primitive touching a
+ killed vertex is clipped away whole. Plain vertex shaders only (not the point or rectangle
+ expansions). PC, Gears 3: picture right, nothing failed to build.
+ (2) Gears 1's frame signature found one-frame jumps of ~6,800 in a light's pixel constants c2-c5
+ (its view-to-shadow matrix) on its dark frames; with EN_FRAME_SIGNATURE_CONSTANTS=1 each pixel
+ constant register that changed is now printed before and after ("EN fsv") for a watched draw
+ whose largest pixel change exceeds EN_FRAME_SIGNATURE_DUMP_OVER (default 1000).
+diff --git a/src/gpu/xenos/pipeline/shader/spirv_translator.cpp b/src/gpu/xenos/pipeline/shader/spirv_translator.cpp
+index 0e7b5f6..a491119 100644
+--- a/src/gpu/xenos/pipeline/shader/spirv_translator.cpp
++++ b/src/gpu/xenos/pipeline/shader/spirv_translator.cpp
+@@ -1599,6 +1599,24 @@ void SPIRVShaderTranslator::StartVertexOrTessEvalShaderBeforeMain() {
+ 
+   u32 clip_distance_count = shader_modification.GetVertexClipDistanceCount();
+   u32 cull_distance_count = shader_modification.GetVertexCullDistanceCount();
++  // SDK 0146, EN_KILL_VERTEX_CLIP=1 (default off): a vertex shader that kills vertices (any one
++  // killing its primitives) gets one more clip distance for it instead of writing NaN to w: the
++  // killed vertex -1e30, the others +1e-30, so every primitive touching a killed vertex is clipped
++  // away whole. NaN positions are dropped by desktop drivers but may be drawn by Turnip as spikes
++  // to the screen edge (Gears 2's black bars from Marcus's holstered Lancer).
++  en_kill_vertex_clip_ = false;
++  {
++    static const bool en_on = [] {
++      const char* v = std::getenv("EN_KILL_VERTEX_CLIP");
++      return v && v[0] == '1';
++    }();
++    if (en_on && features_.clip_distance && !shader_modification.vertex.vertex_kill_and &&
++        shader_modification.vertex.host_vertex_shader_type == Shader::HostVertexShaderType::kVertex &&
++        (GetCurrentShader().GetWritesPointSizeEdgeFlagKillVertex() & 0b100)) {
++      en_kill_vertex_clip_ = true;
++      ++clip_distance_count;
++    }
++  }
+   std::vector<spv::Id> struct_per_vertex_members;
+   struct_per_vertex_members.reserve(kOutputPerVertexMemberCountMax);
+   struct_per_vertex_members.push_back(type_float4);
+@@ -2410,6 +2428,19 @@ void SPIRVShaderTranslator::CompleteVertexOrTessEvalShaderInMain() {
+                               builder_->makeFloatConstant(-1.0f), const_float_0),
+         builder_->createAccessChain(spv::StorageClassOutput, output_per_vertex_, id_vector_temp_));
+     ++cull_distance_next_component;
++  } else if (kill_vertex != spv::NoResult && en_kill_vertex_clip_ &&
++             output_per_vertex_member_clip_distance_ != UINT32_MAX) {
++    id_vector_temp_.clear();
++    id_vector_temp_.push_back(
++        builder_->makeIntConstant(static_cast<int>(output_per_vertex_member_clip_distance_)));
++    id_vector_temp_.push_back(
++        builder_->makeIntConstant(static_cast<int>(clip_distance_next_component)));
++    builder_->createStore(
++        builder_->createTriOp(spv::OpSelect, type_float, kill_vertex,
++                              builder_->makeFloatConstant(-1.0e30f),
++                              builder_->makeFloatConstant(1.0e-30f)),
++        builder_->createAccessChain(spv::StorageClassOutput, output_per_vertex_, id_vector_temp_));
++    ++clip_distance_next_component;
+   } else if (kill_vertex != spv::NoResult) {
+     position_w = builder_->createTriOp(
+         spv::OpSelect, type_float, kill_vertex,
+diff --git a/src/gpu/xenos/pipeline/shader/spirv_translator.h b/src/gpu/xenos/pipeline/shader/spirv_translator.h
+index ec4ad6f..b6ba77e 100644
+--- a/src/gpu/xenos/pipeline/shader/spirv_translator.h
++++ b/src/gpu/xenos/pipeline/shader/spirv_translator.h
+@@ -1160,6 +1160,7 @@ class SPIRVShaderTranslator : public ShaderTranslator {
+     kOutputPerVertexMemberCountMax,
+   };
+   u32 output_per_vertex_member_count_;
++  bool en_kill_vertex_clip_ = false;  // SDK 0146
+   u32 output_per_vertex_member_clip_distance_;
+   u32 output_per_vertex_member_cull_distance_;
+   spv::Id type_output_per_vertex_;
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 7dc13b9..f5f180f 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -264,6 +264,25 @@ struct EnFrameSignature {
+           if (mask) {
+             changes += std::format(" {}:{:08X}:{:.4g}/{:.4g}", d, mask, max_vs, max_ps);
+           }
++          // SDK 0147: the pixel constants themselves, before and after, for a large change.
++          static const f32 en_dump_over = [] {
++            const char* v = std::getenv("EN_FRAME_SIGNATURE_DUMP_OVER");
++            return v ? static_cast<f32>(std::atof(v)) : 1000.0f;
++          }();
++          if (max_ps > en_dump_over) {
++            for (u32 r = 0; r < 16; ++r) {
++              const u32 i = 64 + r * 4;
++              if (current[d][i] == previous[d][i] && current[d][i + 1] == previous[d][i + 1] &&
++                  current[d][i + 2] == previous[d][i + 2] && current[d][i + 3] == previous[d][i + 3]) {
++                continue;
++              }
++              REXGPU_INFO("EN fsv frame {} draw {} ps c{}: {:.6g} {:.6g} {:.6g} {:.6g} (before {:.6g} {:.6g} "
++                          "{:.6g} {:.6g})",
++                          frame, d, r, current[d][i], current[d][i + 1], current[d][i + 2],
++                          current[d][i + 3], previous[d][i], previous[d][i + 1], previous[d][i + 2],
++                          previous[d][i + 3]);
++            }
++          }
+         }
+         if (!changes.empty()) {
+           REXGPU_INFO("EN fsc frame {}:{}", frame, changes);

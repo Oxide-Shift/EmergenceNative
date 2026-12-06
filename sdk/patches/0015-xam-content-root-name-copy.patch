@@ -1,0 +1,31 @@
+Subject: XamContentCreate: copy the root name for the deferred (overlapped) path
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-27. No third-party source.
+License: edits to the upstream file stay under its BSD-3-Clause terms.
+Evidence: Gears of War 3 (TU6) on the AYN Thor, xam/filesystem debug log. After pressing Start:
+   mounted '.../user/B13EBABEBABEBABE/4D5308AB/00000001/GearsCheckpoint' at '\Device\Content\2\'
+   linked '<garbage bytes>:' to '\Device\Content\2\'
+   no mount covers 'SG1_0:\GearsCheckpoint0.sav'
+ The package was created and mounted, but linked under whatever bytes were in the buffer.
+Cause (upstream defect, not Android specific): CreateAndMountContent captured
+ `root_name.GetValue()`, a std::string_view into guest memory, in the lambda that an overlapped
+ request runs later on another thread. Gears 3 passes a stack buffer and reuses it at once.
+Fix: capture a std::string copy.
+
+diff --git a/src/xam/xam_content.cpp b/src/xam/xam_content.cpp
+index 5f7d19b..e7f7c78 100644
+--- a/src/xam/xam_content.cpp
++++ b/src/xam/xam_content.cpp
+@@ -151,7 +151,11 @@ u32 CreateAndMountContent(MappedString root_name, MappedVoid content_data_ptr,
+     *disposition_ptr = 0;
+   }
+ 
+-  auto run = [content_manager, xuid, root_name = root_name.GetValue(), flags, content_data,
++  // The name is copied: with an overlapped request this runs later on another thread, after the
++  // title has reused the buffer the guest string was in. A view into guest memory then mounts the
++  // package under whatever bytes are there, and the title cannot open its own save drive.
++  auto run = [content_manager, xuid, root_name = std::string(root_name.GetValue()), flags,
++              content_data,
+               disposition_ptr,
+               license_mask_ptr](u32& extended_error, u32& length) -> kernel::X_RESULT {
+     kernel::X_RESULT result = kernel::X_ERROR_INVALID_PARAMETER;

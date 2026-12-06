@@ -1,0 +1,68 @@
+Subject: EN_SKIP_DEPTH_ONLY_OVER / _UNDER: the depth prepass thinned by draw size
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-05. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 2's black bars come from its depth-only prepass: leaving out either its big-mesh
+ (vs 16C1AFE183BD5C52, ~9 draws, 15,000 indices each) or its static-world (vs BF8AD3FD7A465985,
+ ~460 draws) depth-only draws gives 0 bar frames, twice each, against 11 packed runs with it; the
+ picture stays whole because the colour pass draws the same meshes again with its own depth test.
+ Either group alone curing it suggests something about the pass's size rather than one draw.
+ EN_SKIP_DEPTH_ONLY_OVER=<indices> / EN_SKIP_DEPTH_ONLY_UNDER=<indices> (default off) leave out
+ depth-only draws (no colour, depth test and write on, no stencil, no memexport, not in a query)
+ with more / fewer indices than the value, on the depth buffer at EDRAM base
+ EN_SKIP_DEPTH_ONLY_BASE (default 0, Gears 2's scene depth; shadow maps elsewhere keep theirs).
+ Logged "EN skip depth-only 5 s". A remedy candidate and a probe for the size threshold.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 1889aa8..3f717fc 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -5014,6 +5014,49 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+       pixel_shader ? draw_state::GetNormalizedColorMask(regs, pixel_shader->GetWritesColorTargets())
+                    : 0;
+ 
++  // SDK 0149, EN_SKIP_DEPTH_ONLY_OVER=<indices> / EN_SKIP_DEPTH_ONLY_UNDER=<indices> (default off):
++  // depth-only draws (no colour written, depth test and write on, no stencil, no memexport, not in
++  // an occlusion query) with more (or fewer) indices than the value are left out, so the titles'
++  // depth prepass can be thinned by size (Gears 2's black bars come from its prepass; its colour
++  // pass draws the same meshes again with a depth test that does not need the prepass to be
++  // exact). Logged "EN skip depth-only 5 s".
++  {
++    static const i64 en_over = [] {
++      const char* v = std::getenv("EN_SKIP_DEPTH_ONLY_OVER");
++      return v ? static_cast<i64>(std::atoll(v)) : i64(-1);
++    }();
++    static const i64 en_under = [] {
++      const char* v = std::getenv("EN_SKIP_DEPTH_ONLY_UNDER");
++      return v ? static_cast<i64>(std::atoll(v)) : i64(-1);
++    }();
++    // Only on the depth buffer at this EDRAM base (default 0, the scene depth in Gears 2; shadow
++    // maps sit elsewhere and must keep their depth-only draws).
++    static const u32 en_base = [] {
++      const char* v = std::getenv("EN_SKIP_DEPTH_ONLY_BASE");
++      return v ? static_cast<u32>(std::atoi(v)) : 0u;
++    }();
++    if ((en_over >= 0 || en_under >= 0) && normalized_color_mask == 0 &&
++        static_cast<u32>(regs.Get<xenos::reg::RB_DEPTH_INFO>().depth_base) == en_base &&
++        normalized_depth_control.z_enable && normalized_depth_control.z_write_enable &&
++        !normalized_depth_control.stencil_enable && !active_occlusion_query_.valid &&
++        !memexport_used_vertex && !memexport_used_pixel && is_rasterization_done &&
++        ((en_over >= 0 && i64(index_count) > en_over) ||
++         (en_under >= 0 && i64(index_count) < en_under))) {
++      static u64 en_skipped = 0, en_skipped_indices = 0;
++      static auto en_skipped_logged = std::chrono::steady_clock::now();
++      ++en_skipped;
++      en_skipped_indices += index_count;
++      const auto now = std::chrono::steady_clock::now();
++      if (now - en_skipped_logged >= std::chrono::seconds(5)) {
++        REXGPU_INFO("EN skip depth-only 5 s: {} draws ({} indices) left out", en_skipped,
++                    en_skipped_indices);
++        en_skipped = en_skipped_indices = 0;
++        en_skipped_logged = now;
++      }
++      return true;
++    }
++  }
++
+   // Textures update before most other work because samplers depend on them.
+   u32 used_texture_mask =
+       vertex_shader->GetUsedTextureMaskAfterTranslation() |

@@ -1,0 +1,55 @@
+Subject: EN_QUERY_PASS_BREAK: an occlusion query's draws get a render pass of their own
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04, on the Gears 2 session's analysis. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: with the preload on (62 render passes a frame instead of 326) Gears 2 on the Thor shows a
+ box-shaped, fog-coloured column in a cutscene close-up and in play. The uploaded bytes are right
+ (0108), a 64 KiB pad does not change it (0109), and the only draws that are boxes are the title's
+ occlusion-query boxes: depth test without depth write, often against the scene's depth direction.
+ While uploads ended a pass every few draws they mostly sat in a pass alone; merged, the scene
+ drawn after one in the same pass is missing in its footprint on the tile-based driver (its coarse
+ depth test is the suspect; hoisting gave the same class of cutscene faults).
+ EN_QUERY_PASS_BREAK=1 (environment, default off): the pass is ended before a query's first draw
+ and after its last.
+Reference build, Gears 3 "Abandon Ship": render passes 74 -> about 180 a frame with it on (the
+ title issues many queries), the preload's saving in uploads unchanged. A TEST SWITCH: whether it
+ removes the column has to be seen on the device.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 3ca13bb..035c8a9 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -4693,6 +4693,20 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     shared_memory_->Use(VulkanSharedMemory::Usage::kRead);
+   }
+ 
++  // EN_QUERY_PASS_BREAK=1: an occlusion query's draws get a render pass of their own. They test
++  // depth without writing it, often against the scene's depth direction; while uploads ended a
++  // pass every few draws they mostly sat alone in one. With the passes merged (preload, hoisting)
++  // Gears 2 on the Thor shows a box-shaped, fog-coloured hole where such a box was tested: the
++  // scene drawn after it in the same pass is missing there (the tile-based driver's coarse depth
++  // test is the suspect). The pass is ended before a query's first draw and after its last.
++  static const bool en_query_pass_break = [] {
++    const char* value = std::getenv("EN_QUERY_PASS_BREAK");
++    return value && *value && *value != '0';
++  }();
++  if (en_query_pass_break && active_occlusion_query_.valid && !active_occlusion_query_.begun) {
++    EndRenderPass();
++  }
++
+   // Barriers submit after all commands that may dispatch or copy, then the render pass resumes.
+   SubmitBarriersAndEnterRenderTargetCacheRenderPass(
+       render_target_cache_->GetLastUpdateRenderPass(),
+@@ -5502,6 +5516,13 @@ bool VulkanCommandProcessor::EndGuestOcclusionQuery(u32 sample_count_address) {
+   } else if (!query_closed) {
+     // Still in the pass it began in: any end of that pass would have closed it.
+     command_buffer.CmdVkEndQuery(occlusion_query_pool_, host_index);
++    static const bool en_query_pass_break = [] {
++      const char* value = std::getenv("EN_QUERY_PASS_BREAK");
++      return value && *value && *value != '0';
++    }();
++    if (en_query_pass_break) {
++      EndRenderPass();  // EN_QUERY_PASS_BREAK: the scene that follows starts a new pass
++    }
+   }
+   // The copy of the result is recorded when the submission ends (it may not be inside a pass).
+ 

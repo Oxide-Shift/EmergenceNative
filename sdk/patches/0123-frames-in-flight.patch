@@ -1,0 +1,51 @@
+Subject: EN_FRAMES_IN_FLIGHT=1|2: how far the command thread may run ahead of the GPU
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: a frame opens once the frame three before it has finished on the GPU, so where the GPU
+ is the bottleneck it runs two to three frames behind the command thread, and whatever is read
+ back from it is that old. Gears 2 on the Thor (the owner's play, atrium balcony, GPU 99%): 83%
+ of occlusion results came back more than 66 ms after their query ended and none was there when
+ the title read it, so every visibility answer the title acted on was two to three frames
+ stale: objects popping in at doors and on slow turns. Input is as late.
+ EN_FRAMES_IN_FLIGHT=2 opens a frame once the frame two before it has finished; the command
+ thread and the GPU still overlap by a whole frame, so a GPU-bound frame rate should not change,
+ and results and input are a frame fresher. =1 makes them take turns (freshest, and slower
+ wherever the two together exceed a frame). Default 3: unchanged. Logged once: EN frames in
+ flight: N.
+ PC, Gears 3, Abandon Ship: 30 fps held with 2 and with 1. The effect is for the Thor to show:
+ the OCCLUSION lateness line, wrong "hidden" answers, and the frame rate.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index fec0dd6..8d92c5d 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -6725,8 +6725,28 @@ bool VulkanCommandProcessor::BeginSubmission(bool is_guest_command) {
+   }
+ 
+   // The fence check reclaims transient resources early and limits queued frames.
++  // SDK 0123, EN_FRAMES_IN_FLIGHT=1|2 (default 3, as before): how many frames the command thread
++  // may be ahead of the GPU. A frame opens only once the frame that many before it has finished
++  // on the GPU. With 3, a GPU that is the bottleneck runs two to three frames behind, and
++  // everything read back from it is that old: Gears 2 on the Thor got 83% of its occlusion
++  // results more than 66 ms after the query ended, so every answer the title acted on was two to
++  // three frames stale (objects popping in at doors and on turns), and input is as late. With 2
++  // the command thread and the GPU still overlap by a whole frame, so a GPU-bound frame rate
++  // should not change; with 1 they take turns.
++  static const u32 en_frames_in_flight = [] {
++    const char* value = std::getenv("EN_FRAMES_IN_FLIGHT");
++    const int n = value ? std::atoi(value) : 0;
++    if (n >= 1 && n <= 2) {
++      REXGPU_INFO("EN frames in flight: {}", n);
++      return static_cast<u32>(n);
++    }
++    return kMaxFramesInFlight;
++  }();
+   u64 await_submission =
+-      is_opening_frame ? closed_frame_submissions_[frame_current_ % kMaxFramesInFlight] : 0;
++      is_opening_frame
++          ? closed_frame_submissions_[(frame_current_ + kMaxFramesInFlight - en_frames_in_flight) %
++                                      kMaxFramesInFlight]
++          : 0;
+   CheckSubmissionFenceAndDeviceLoss(await_submission);
+   if (device_lost_ || submission_completed_ < await_submission) {
+     return false;

@@ -1,0 +1,257 @@
+Subject: Uploads: a page valid when the frame opened is not uploaded again during that frame
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: One-frame stray triangles in Gears 3 on the Thor (live stalks, new areas). Shaders,
+ constants and small vertex buffers were ruled out by counters. What a frame draws was written
+ before the title submitted it; the command thread executes it a frame later, and while it does,
+ the title is writing the data of the frames after it. A draw whose pages the title has written
+ meanwhile was given the newer bytes (the upload happens at the draw): the next frame's vertex
+ data, or a reused buffer's new owner's.
+ EN_PRELOAD_UPLOADS=2 (0100's switch; 1 is unchanged): after the preload at the start of a frame
+ the valid pages are noted, and a draw's vertex or index request for a page that was valid then
+ is not uploaded again during the frame, whatever the title wrote since; the next frame's
+ preload brings the new contents. Texture loads and resolves always get the newest bytes (a
+ texture is decoded once and then counts as current). The 5 s preload line also counts the page
+ requests kept on the frame's copy.
+ Also in the EN_MEMORY_RACE counter (0097): buffers over 64 KiB are now compared too, by four
+ 16 KiB pieces (noisy where a fetch constant spans a whole pool).
+Reference build, Gears 3 "Abandon Ship": 2,800 to 6,400 page requests per 5 s kept on the
+ frame's copy (20 to 40 a frame that would have been given newer data), picture unchanged in the
+ stills. Whether it removes the triangles has to be seen on the device.
+diff --git a/src/gpu/xenos/command_processor.cpp b/src/gpu/xenos/command_processor.cpp
+index 1f9e70b..4b916de 100644
+--- a/src/gpu/xenos/command_processor.cpp
++++ b/src/gpu/xenos/command_processor.cpp
+@@ -103,6 +103,7 @@ struct EnDrawSnap {
+ std::deque<EnDrawSnap> en_draws;
+ u32 en_fetch[192];
+ bool en_fetch_touched[96];
++u64 en_draw_changed_large = 0;
+ u64 en_draw_checked = 0, en_draw_ranges = 0, en_draw_changed_index = 0, en_draw_changed_vertex = 0,
+     en_draw_unmatched = 0;
+ u32 en_draw_first_address = 0, en_draw_first_size = 0;
+@@ -131,6 +132,21 @@ u64 EnHash(const u8* data, u32 size) {
+   return hash;
+ }
+ 
++// Buffers over 64 KiB (a whole animated mesh rewritten each frame would be one) are hashed in four
++// 16 KiB pieces spread over their length: a buffer rewritten for another frame changes in all of them.
++u64 EnHashBuffer(const u8* data, u32 size) {
++  if (size <= 65536) {
++    return EnHash(data, size);
++  }
++  const u32 piece = 16384;
++  u64 hash = 0;
++  for (u32 i = 0; i < 4; ++i) {
++    const u32 offset = static_cast<u32>((static_cast<u64>(size - piece) * i / 3)) & ~7u;
++    hash = hash * 0x9E3779B97F4A7C15ull + EnHash(data + offset, piece);
++  }
++  return hash;
++}
++
+ void EnFetchWrite(u32 reg, u32 value) {
+   if (reg >= 0x4800 && reg < 0x4800 + 192) {
+     en_fetch[reg - 0x4800] = value;
+@@ -145,13 +161,13 @@ void EnSnapDraw(IPhysicalMemory& memory, const u8* packet, u32 initiator, bool h
+   snap.count = 0;
+   auto add = [&](u32 address, u32 size) {
+     address &= 0x1FFFFFFF;
+-    if (!size || size > 65536 || snap.count >= 7) {
++    if (!size || size > (64u << 20) || snap.count >= 7) {
+       return;
+     }
+     if (const u8* data = GetPhysicalForWrite(memory, address, size)) {
+       snap.address[snap.count] = address;
+       snap.size[snap.count] = size;
+-      snap.hash[snap.count] = EnHash(data, size);
++      snap.hash[snap.count] = EnHashBuffer(data, size);
+       ++snap.count;
+     }
+   };
+@@ -212,7 +228,8 @@ void EnCheckDraw(IPhysicalMemory& memory, const u8* packet) {
+     }
+     ++en_draw_ranges;
+     const u8* data = GetPhysicalForWrite(memory, snap.address[i], snap.size[i]);
+-    if (data && EnHash(data, snap.size[i]) != snap.hash[i]) {
++    if (data && EnHashBuffer(data, snap.size[i]) != snap.hash[i]) {
++      en_draw_changed_large += snap.size[i] > 65536;
+       if (!(en_draw_changed_index + en_draw_changed_vertex)) {
+         en_draw_first_address = snap.address[i];
+         en_draw_first_size = snap.size[i];
+@@ -223,10 +240,12 @@ void EnCheckDraw(IPhysicalMemory& memory, const u8* packet) {
+   const auto now = std::chrono::steady_clock::now();
+   if (now - en_draw_logged > std::chrono::seconds(5)) {
+     en_draw_logged = now;
+-    REXGPU_INFO("EN draw data 5 s: {} draws and {} small buffers checked, changed after submission: "
+-                "{} index, {} vertex (first {:08X}, {} bytes), {} draws without a snapshot",
++    REXGPU_INFO("EN draw data 5 s: {} draws and {} buffers checked, changed after submission: "
++                "{} index, {} vertex, of them {} over 64 KiB (first {:08X}, {} bytes), {} draws "
++                "without a snapshot",
+                 en_draw_checked, en_draw_ranges, en_draw_changed_index, en_draw_changed_vertex,
+-                en_draw_first_address, en_draw_first_size, en_draw_unmatched);
++                en_draw_changed_large, en_draw_first_address, en_draw_first_size, en_draw_unmatched);
++    en_draw_changed_large = 0;
+     en_draw_checked = en_draw_ranges = en_draw_changed_index = en_draw_changed_vertex =
+         en_draw_unmatched = 0;
+   }
+diff --git a/src/gpu/xenos/primitive_processor.cpp b/src/gpu/xenos/primitive_processor.cpp
+index fe812bb..f35a5ae 100644
+--- a/src/gpu/xenos/primitive_processor.cpp
++++ b/src/gpu/xenos/primitive_processor.cpp
+@@ -714,7 +714,7 @@ bool PrimitiveProcessor::Process(ProcessingResult& result_out) {
+ 
+   if (cacheable.index_buffer_type == ProcessedIndexBufferType::kGuestDMA ||
+       cacheable.index_buffer_type == ProcessedIndexBufferType::kHostBuiltinForDMA) {
+-    if (!shared_memory_.RequestRange(guest_index_base, guest_index_buffer_needed_bytes)) {
++    if (!shared_memory_.RequestRangeForDraw(guest_index_base, guest_index_buffer_needed_bytes)) {
+       REXGPU_FAIL(false,
+                   "PrimitiveProcessor: Failed to request index buffer 0x{:08X}, 0x{:X} "
+                   "bytes needed, in the shared memory",
+diff --git a/src/gpu/xenos/shared_memory.cpp b/src/gpu/xenos/shared_memory.cpp
+index 59f9741..f85e6e1 100644
+--- a/src/gpu/xenos/shared_memory.cpp
++++ b/src/gpu/xenos/shared_memory.cpp
+@@ -11,6 +11,7 @@
+ 
+ #include <algorithm>
+ #include <atomic>
++#include <bit>
+ #include <chrono>
+ #include <cstdlib>
+ #include <cstring>
+@@ -36,6 +37,7 @@ namespace rex::gpu {
+ // filled). Page granular, so a neighbour in the same page counts too: zero rules the cause out,
+ // a count needs a closer look.
+ namespace {
++std::vector<u64>* en_frame_valid = nullptr;  // EN_PRELOAD_UPLOADS=2, see PreloadWrittenPages
+ std::atomic<u64> en_batch_submitted_us{0};
+ std::vector<std::atomic<u64>>* en_page_written_us = nullptr;
+ u64 en_race_uploaded = 0, en_race_late = 0, en_race_late_max_us = 0;
+@@ -123,6 +125,9 @@ void SharedMemory::InvalidateAllPages() {
+   auto lock = AcquireLock();
+ 
+   std::fill(system_page_flags_valid_.begin(), system_page_flags_valid_.end(), static_cast<u64>(0));
++  if (en_frame_valid) {
++    std::fill(en_frame_valid->begin(), en_frame_valid->end(), static_cast<u64>(0));
++  }
+   std::fill(system_page_flags_valid_and_gpu_written_.begin(),
+             system_page_flags_valid_and_gpu_written_.end(), static_cast<u64>(0));
+ }
+@@ -361,6 +366,26 @@ void SharedMemory::UnlinkWatchRange(WatchRange* range) {
+ // again later is found invalid at the draw and uploaded there as before.
+ namespace {
+ std::vector<u8>* en_page_age = nullptr;
++// EN_PRELOAD_UPLOADS=2, "hold": everything a frame draws was written by the title before it
++// submitted the frame, so whatever the title writes while the command thread executes that frame
++// is meant for a later one. A page that was valid when the frame opened (uploaded before, or by
++// the preload just now) is therefore not uploaded again during the frame even if the title has
++// written it meanwhile: the copy on the GPU is the version this frame's draws were made for, and
++// the new contents go up when the next frame opens. Without this a draw waiting in the queue is
++// given the next frame's (or a reused buffer's new owner's) vertex data: one frame of stray
++// triangles.
++// (en_frame_valid is declared at the top of the file: InvalidateAllPages clears it.)
++// Only for vertex and index data of draws (RequestRangeForDraw). A texture is decoded once from
++// what is in the buffer and then counts as up to date, so it must always be given the newest bytes.
++bool en_hold_this_request = false;
++u64 en_held_pages = 0;
++int EnPreloadMode() {
++  static const int mode = [] {
++    const char* value = std::getenv("EN_PRELOAD_UPLOADS");
++    return value && *value ? std::atoi(value) : 0;
++  }();
++  return mode;
++}
+ u64 en_preload_pages = 0, en_preload_frames = 0;
+ std::chrono::steady_clock::time_point en_preload_logged;
+ bool EnPreloadOn() {
+@@ -411,13 +436,22 @@ void SharedMemory::PreloadWrittenPages() {
+   if (allocated && !upload_ranges_.empty()) {
+     UploadRanges(upload_ranges_);
+   }
++  if (EnPreloadMode() >= 2) {
++    auto lock = AcquireLock();
++    if (!en_frame_valid) {
++      en_frame_valid = new std::vector<u64>(system_page_flags_valid_.size());
++    }
++    std::copy(system_page_flags_valid_.begin(), system_page_flags_valid_.end(),
++              en_frame_valid->begin());
++  }
+   ++en_preload_frames;
+   const auto now = std::chrono::steady_clock::now();
+   if (now - en_preload_logged > std::chrono::seconds(5)) {
+     en_preload_logged = now;
+-    REXGPU_INFO("EN preload 5 s: {} pages uploaded at the start of {} frames", en_preload_pages,
+-                en_preload_frames);
+-    en_preload_pages = en_preload_frames = 0;
++    REXGPU_INFO("EN preload 5 s: {} pages uploaded at the start of {} frames; {} page requests "
++                "kept on this frame's copy although the title had written the page since",
++                en_preload_pages, en_preload_frames, en_held_pages);
++    en_preload_pages = en_preload_frames = en_held_pages = 0;
+   }
+ }
+ bool SharedMemory::RequestRanges(const std::pair<u32, u32>* ranges, size_t count) {
+@@ -507,6 +541,21 @@ bool SharedMemory::RequestRanges(const std::pair<u32, u32>* ranges, size_t count
+       u32 range_start = UINT32_MAX;
+       for (u32 i = block_first; i <= block_last; ++i) {
+         u64 block_valid = system_page_flags_valid_[i];
++        if (en_frame_valid && en_hold_this_request) {
++          // EN_PRELOAD_UPLOADS=2: valid when the frame opened counts as valid for the frame.
++          const u64 held = (*en_frame_valid)[i] & ~block_valid;
++          if (held) {
++            u64 in_range = UINT64_MAX;
++            if (i == block_first) {
++              in_range &= ~((static_cast<u64>(1) << (page_first & 63)) - 1);
++            }
++            if (i == block_last && (page_last & 63) != 63) {
++              in_range &= (static_cast<u64>(1) << ((page_last & 63) + 1)) - 1;
++            }
++            en_held_pages += static_cast<u64>(std::popcount(held & in_range));
++            block_valid |= held;
++          }
++        }
+         if (i == block_first) {
+           u64 block_before = (static_cast<u64>(1) << (page_first & 63)) - 1;
+           block_valid |= block_before;
+@@ -581,6 +630,13 @@ bool SharedMemory::RequestRanges(const std::pair<u32, u32>* ranges, size_t count
+   return uploaded;
+ }
+ 
++bool SharedMemory::RequestRangeForDraw(u32 start, u32 length) {
++  en_hold_this_request = true;
++  const bool requested = RequestRange(start, length);
++  en_hold_this_request = false;
++  return requested;
++}
++
+ bool SharedMemory::RequestRange(u32 start, u32 length) {
+   std::pair<u32, u32> range(start, length);
+   return RequestRanges(&range, 1);
+diff --git a/src/gpu/xenos/shared_memory.h b/src/gpu/xenos/shared_memory.h
+index f55b501..222d6ea 100644
+--- a/src/gpu/xenos/shared_memory.h
++++ b/src/gpu/xenos/shared_memory.h
+@@ -86,6 +86,9 @@ class REX_GPU_XENOS_API SharedMemory : public rex::NonCopyable, public IPhysical
+    */
+   bool RequestRanges(const std::pair<u32, u32>* ranges, size_t count);
+   bool RequestRange(u32 start, u32 length);
++  /** For a draw's vertex and index data: with EN_PRELOAD_UPLOADS=2 a page that was valid when the
++   * frame opened is not uploaded again during the frame. */
++  bool RequestRangeForDraw(u32 start, u32 length);
+   /** EN_PRELOAD_UPLOADS: uploads, before a frame's first pass, the recently needed pages written since. */
+   void PreloadWrittenPages();
+ 
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index dc48cec..52e6820 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -4457,7 +4457,8 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+                       vfetch_index, vfetch_constant.dword_0, vfetch_constant.dword_1);
+           return false;
+       }
+-      if (!shared_memory_->RequestRange(vfetch_constant.address << 2, vfetch_constant.size << 2)) {
++      if (!shared_memory_->RequestRangeForDraw(vfetch_constant.address << 2,
++                                              vfetch_constant.size << 2)) {
+         REXGPU_FAIL(false,
+                     "Failed to request vertex buffer at 0x{:08X} (size {}) in the shared "
+                     "memory",

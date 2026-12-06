@@ -1,0 +1,80 @@
+Subject: EN_PRELOAD_KIND (vertex only / index only) and a line naming the test switches a run had
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04, on the Gears 2 session's suggestion. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: the dark column the preload gives Gears 2 on the Thor survived 0107, 0108, a 64 KiB pad,
+ TU_DEBUG=nolrz and the query pass break. To halve the search: EN_PRELOAD_KIND=1 preloads only pages
+ requested as vertex data, =2 only pages requested as index data (default: both). And so that a
+ run can prove what it had on, one line at the first draw request:
+   EN switches: EN_PRELOAD_UPLOADS=.. EN_PRELOAD_KIND=.. EN_QUERY_PASS_BREAK=.. EN_VFETCH_PAD=.. TU_DEBUG=..
+Reference build, Gears 3 "Abandon Ship", pages preloaded per 5 s: 213,769 vertex only, 53,223
+ index only.
+diff --git a/src/gpu/xenos/primitive_processor.cpp b/src/gpu/xenos/primitive_processor.cpp
+index f35a5ae..13a044f 100644
+--- a/src/gpu/xenos/primitive_processor.cpp
++++ b/src/gpu/xenos/primitive_processor.cpp
+@@ -714,7 +714,7 @@ bool PrimitiveProcessor::Process(ProcessingResult& result_out) {
+ 
+   if (cacheable.index_buffer_type == ProcessedIndexBufferType::kGuestDMA ||
+       cacheable.index_buffer_type == ProcessedIndexBufferType::kHostBuiltinForDMA) {
+-    if (!shared_memory_.RequestRangeForDraw(guest_index_base, guest_index_buffer_needed_bytes)) {
++    if (!shared_memory_.RequestRangeForDraw(guest_index_base, guest_index_buffer_needed_bytes, true)) {
+       REXGPU_FAIL(false,
+                   "PrimitiveProcessor: Failed to request index buffer 0x{:08X}, 0x{:X} "
+                   "bytes needed, in the shared memory",
+diff --git a/src/gpu/xenos/shared_memory.cpp b/src/gpu/xenos/shared_memory.cpp
+index 5d450f0..5f121a4 100644
+--- a/src/gpu/xenos/shared_memory.cpp
++++ b/src/gpu/xenos/shared_memory.cpp
+@@ -379,6 +379,7 @@ std::vector<u8>* en_page_age = nullptr;
+ // Only for vertex and index data of draws (RequestRangeForDraw). A texture is decoded once from
+ // what is in the buffer and then counts as up to date, so it must always be given the newest bytes.
+ bool en_hold_this_request = false;
++bool en_preload_this_request = true;  // EN_PRELOAD_KIND, see RequestRangeForDraw
+ // A page the preload uploaded is checked the first time a draw asks for it in that frame: the bytes
+ // that went up are kept, and if guest memory differs although the page still counts as valid, the
+ // page is treated as written and uploaded again there. On the Thor the preload gave Gears 2 a dark
+@@ -573,7 +574,7 @@ bool SharedMemory::RequestRanges(const std::pair<u32, u32>* ranges, size_t count
+       }
+     }
+   }
+-  if (EnPreloadOn() && en_hold_this_request) {
++  if (EnPreloadOn() && en_hold_this_request && en_preload_this_request) {
+     if (!en_page_age) {
+       en_page_age = new std::vector<u8>(kBufferSize >> page_size_log2_, 255);
+     }
+@@ -697,7 +698,20 @@ bool SharedMemory::RequestRanges(const std::pair<u32, u32>* ranges, size_t count
+   return uploaded;
+ }
+ 
+-bool SharedMemory::RequestRangeForDraw(u32 start, u32 length) {
++bool SharedMemory::RequestRangeForDraw(u32 start, u32 length, bool index_data) {
++  // EN_PRELOAD_KIND (test): 1 = only vertex data is preloaded, 2 = only index data, else both.
++  static const int kind = [] {
++    const char* value = std::getenv("EN_PRELOAD_KIND");
++    const int k = value ? std::atoi(value) : 0;
++    REXGPU_INFO("EN switches: EN_PRELOAD_UPLOADS={} EN_PRELOAD_KIND={} EN_QUERY_PASS_BREAK={} "
++                "EN_VFETCH_PAD={} TU_DEBUG={}",
++                std::getenv("EN_PRELOAD_UPLOADS") ? std::getenv("EN_PRELOAD_UPLOADS") : "-", k,
++                std::getenv("EN_QUERY_PASS_BREAK") ? std::getenv("EN_QUERY_PASS_BREAK") : "-",
++                std::getenv("EN_VFETCH_PAD") ? std::getenv("EN_VFETCH_PAD") : "-",
++                std::getenv("TU_DEBUG") ? std::getenv("TU_DEBUG") : "-");
++    return k;
++  }();
++  en_preload_this_request = kind == 0 || (kind == 1 && !index_data) || (kind == 2 && index_data);
+   en_hold_this_request = true;
+   const bool requested = RequestRange(start, length);
+   en_hold_this_request = false;
+diff --git a/src/gpu/xenos/shared_memory.h b/src/gpu/xenos/shared_memory.h
+index 222d6ea..632c116 100644
+--- a/src/gpu/xenos/shared_memory.h
++++ b/src/gpu/xenos/shared_memory.h
+@@ -88,7 +88,7 @@ class REX_GPU_XENOS_API SharedMemory : public rex::NonCopyable, public IPhysical
+   bool RequestRange(u32 start, u32 length);
+   /** For a draw's vertex and index data: with EN_PRELOAD_UPLOADS=2 a page that was valid when the
+    * frame opened is not uploaded again during the frame. */
+-  bool RequestRangeForDraw(u32 start, u32 length);
++  bool RequestRangeForDraw(u32 start, u32 length, bool index_data = false);
+   /** EN_PRELOAD_UPLOADS: uploads, before a frame's first pass, the recently needed pages written since. */
+   void PreloadWrittenPages();
+ 

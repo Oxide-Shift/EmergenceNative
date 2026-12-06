@@ -1,0 +1,33 @@
+Subject: Vulkan: EN_DEPTH_2X_CENTRE_BOTH, both guest 2x depth samples get the centre (diagnosis)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-01. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears of War 1's remaining black triangles need a slope slack of 30-50 hundredths with
+ 0041 on and off alike, and with 2x emulated as 4x: about a third of a pixel, as if 0041 did not
+ act on the depth the restore reads. With depth_2x_centre on and EN_DEPTH_2X_CENTRE_BOTH=1, the
+ dump writes the mean of the two host samples into both guest samples, so a resolve that reads
+ guest sample 1 instead of 0 gets the centre too. If that clears the faults at slack 0, the
+ resolve takes the other sample and the real fix is there.
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.cpp b/src/gpu/xenos/vulkan/render_target_cache.cpp
+index e754c11..caa13d7 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.cpp
++++ b/src/gpu/xenos/vulkan/render_target_cache.cpp
+@@ -5381,8 +5381,16 @@ VkPipeline VulkanRenderTargetCache::GetDumpPipeline(DumpPipelineKey key) {
+           builder.createBinOp(spv::OpBitwiseAnd, type_uint, source_sample_y,
+                               builder.makeUintConstant(1)),
+           const_uint_0);
+-      source_depth32 = builder.createTriOp(spv::OpSelect, type_float, is_guest_sample_0,
+-                                           centre_depth32, source_depth32);
++      // EN_DEPTH_2X_CENTRE_BOTH=1 (diagnosis): both guest samples get the centre depth, to find
++      // out whether a resolve reads the guest sample this setting leaves alone.
++      static const bool centre_both = [] {
++        const char* v = std::getenv("EN_DEPTH_2X_CENTRE_BOTH");
++        return v && v[0] == '1';
++      }();
++      source_depth32 =
++          centre_both ? centre_depth32
++                      : builder.createTriOp(spv::OpSelect, type_float, is_guest_sample_0,
++                                            centre_depth32, source_depth32);
+     }
+     switch (key.GetDepthFormat()) {
+       case xenos::DepthRenderTargetFormat::kD24S8: {

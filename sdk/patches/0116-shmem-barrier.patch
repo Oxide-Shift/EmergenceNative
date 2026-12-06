@@ -1,0 +1,90 @@
+Subject: EN_SHMEM_BARRIER=1|2: probe for GPU-side ordering of the shared buffer
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 2's slab with the frame-start upload (EN_PRELOAD_UPLOADS=1, both kinds) on the Thor:
+ 0115 shows the bytes uploaded match guest memory at every draw request (about 2 million compares
+ per 5 s, 0 differing), yet the picture is wrong, so the fault is on the GPU side of the copy.
+ Upstream's barrier after a resolve's compute writes into the shared buffer (Usage::kComputeWrite)
+ names only shader reads as its source access; on a tile-based driver the writes may then not be
+ flushed before later copies or reads of the same memory.
+ EN_SHMEM_BARRIER=1: kComputeWrite also names shader writes. EN_SHMEM_BARRIER=2: that, plus a full
+ memory barrier on the whole buffer before and after every upload's copies (not for hoisted
+ uploads). Logged once: EN shared memory barriers: mode N. Default off: no change.
+ PC, Gears 3, Abandon Ship, preload 1 and mode 2: 30 fps, picture normal.
+diff --git a/src/gpu/xenos/vulkan/shared_memory.cpp b/src/gpu/xenos/vulkan/shared_memory.cpp
+index 54f83b7..6c9f305 100644
+--- a/src/gpu/xenos/vulkan/shared_memory.cpp
++++ b/src/gpu/xenos/vulkan/shared_memory.cpp
+@@ -10,6 +10,7 @@
+  */
+ 
+ #include <algorithm>
++#include <cstdlib>
+ #include <cstring>
+ #include <utility>
+ #include <vector>
+@@ -313,6 +314,24 @@ bool VulkanSharedMemory::AllocateSparseHostGPUMemoryRange(u32 offset_allocations
+   return true;
+ }
+ 
++namespace {
++// SDK 0116, EN_SHMEM_BARRIER (probe, default off). 1: a resolve's compute writes into the shared
++// buffer are declared as writes (shader write) in the barrier that follows them; upstream names
++// only shader reads, which on a tile-based driver may leave the writes unflushed, to land after
++// later copies to the same memory (Gears 2 slab: the bytes uploaded match guest memory at every
++// draw, 0115, yet the picture is wrong with the frame-start copies on). 2: also a full memory
++// barrier before and after every upload's copies.
++int EnShmemBarrier() {
++  static const int mode = [] {
++    const char* value = std::getenv("EN_SHMEM_BARRIER");
++    const int m = value && *value ? std::atoi(value) : 0;
++    if (m) REXGPU_INFO("EN shared memory barriers: mode {}", m);
++    return m;
++  }();
++  return mode;
++}
++}  // namespace
++
+ bool VulkanSharedMemory::UploadRanges(const std::vector<std::pair<u32, u32>>& upload_page_ranges) {
+   if (upload_page_ranges.empty()) {
+     return true;
+@@ -343,6 +362,14 @@ bool VulkanSharedMemory::UploadRanges(const std::vector<std::pair<u32, u32>>& up
+   }
+   DeferredCommandBuffer& command_buffer = hoist ? command_processor_.GetDeferredUploadCommandBuffer()
+                                                 : command_processor_.GetDeferredCommandBuffer();
++  const bool en_full_barrier = EnShmemBarrier() >= 2 && !hoist;
++  if (en_full_barrier) {
++    command_processor_.PushBufferMemoryBarrier(
++        buffer_, 0, VK_WHOLE_SIZE, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
++        VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_QUEUE_FAMILY_IGNORED,
++        VK_QUEUE_FAMILY_IGNORED, false);
++    command_processor_.SubmitBarriers(true);
++  }
+   u64 submission_current = command_processor_.GetCurrentSubmission();
+   bool successful = true;
+   upload_regions_.clear();
+@@ -399,6 +426,13 @@ bool VulkanSharedMemory::UploadRanges(const std::vector<std::pair<u32, u32>>& up
+                                    upload_regions_.data());
+     upload_regions_.clear();
+   }
++  if (en_full_barrier) {
++    command_processor_.PushBufferMemoryBarrier(
++        buffer_, 0, VK_WHOLE_SIZE, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
++        VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
++        VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, false);
++    command_processor_.SubmitBarriers(true);
++  }
+   return successful;
+ }
+ 
+@@ -408,6 +442,9 @@ void VulkanSharedMemory::GetUsageMasks(Usage usage, VkPipelineStageFlags& stage_
+     case Usage::kComputeWrite:
+       stage_mask = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+       access_mask = VK_ACCESS_SHADER_READ_BIT;
++      if (EnShmemBarrier() >= 1) {
++        access_mask |= VK_ACCESS_SHADER_WRITE_BIT;
++      }
+       return;
+     case Usage::kTransferDestination:
+       stage_mask = VK_PIPELINE_STAGE_TRANSFER_BIT;

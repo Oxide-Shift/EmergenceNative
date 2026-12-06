@@ -1,0 +1,73 @@
+Subject: Vulkan pipeline cache: report start-up pipeline creation progress in a file
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-28. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: At start-up the pipeline cache creates every pipeline stored from earlier runs (several
+ thousand for Gears of War 3; tens of seconds on a phone) and the window stays black meanwhile.
+ The cache now writes "<done> <total>" to <cache root>/shaders/startup_progress.txt before the
+ stored shaders are translated and about every 32 pipelines while they are created, and removes
+ the file when it is done. A host application can show a progress bar from it without linking
+ to the graphics module, which is loaded by name at run time. Nothing else changes.
+
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index d476c48..b290c8b 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -354,6 +354,22 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+                                 sizeof(shader_storage_file_header));
+   }
+ 
++  // Start-up progress for the host application: "<pipelines done> <pipelines total>" in a small
++  // text file next to the storage, rewritten while the stored pipelines are created and removed
++  // when that is over. A front end can show a progress bar from it without linking to this
++  // module (the graphics module is loaded by name at run time).
++  const std::filesystem::path startup_progress_path = shader_storage_root / "startup_progress.txt";
++  auto write_startup_progress = [&startup_progress_path](size_t done, size_t total) {
++    if (std::FILE* progress =
++            std::fopen(rex::string::PathToUTF8(startup_progress_path).c_str(), "w")) {
++      std::fprintf(progress, "%zu %zu\n", done, total);
++      std::fclose(progress);
++    }
++  };
++  if (!pipeline_stored_descriptions.empty()) {
++    write_startup_progress(0, pipeline_stored_descriptions.size());
++  }
++
+   for (const std::pair<u64, u64>& translation_needed : shader_translations_needed) {
+     auto shader_it = shaders_.find(translation_needed.first);
+     if (shader_it == shaders_.end()) {
+@@ -437,13 +453,20 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+ 
+     std::atomic<size_t> next_creation_index(0);
+     std::atomic<size_t> created_pipeline_count(0);
+-    auto creation_worker = [this, &pipeline_creations, &next_creation_index,
+-                            &created_pipeline_count]() {
++    std::mutex startup_progress_mutex;
++    auto creation_worker = [this, &pipeline_creations, &next_creation_index, &created_pipeline_count,
++                            &startup_progress_mutex, &write_startup_progress]() {
+       while (true) {
+         size_t creation_index = next_creation_index.fetch_add(1);
+         if (creation_index >= pipeline_creations.size()) {
+           break;
+         }
++        if ((creation_index & 31) == 0) {
++          std::unique_lock<std::mutex> progress_lock(startup_progress_mutex, std::try_to_lock);
++          if (progress_lock.owns_lock()) {
++            write_startup_progress(creation_index, pipeline_creations.size());
++          }
++        }
+         if (CreatePipeline(pipeline_creations[creation_index])) {
+           created_pipeline_count.fetch_add(1);
+         }
+@@ -475,6 +498,11 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+     }
+   }
+ 
++  {
++    std::error_code progress_error;
++    std::filesystem::remove(startup_progress_path, progress_error);
++  }
++
+   platform::ResetStorageFile(
+       storage_.pipeline_file, storage_.pipeline_file_path,
+       static_cast<u64>(sizeof(pipeline_storage_file_header) +

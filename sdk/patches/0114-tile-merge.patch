@@ -1,0 +1,413 @@
+Subject: EN_TILE_MERGE=1: draw a tiled scene once, over all rows
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 2 draws its scene once per screen tile (0113: at the atrium every second-tile draw
+ is an exact repeat of a first-tile one). The host images of such a surface are 1,024 rows tall,
+ so with EN_TILE_MERGE=1 (default off):
+ - the first tile's draws (window not shifted, window scissor ending at the tile height) get
+   their host viewport and scissor from a window opened to the bottom of the picture; the render
+   target update still sees the title's window, so EDRAM ownership stays the title's;
+ - a second-tile draw whose packet was drawn in the first tile of the frame is left out (the base
+   processor now keeps where the draw packet lies, en_draw_packet_: the title runs the same
+   packets again per tile, so this names a draw across tiles for free); one without a twin is
+   drawn with the window shift taken out, which puts it below the first tile;
+ - a second-tile resolve (window shifted) reads the host images from the tile height down (the
+   dump's source base is moved, by a whole EDRAM turn where the base is smaller than the shift)
+   and clears there.
+ A frame drawn the console's way teaches tile height, picture height and surface; its second-tile
+ resolve repeats its clear below the tile, and frames are merged only once depth there has been
+ cleared. Logged every 5 s: EN tile merge 5 s: first-tile draws opened, second-tile draws left
+ out, drawn below, resolves read from below, resolves taken the console's way, and the learnt
+ sizes. Anti-aliasing and sample positions (0073) are untouched.
+ Not exact where a first-tile draw's own scissor ends inside the second tile (it is opened to the
+ bottom of the picture). Unproven on any title at the time of writing: needs pictures on and off.
+ Also: the 0113 count now runs only for EN_TILE_MERGE=count (it ran for any value).
+diff --git a/src/gpu/xenos/command_processor.cpp b/src/gpu/xenos/command_processor.cpp
+index 4b916de..67f2e40 100644
+--- a/src/gpu/xenos/command_processor.cpp
++++ b/src/gpu/xenos/command_processor.cpp
+@@ -1655,6 +1655,7 @@ bool CommandProcessor::ExecutePacketType3Draw(memory::RingBuffer* reader,
+     if (!(viz_query.viz_query_ena && viz_query.kill_pix_post_hi_z)) {
+       bool major_mode_explicit =
+           xenos::IsMajorModeExplicit(vgt_draw_initiator.major_mode, vgt_draw_initiator.prim_type);
++      en_draw_packet_ = reader->GetReadPtr();
+       draw_succeeded = IssueDraw(vgt_draw_initiator.prim_type, vgt_draw_initiator.num_indices,
+                                  is_indexed ? &index_buffer_info : nullptr, major_mode_explicit);
+       if (!draw_succeeded) {
+diff --git a/src/gpu/xenos/command_processor.h b/src/gpu/xenos/command_processor.h
+index 54cba0d..f9336da 100644
+--- a/src/gpu/xenos/command_processor.h
++++ b/src/gpu/xenos/command_processor.h
+@@ -407,6 +407,11 @@ class REX_GPU_XENOS_API CommandProcessor : public rex::NonCopyable {
+   u64 bin_select_ = 0xFFFFFFFFull;
+   u64 bin_mask_ = 0xFFFFFFFFull;
+ 
++  // SDK 0114: where the draw packet being issued lies in host memory. A title that draws its
++  // scene once per screen tile runs the same packets again for the second tile, so this names
++  // a draw across the tiles at no cost.
++  uintptr_t en_draw_packet_ = 0;
++
+   Shader* active_vertex_shader_ = nullptr;
+   Shader* active_pixel_shader_ = nullptr;
+ 
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 2e9ade4..9075172 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -3760,6 +3760,52 @@ Shader* VulkanCommandProcessor::LoadShader(xenos::ShaderType shader_type,
+   return pipeline_cache_->LoadShader(shader_type, host_address, dword_count);
+ }
+ 
++namespace {
++// SDK 0114, EN_TILE_MERGE=1 (default off). A 1280x720 surface with 2x does not fit the console's
++// EDRAM, so a title draws its scene once per screen tile: rows 0-511, a resolve, then the same
++// packets again with the window shifted up by 512 for rows 512-719, and a second resolve. The
++// host images are tall enough for the whole picture (1,024 rows at that pitch), so here the first
++// tile's draws are opened to all rows, the second tile's repeats are left out, and the second
++// tile's resolves read (and clear) from row 512 down. Anti-aliasing and sample positions are
++// untouched. A draw is known across the tiles by where its packet lies (en_draw_packet_).
++//   - A frame drawn the console's way teaches the tile height, the picture height and the
++//     surface; its second-tile resolve also clears the rows below the tile, and only once the
++//     depth there has been cleared are frames merged.
++//   - A second-tile draw with no first-tile twin (the title left it out of the first tile, it
++//     lies below it) is drawn, moved down by the tile height.
++//   - Not exact for a first-tile draw whose own scissor ends inside the second tile: it is opened
++//     to the bottom of the picture.
++struct EnTileMerge {
++  bool on = false;
++  u32 rows = 0;     // tile height: how far the second tile's window is shifted
++  u32 bottom = 0;   // picture height
++  u32 pitch = 0;
++  u32 msaa = 0;
++  bool clean = false;  // depth below the tile has been cleared
++  u64 frame = UINT64_MAX;
++  bool merged = false;  // this frame: a first-tile draw was opened
++  std::unordered_set<uintptr_t> first_tile;
++  u32 opened = 0, left_out = 0, moved = 0, resolves_moved = 0, resolves_learning = 0;
++  std::chrono::steady_clock::time_point logged = std::chrono::steady_clock::now();
++  void Frame(u64 current) {
++    if (frame != current) {
++      frame = current;
++      merged = false;
++      first_tile.clear();
++    }
++  }
++};
++EnTileMerge& EnTiles() {
++  static EnTileMerge tiles = [] {
++    EnTileMerge t;
++    const char* value = std::getenv("EN_TILE_MERGE");
++    t.on = value && value[0] == '1' && !value[1];
++    return t;
++  }();
++  return tiles;
++}
++}  // namespace
++
+ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index_count,
+                                        IndexBuffer* index_buffer_info, bool major_mode_explicit) {
+   rex::perf::EventTimer draw_timer(rex::perf::GetFrameEvents().draw_us, rex::perf::GetFrameEvents().draws);
+@@ -3870,6 +3916,55 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+   if (surface_pitch_is_zero && is_rasterization_done) {
+     return true;
+   }
++
++  // SDK 0114, EN_TILE_MERGE=1. 1: a first-tile draw, opened to all rows; 2: a second-tile draw
++  // with no first-tile twin, drawn below the first tile.
++  u32 en_tile_action = 0;
++  if (EnTileMerge& tiles = EnTiles(); tiles.on) {
++    tiles.Frame(frame_current_);
++    const auto tile_surface = regs.Get<xenos::reg::RB_SURFACE_INFO>();
++    if (tile_surface.msaa_samples != xenos::MSAASamples::k1X && is_rasterization_done) {
++      const i32 y_offset = regs.Get<xenos::reg::PA_SC_WINDOW_OFFSET>().window_y_offset;
++      const bool same_surface = tile_surface.surface_pitch == tiles.pitch &&
++                                static_cast<u32>(tile_surface.msaa_samples) == tiles.msaa;
++      if (y_offset == 0) {
++        if (tiles.clean && same_surface &&
++            regs.Get<xenos::reg::PA_SC_WINDOW_SCISSOR_BR>().br_y == tiles.rows &&
++            regs.Get<xenos::reg::PA_SC_WINDOW_SCISSOR_TL>().tl_y < tiles.rows) {
++          tiles.merged = true;
++          tiles.first_tile.insert(en_draw_packet_);
++          en_tile_action = 1;
++          ++tiles.opened;
++        }
++      } else if (y_offset < 0) {
++        const u32 rows = static_cast<u32>(-y_offset);
++        if (tiles.merged && same_surface && rows == tiles.rows) {
++          if (tiles.first_tile.count(en_draw_packet_)) {
++            ++tiles.left_out;
++            return true;
++          }
++          en_tile_action = 2;
++          ++tiles.moved;
++        } else {
++          // Drawn the console's way: learn from it.
++          draw_state::Scissor tile_scissor;
++          draw_state::GetScissor(regs, tile_scissor);
++          const u32 bottom = rows + tile_scissor.offset[1] + tile_scissor.extent[1];
++          if (tile_scissor.extent[1] && bottom <= rows * 2) {
++            if (tiles.rows != rows || !same_surface) {
++              tiles.rows = rows;
++              tiles.pitch = tile_surface.surface_pitch;
++              tiles.msaa = static_cast<u32>(tile_surface.msaa_samples);
++              tiles.bottom = bottom;
++              tiles.clean = false;
++            } else {
++              tiles.bottom = std::max(tiles.bottom, bottom);
++            }
++          }
++        }
++      }
++    }
++  }
+   VulkanShader* pixel_shader = nullptr;
+   if (is_rasterization_done) {
+     // The pixel shader is used only in kColorDepth mode, see xenos::EDRAMMode.
+@@ -4428,6 +4523,41 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+   u32 draw_resolution_scale_x = texture_cache_->GetDrawResolutionScaleX();
+   u32 draw_resolution_scale_y = texture_cache_->GetDrawResolutionScaleY();
+ 
++  // SDK 0114: the viewport and the scissor of a merged draw are worked out from the window the
++  // host draws it in. The render target update above saw the title's own window, so which target
++  // owns which EDRAM rows stays as the title has it.
++  const xenos::Register en_tile_registers[4] = {
++      xenos::Register::PA_SC_WINDOW_OFFSET, xenos::Register::PA_SC_WINDOW_SCISSOR_TL,
++      xenos::Register::PA_SC_WINDOW_SCISSOR_BR, xenos::Register::PA_SC_SCREEN_SCISSOR_BR};
++  u32 en_tile_saved[4];
++  if (en_tile_action) {
++    const EnTileMerge& tiles = EnTiles();
++    xenos::RegisterFile& tile_regs = *register_file_;
++    for (u32 i = 0; i < 4; ++i) {
++      en_tile_saved[i] = tile_regs[en_tile_registers[i]];
++    }
++    auto window_tl = regs.Get<xenos::reg::PA_SC_WINDOW_SCISSOR_TL>();
++    auto window_br = regs.Get<xenos::reg::PA_SC_WINDOW_SCISSOR_BR>();
++    auto screen_br = regs.Get<xenos::reg::PA_SC_SCREEN_SCISSOR_BR>();
++    if (en_tile_action == 1) {
++      window_br.br_y = tiles.bottom;
++    } else {
++      auto window_offset = regs.Get<xenos::reg::PA_SC_WINDOW_OFFSET>();
++      window_offset.window_y_offset = 0;
++      tile_regs[xenos::Register::PA_SC_WINDOW_OFFSET] = window_offset.value;
++      if (window_tl.window_offset_disable) {
++        window_tl.tl_y = window_tl.tl_y + tiles.rows;
++        window_br.br_y = window_br.br_y + tiles.rows;
++      }
++    }
++    if (static_cast<u32>(screen_br.br_y) < tiles.bottom) {
++      screen_br.br_y = tiles.bottom;
++    }
++    tile_regs[xenos::Register::PA_SC_WINDOW_SCISSOR_TL] = window_tl.value;
++    tile_regs[xenos::Register::PA_SC_WINDOW_SCISSOR_BR] = window_br.value;
++    tile_regs[xenos::Register::PA_SC_SCREEN_SCISSOR_BR] = screen_br.value;
++  }
++
+   draw_state::HostViewport viewport_info;
+   // maxViewportDimensions alone suffices since viewportBoundsRange[1] is at least twice as large.
+   draw_state::GetHostViewport(
+@@ -4439,6 +4569,13 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+ 
+   UpdateDynamicState(viewport_info, primitive_polygonal, normalized_depth_control);
+ 
++  if (en_tile_action) {
++    xenos::RegisterFile& tile_regs = *register_file_;
++    for (u32 i = 0; i < 4; ++i) {
++      tile_regs[en_tile_registers[i]] = en_tile_saved[i];
++    }
++  }
++
+   auto vgt_draw_initiator = regs.Get<xenos::reg::VGT_DRAW_INITIATOR>();
+ 
+   // The shader loads the guest 32 bit vertex index itself when the host lacks 32 bit indices.
+@@ -4484,7 +4621,7 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     // of the same frame. A match is a draw the host could have drawn once over all rows.
+     static const bool en_tile_count = [] {
+       const char* value = std::getenv("EN_TILE_MERGE");
+-      return value && *value && *value != '0';
++      return value && std::strcmp(value, "count") == 0;
+     }();
+     if (en_tile_count &&
+         regs.Get<xenos::reg::RB_SURFACE_INFO>().msaa_samples != xenos::MSAASamples::k1X) {
+@@ -5180,15 +5317,58 @@ bool VulkanCommandProcessor::IssueCopy() {
+         tregs.Get<u32>(xenos::Register::RB_COLOR_CLEAR));
+   }
+ 
++  // SDK 0114, EN_TILE_MERGE=1: a resolve of the second tile (the window is shifted). In a merged
++  // frame it reads and clears from below the first tile; in a frame drawn the console's way its
++  // clear is repeated there, and once depth has been cleared there frames may be merged.
++  u32 en_tile_resolve = 0;
++  EnTileMerge& tiles = EnTiles();
++  if (tiles.on) {
++    tiles.Frame(frame_current_);
++    const xenos::RegisterFile& tile_regs = *register_file_;
++    const auto tile_surface = tile_regs.Get<xenos::reg::RB_SURFACE_INFO>();
++    const i32 y_offset = tile_regs.Get<xenos::reg::PA_SC_WINDOW_OFFSET>().window_y_offset;
++    if (y_offset < 0 && tiles.rows && static_cast<u32>(-y_offset) == tiles.rows &&
++        tile_surface.msaa_samples != xenos::MSAASamples::k1X &&
++        tile_surface.surface_pitch == tiles.pitch &&
++        static_cast<u32>(tile_surface.msaa_samples) == tiles.msaa) {
++      if (tiles.merged) {
++        en_tile_resolve = 1;
++        ++tiles.resolves_moved;
++        render_target_cache_->EnSetNextResolveTileRows(tiles.rows, 0);
++      } else {
++        en_tile_resolve = 2;
++        ++tiles.resolves_learning;
++        render_target_cache_->EnSetNextResolveTileRows(0, tiles.rows);
++      }
++    }
++    const auto tile_now = std::chrono::steady_clock::now();
++    if (tile_now - tiles.logged > std::chrono::seconds(5)) {
++      tiles.logged = tile_now;
++      REXGPU_INFO("EN tile merge 5 s: {} first-tile draws opened to all rows, {} second-tile draws "
++                  "left out, {} drawn below the first tile, {} second-tile resolves read from below, "
++                  "{} taken the console's way | tile {} rows, picture {} rows, pitch {}, rows below "
++                  "the tile {}",
++                  tiles.opened, tiles.left_out, tiles.moved, tiles.resolves_moved,
++                  tiles.resolves_learning, tiles.rows, tiles.bottom, tiles.pitch,
++                  tiles.clean ? "clean" : "not cleared yet");
++      tiles.opened = tiles.left_out = tiles.moved = tiles.resolves_moved = tiles.resolves_learning = 0;
++    }
++  }
++
+   ReadbackResolveMode readback_mode =
+       GetReadbackResolveMode(GetVulkanSettings().readback_resolve.Get());
++  bool copy_result;
+   if (readback_mode == ReadbackResolveMode::kDisabled) {
+     u32 written_address, written_length;
+-    return render_target_cache_->Resolve(physical_memory_, *shared_memory_, *texture_cache_,
+-                                         written_address, written_length);
++    copy_result = render_target_cache_->Resolve(physical_memory_, *shared_memory_, *texture_cache_,
++                                                written_address, written_length);
++  } else {
++    copy_result = IssueCopyReadbackResolvePath();
+   }
+-
+-  return IssueCopyReadbackResolvePath();
++  if (en_tile_resolve == 2 && (render_target_cache_->EnLastResolveCleared() & 1)) {
++    tiles.clean = true;
++  }
++  return copy_result;
+ }
+ 
+ bool VulkanCommandProcessor::IssueCopyReadbackResolvePath() {
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.cpp b/src/gpu/xenos/vulkan/render_target_cache.cpp
+index 73aa989..68d45bb 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.cpp
++++ b/src/gpu/xenos/vulkan/render_target_cache.cpp
+@@ -1160,6 +1160,13 @@ bool VulkanRenderTargetCache::Resolve(IPhysicalMemory& memory, VulkanSharedMemor
+   written_address_out = 0;
+   written_length_out = 0;
+ 
++  // SDK 0114: see EnSetNextResolveTileRows. Taken once, whatever this resolve turns out to be.
++  const u32 en_shift_rows = en_resolve_shift_rows_;
++  const u32 en_extra_clear_rows = en_resolve_extra_clear_rows_;
++  en_resolve_shift_rows_ = 0;
++  en_resolve_extra_clear_rows_ = 0;
++  en_resolve_cleared_ = 0;
++
+   bool draw_resolution_scaled = IsDrawResolutionScaled();
+ 
+   draw_state::ResolveRequest resolve_info;
+@@ -1192,6 +1199,7 @@ bool VulkanRenderTargetCache::Resolve(IPhysicalMemory& memory, VulkanSharedMemor
+           draw_state::kResolveCopyShaderInfo[static_cast<size_t>(copy_shader)];
+       bool direct_resolved = false;
+       if (GetPath() == Path::kHostRenderTargets) {
++        en_dump_shift_rows_ = en_shift_rows;
+         if (command_processor_.GetXenosSettings().direct_host_resolve.Get()) {
+           direct_resolved = TryDirectResolve(resolve_info, copy_shader, draw_resolution_scaled);
+           if (direct_resolved) {
+@@ -1233,6 +1241,7 @@ bool VulkanRenderTargetCache::Resolve(IPhysicalMemory& memory, VulkanSharedMemor
+                         "VulkanRenderTargetCache: Failed to dump host render targets for resolve");
+           }
+         }
++        en_dump_shift_rows_ = 0;
+       }
+ 
+       u32 copy_dest_range_unscaled = resolve_info.copy_dest_extent_start -
+@@ -1349,8 +1358,19 @@ bool VulkanRenderTargetCache::Resolve(IPhysicalMemory& memory, VulkanSharedMemor
+           clear_values[0] = resolve_info.rb_depth_clear;
+           clear_values[1] = resolve_info.rb_color_clear |
+                             (static_cast<u64>(resolve_info.rb_color_clear_lo) << 32);
++          // SDK 0114: a merged frame's second tile lies en_shift_rows lower, clear it there (the
++          // rows the title names were cleared by the first tile's resolve and not drawn since).
++          clear_rectangle.y_pixels += en_shift_rows;
+           PerformTransfersAndResolveClears(2, clear_render_targets, clear_transfers_, clear_values,
+                                            &clear_rectangle);
++          if (en_extra_clear_rows) {
++            Transfer::Rectangle extra_rectangle = clear_rectangle;
++            extra_rectangle.y_pixels += en_extra_clear_rows;
++            const std::vector<Transfer> no_transfers[2];
++            PerformTransfersAndResolveClears(2, clear_render_targets, no_transfers, clear_values,
++                                             &extra_rectangle);
++          }
++          en_resolve_cleared_ = (clear_render_targets[0] ? 1u : 0u) | (clear_render_targets[1] ? 2u : 0u);
+         }
+         cleared = true;
+       } break;
+@@ -5945,11 +5965,26 @@ bool VulkanRenderTargetCache::DumpRenderTargets(u32 dump_base, u32 dump_row_leng
+ 
+     DumpOffsets offsets;
+     offsets.source_base_tiles = rt_key.base_tiles;
++    // SDK 0114: read the image en_dump_shift_rows_ rows lower than the tiles being written say.
++    // The shader takes the source tile as (first tile + index) - base, so the shift comes off the
++    // base; where the base is smaller than the shift, a whole turn of the EDRAM is added to both
++    // (the destination index is wrapped by the shader, the base field stays within its 11 bits).
++    u32 en_first_tile_add = 0;
++    if (en_dump_shift_rows_ && rt_key.msaa_samples != xenos::MSAASamples::k1X) {
++      const u32 shift_tiles =
++          ((en_dump_shift_rows_ << 1) / xenos::kEDRAMTileHeightSamples) * rt_key.GetPitchTiles();
++      if (rt_key.base_tiles >= shift_tiles) {
++        offsets.source_base_tiles = rt_key.base_tiles - shift_tiles;
++      } else if (shift_tiles <= xenos::kEDRAMTileCount) {
++        offsets.source_base_tiles = rt_key.base_tiles + xenos::kEDRAMTileCount - shift_tiles;
++        en_first_tile_add = xenos::kEDRAMTileCount;
++      }
++    }
+     ResolveCopyDumpRectangle::Dispatch dispatches[ResolveCopyDumpRectangle::kMaxDispatches];
+     u32 dispatch_count = rectangle.GetDispatches(dump_pitch, dump_row_length_used, dispatches);
+     for (u32 i = 0; i < dispatch_count; ++i) {
+       const ResolveCopyDumpRectangle::Dispatch& dispatch = dispatches[i];
+-      offsets.dispatch_first_tile = dump_base + dispatch.offset;
++      offsets.dispatch_first_tile = dump_base + dispatch.offset + en_first_tile_add;
+       if (last_offsets != offsets) {
+         last_offsets = offsets;
+         offsets_bound = false;
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.h b/src/gpu/xenos/vulkan/render_target_cache.h
+index c9c24e3..6a813e8 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.h
++++ b/src/gpu/xenos/vulkan/render_target_cache.h
+@@ -109,6 +109,20 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
+                VulkanTextureCache& texture_cache, u32& written_address_out,
+                u32& written_length_out);
+ 
++  /**
++   * SDK 0114 (EN_TILE_MERGE=1), for the next Resolve only. shift_rows: the second screen tile was
++   * drawn below the first in the host images (rows shift_rows and up) instead of over it, so the
++   * copy reads from there and the clear lands there. extra_clear_rows: the tile was drawn the
++   * console's way; the clear is repeated that many rows lower, so the rows a merged frame draws
++   * the second tile into start out clean.
++   */
++  void EnSetNextResolveTileRows(u32 shift_rows, u32 extra_clear_rows) {
++    en_resolve_shift_rows_ = shift_rows;
++    en_resolve_extra_clear_rows_ = extra_clear_rows;
++  }
++  /** Bit 0: the last Resolve cleared depth, bit 1: colour. */
++  u32 EnLastResolveCleared() const { return en_resolve_cleared_; }
++
+   bool Update(bool is_rasterization_done, xenos::reg::RB_DEPTHCONTROL normalized_depth_control,
+               u32 normalized_color_mask, const Shader& vertex_shader) override;
+   using RenderTargetCache::IsMsaaClearQuadForSingleSample;
+@@ -907,6 +921,11 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
+   u64 direct_resolve_success_count_ = 0;
+   u64 direct_resolve_fallback_count_ = 0;
+ 
++  u32 en_resolve_shift_rows_ = 0;
++  u32 en_resolve_extra_clear_rows_ = 0;
++  u32 en_resolve_cleared_ = 0;
++  u32 en_dump_shift_rows_ = 0;
++
+   VkRenderPass fsi_render_pass_ = VK_NULL_HANDLE;
+   Framebuffer fsi_framebuffer_;
+ 

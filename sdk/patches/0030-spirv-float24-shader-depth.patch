@@ -1,0 +1,43 @@
+Subject: SPIR-V: depth written by a pixel shader into a float24 buffer is halved like rasterized depth
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-29. The rule is the one the SDK's own DXBC
+ translator applies (CompletePixelShaderDSVDepthTo24Bit); the SPIR-V code here is ours.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: With host render targets a D24FS8 buffer holds guest depth 0...1 as host depth 0...0.5
+ (GetHostViewport halves the viewport depth range). That covers depth from rasterization. Depth
+ a pixel shader writes itself went into the buffer unscaled on Vulkan unless
+ depth_float24_convert_in_pixel_shader was on, so it was twice too large: with the game's
+ reversed depth, much too near, and clamped at the near end. Gears of War 3 builds the
+ quarter-size depth buffer it runs its occlusion queries against exactly this way (a full
+ screen draw that writes depth), so with real queries visible characters were reported hidden
+ and light glows vanished or stayed regardless of what stood in front of them. Seen on the PC
+ build in the cutscene that opens Act III chapter 1: with this change and real queries the
+ characters are all drawn and a headlight behind a body no longer glows through it.
+
+diff --git a/src/gpu/xenos/pipeline/shader/spirv_translator_rb.cpp b/src/gpu/xenos/pipeline/shader/spirv_translator_rb.cpp
+index 83a498b..e401bcf 100644
+--- a/src/gpu/xenos/pipeline/shader/spirv_translator_rb.cpp
++++ b/src/gpu/xenos/pipeline/shader/spirv_translator_rb.cpp
+@@ -1234,6 +1234,22 @@ void SPIRVShaderTranslator::CompleteFragmentShaderInMain() {
+       depth = SPIRVShaderTranslator::Depth20e4To32(*builder_, depth_float24, 0, true, false,
+                                                    ext_inst_glsl_std_450_);
+       builder_->createStore(depth, output_fragment_depth_);
++    } else if (GetCurrentShader().IsDepthWritten()) {
++      // Float24 depth is kept in the host buffer as 0...0.5 (GetHostViewport halves the viewport
++      // depth range). The viewport does that for rasterized depth only, so depth the shader
++      // writes itself is halved here, as the DXBC translator does.
++      spv::Id depth = builder_->createLoad(output_fragment_depth_, spv::NoPrecision);
++      spv::Id depth_is_float24 = builder_->createBinOp(
++          spv::OpINotEqual, type_bool,
++          builder_->createBinOp(spv::OpBitwiseAnd, type_uint, main_system_constant_flags_,
++                                builder_->makeUintConstant(kSysFlagDepthFloat24)),
++          const_uint_0_);
++      depth = builder_->createTriOp(
++          spv::OpSelect, type_float, depth_is_float24,
++          builder_->CreateNoContractionBinOp(spv::OpFMul, type_float, depth,
++                                             builder_->makeFloatConstant(0.5f)),
++          depth);
++      builder_->createStore(depth, output_fragment_depth_);
+     }
+   }
+ 

@@ -1,0 +1,55 @@
+# Character shadows across the four games (think tank, started 2026-11-30)
+
+Owner's request: Gears 1 and 2 show the same shadow faults; all four sessions look at them together, Gears 3 leads and owns the SDK fixes. This file holds the shared evidence, the hypotheses and who tests what. Each game's own notes keep the detail.
+
+## Cause found (2026-12-01, Gears 1 leading)
+
+The black triangles on faces and backs in Gears 1 and Gears 2 come from **where the host puts its two 2x MSAA samples**.
+
+- The game draws its depth pass with 2x MSAA and its viewport moved by exactly a quarter pixel (Gears 1, one frame: `PA_CL_VPORT_XOFFSET` 639.75 and `YOFFSET` 360.25 for the 2x pass, 640 and 360 for the 1x passes on the same mesh, everything else equal). That puts one console sample exactly on the 1x pixel centre. It then resolves that sample, restores it into the 1x depth buffer and tests the 1x passes against it with a margin of 1e-6.
+- The console's 2x pair is the anti-diagonal: guest sample 0 at (0.25, 0.75) in the pixel (lower left), guest sample 1 at (0.75, 0.25). The host used the Direct3D 10 / Vulkan standard pair, (0.25, 0.25) and (0.75, 0.75): the same pair mirrored in y. So the sample the game had aimed at the centre sat half a pixel above it, and the 1x passes failed the depth test on slopes.
+- Proof (PC, the back shot, no bias, no centring, no shift, `VK_EXT_sample_locations`): the anti-diagonal pair is completely clean; the standard pair and a vertical pair through the same code are faulty (`captures\gow1-sloc-v2-sheet.png`). The ruler measurements before it fit the same picture: with 0041's mean the clean 1x shift was (-0.25, +0.25), without it (0, +0.5).
+
+- Gears 2 (PC, same diagnostic and positions, no slope, slack or nudge): hospital close-up clean (mean luma 48.3 against 43.9) and the Leviathan close-up clean (Marcus, Dom and Hoffman), with the standard-position control reproducing the fault; nothing left on animated characters (`captures\gow2-sloc-20261201-135730`, `-140310`).
+
+What this retires: SDK 0041's mean of the two samples (it moved the value to the pixel centre of the wrong pair) and the slope bias 0056 as the Gears 1 stopgap, once the fix is verified on the Thor. What was ruled out on the way: ulps and float24, the restore's filtering and texel choice (all eight half-texel shifts), the restore's stencil (always passes), the 2x-to-1x ownership transfers (faithful), a half-height 2x pass, Gears 2's "two poses" (stale bone rows).
+
+State: the diagnostic (`private/work/gow1-sloc-v2.diff`) is being reworked by Gears 1 into an SDK patch (`gpu.vulkan.xenos_2x_sample_locations`, device checks, fallback to today's behaviour). To do: chapter 39 faces and Gears 2's hospital close-up on the PC, the 2x-as-4x path, antialiased edges before/after, then the Thor (Turnip must support the extension for 2 samples; not yet checked).
+
+## The faults
+
+| Game | Fault | Where seen |
+|---|---|---|
+| Gears 1 | Black saw-toothed triangles on faces and armour (light-environment shadow) | PC and Thor; ch39 close-ups |
+| Gears 1 | Wrong shadows on Dom's back, prison opening (ch37) | Thor, owner; no capture yet |
+| Gears 1 | The Corpser at the end of the prison break looks wrong (shadows/shaders) | Thor, owner; no capture yet |
+| Gears 2 | Saw-teeth on faces, black blocks on cutscene characters, the back of Marcus's head black (map 17, Leviathan) | PC (`captures\gow2-owner-pc-shadow-20261130.png`) |
+| Judgment | none: no teeth or black patches in 138 lights-sweep views and the Act III runs | PC, Thor by eye |
+| Gears 3 | none known on faces | |
+
+## What is settled
+
+- **Mechanism (Gears 1 and Gears 2, same structure):** the scene's depth pass is drawn with 2x MSAA (two predicated tiles), resolved from sample 0 (copy_control `00000204`), and written back into a 1x depth buffer by a full-screen restore whose pixel shader writes `oDepth = resolved - 1e-6` (Gears 1 `BC4A68564BF7D00C`, Gears 2 `E9E3FEBA4586548E`; reversed Z, no polygon offset). The lit passes are 1x, `zfunc GEQUAL`, no depth write. Where the restored depth is nearer than the lit pass's own rasterised depth, whole triangles lose their lighting. Turning every GEQUAL-no-write draw into ALWAYS (diag10, `EN_GEQUAL_ALWAYS=1`) removes the teeth in both games (Gears 2 hospital close-up: mean luma 42.7 to 63.0).
+- **Gears 1's gap is sub-pixel:** the 2x sample sits a quarter pixel off the 1x pixel centre. SDK 0041 (`gpu.vulkan.depth_2x_centre`, mean of the two host samples when 2x depth is stored to EDRAM) clears the faces on the PC; small notches remain in creases.
+- **Gears 2's gap is mostly constant, not sub-pixel:** the mean of the samples makes it worse; a nudge of -1e-4 on the restore is needed with or without the mean. Gears 2 finds the same mesh skinned with two different bone palettes in one frame (depth draw vs lit draw; same VS layout, bones at `c[12+a0]`, so not a register-layout artefact), both written by the game's CPU side as inline constants.
+- **Judgment is the reference pattern:** 1x depth pre-pass (msaa 0), lit passes GEQUAL against that same 1x depth, no restore into the scene depth (its only shader-written depth is a half-size copy for effects). No teeth.
+
+## Hypotheses and tests
+
+| H | Hypothesis | Test | Who | State |
+|---|---|---|---|---|
+| H1 | All the faults are lit passes depth-tested against depth that is not their own (2x restore, or another pose) | diag10 on each open fault: Dom's back and the Corpser (Gears 1), the black head (Gears 2) | Gears 1, Gears 2 | **Dom's back: yes** (PC, 0041 on, 70% brightness: ALWAYS removes the patches, `captures\gow1-h1-back-geq-vs-always.png`). Corpser and Gears 2's head: running |
+| H2 | Turnip adds a depth mismatch for shader-written depth then GEQUAL (LRZ hierarchical depth or UBWC compression); explains 0041 only partly working on the Thor | Thor, Gears 1 ch37 + ch39 with `TU_DEBUG` = default / nolrz / noubwc / sysmem | Gears 3 | **ruled out**: the prologue close-up (ch37-a11) shows the same large triangles on Dom's back and Marcus in all four (`captures\gow1-thor-sweep-20261130-210039`, `-210608`, `-211407`, `-211946`) |
+| H3 | Turnip's 2x sample positions are not the standard ones, so 0041's mean is not the pixel centre there | `--gpu.xenos.native_2x_msaa=false` (4x emulation, other positions) | Gears 3 | **ruled out**: same picture (`-212536`) |
+| H6 | The restore reads the neighbouring pixel's depth: it is drawn with `PA_SU_VTX_CNTL` 5 (half-pixel centre; every other pass 4) and point-samples tf0, so its uv can land on texel edges and pick a whole-pixel depth step on steep slopes (backs, armour). Fits: the back fault shows on the PC with 0041; Gears 1's earlier +1 texel shift moved the triangles to the other side of the face; the measured gap is about one pixel's depth step | `EN_TFETCH_SHIFT` on the restore by ±0.5 texel in x and y, 0041 on and off, fresh cache root; then ch39 faces with the winning shift | Gears 1 | running |
+| H4 | Gears 2's depth and lit passes skin with two poses (game side) | per-draw constants, VB/IB addresses and a few vertices decoded through each draw's constants; call chain of the two constant uploads (DRAWTRACE) | Gears 2 (Gears 1 the same check on ch39) | to do |
+| H4b | If H4 holds: a runtime wait or fence returning early lets the game thread update bones between the passes | audit KeWaitForSingleObject/Multiple timeouts, events, alertable waits, lwarx/stwcx emulation | Gears 3 | to do |
+| H4 result | **Gears 2, PC hospital close-up (gow2_137.log):** same IB/VB and bone layout (`c[12..14+a0]`, stride 3) for depth and lit draws; static meshes identical, animated ones (Marcus, Anya, three soldiers) differ. The palettes **cycle through a small set** (lit pass period 3, depth pass about 5 over 8 frames, matching only in some frames), and in one frame the call paths via `827039E8`/`826FEFA0` flush another pose than those via `8272A924`/`8273B0D4`/`823534E8` (all through the mesh-draw step `sub_82703D50` into `sub_82812CE0`). Reading: each pass picks its pose from a ring of stored poses by its own index (a frame or fence counter), not a pose overwritten mid-frame | per-pass draw arguments of `sub_82703D50` (vertex factory, bone array pointer); Gears 3 looks at what could make two counters disagree (performance-counter frame numbers, interlocked counters, the D3D fence value at device+10908 that the command processor writes back) | Gears 2, Gears 3 | running |
+| 0052 check | Does the slack reach the draws? | SDK 0053 `EN_LOG_DEPTH_BIAS=1`: Gears 3 Act III, slack 4: about 940 depth-test-only draws per 5 s, all given it. Gears 1 at slack 100000 saw no change at all on the back (no bleed-through), so either its build did not run the 0052 runtime or the gap there is far over 6e-3; Gears 1 traces it with 0053 | Gears 1 | running |
+| H7 | **Lead (2026-11-30, 22:30):** the depth the lit passes test against is written by other vertex shaders than the lit pass's own (Gears 1, Marcus's body, one frame: base 2x pass VS `88D904E2DD3C7E35`, a 1x depth-writing pass VS `5148063C48508855`, lit VS `5EF1F63A66FBB87E`; same vertex buffer, no polygon offset). Their skinning sums the four bone terms in a different order and arranges the world/view-projection tail differently, so float32 positions differ by a few ulps per vertex and whole triangles fail GEQUAL. On the 360 both depths were float24 and compared in float24, which swallowed those differences; the host keeps D32_SFLOAT | SDK 0052 `gpu.vulkan.depth_test_only_slack` = 1/4/16/64; `--gpu.xenos.depth_float24_convert_in_pixel_shader=true` (with 0041 on) | Gears 1 | running |
+| H7 result | **Not ulps: a half-pixel offset (Gears 1, PC, 70% brightness, 0041 on, 2026-11-30 late).** Gears 1's palettes are identical in every pass and frame (not Gears 2's two poses). The black triangles are where the 1x depth pass `5148` (#570, GEQUAL with write) fails against the restored 2x depth, and every later pass with it. Constant slack (0052, each value confirmed by 0053's log): 4 and 64 no change, 1000 mostly clear, 20000 clean. Slope-scaled slack (0056): P=25 half clear, **P=50 clean**, 100/200 clean without visible bleed-through. 2x emulated as 4x and float24 conversion keep the fault. So the restored depth sits about half a pixel off where the 1x passes rasterise: a coordinate convention of one pass. Earlier "slack does nothing" results were void (a run-script bug dropped single options) | Rerun `half_pixel_offset=false`; check the fault against the 2x pass's tile split at row 512 (`PA_SC_WINDOW_OFFSET`); then find the spot in the SDK. Interim: `--gpu.vulkan.depth_test_only_slope_percent=50` as a gow1 pack argument once ch39 and a few chapters show no bleed-through | Gears 1, Gears 3 | running |
+| H5 | Judgment avoids it by design | frame trace of a face close-up | Judgment | done: yes (see above) |
+
+## Side notes from the round
+
+- Judgment: on the 0001-0047 PC host the moving shader sweep lost the GPU once in Act III section 6 (NVIDIA only so far, like Act I sections 4 and 6 before); to keep in mind for 0044-0047.

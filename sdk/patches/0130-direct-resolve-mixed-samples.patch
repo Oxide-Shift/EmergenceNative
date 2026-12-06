@@ -1,0 +1,145 @@
+Subject: direct resolve over render targets of different sample counts; log of rejected spans
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-05. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The several-target spans 0129 was written for (Judgment's plaza and title, and Gears 3's
+ menus: colour 8888 -> k_8_8_8_8 at 1280x720, also float depth) are held by targets of one base,
+ pitch and format but different sample counts: a 1x target and a 4x target each holding some
+ rows, every tile held. A single-sample resolve reads every sample of those tiles as a pixel,
+ whichever target holds them. The staging texel's place is now taken by how the resolve reads
+ the surface (DumpPipelineKey::en_resolve_2x), not by the target's own sample count, so with
+ EN_DIRECT_RESOLVE_SEVERAL=1 a 2x or 4x target's dump writes its samples as the pixels the
+ resolve takes them for; the same-sample-count condition is dropped (format and depth or colour
+ must still agree, every tile must be held). Without the switch nothing changes. The first 24
+ spans still rejected are logged with their targets ("EN direct resolve several").
+ PC, Gears 3 intro and main menu with the switch: "over several targets" 0, pictures right.
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.cpp b/src/gpu/xenos/vulkan/render_target_cache.cpp
+index f1a2ba9..ee52908 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.cpp
++++ b/src/gpu/xenos/vulkan/render_target_cache.cpp
+@@ -102,6 +102,14 @@ struct EnTransferLog {
+   u64 pixels[3] = {};
+ };
+ EnTransferLog en_transfer_log_;
++// SDK 0129/0130, EN_DIRECT_RESOLVE_SEVERAL=1.
++bool EnDirectSeveral() {
++  static const bool on = [] {
++    const char* v = std::getenv("EN_DIRECT_RESOLVE_SEVERAL");
++    return v && v[0] == '1';
++  }();
++  return on;
++}
+ // SDK 0127: prepared direct resolves the dump did not write: nothing to dump, several targets,
+ // a target not suited.
+ u64 en_direct_dump_miss[3] = {};
+@@ -1360,6 +1368,7 @@ bool VulkanRenderTargetCache::Resolve(IPhysicalMemory& memory, VulkanSharedMemor
+             const u32 y_scale_log2 =
+                 3 + static_cast<u32>(source.msaa_samples >= xenos::MSAASamples::k2X);
+             en_direct_.texel = texel;
++            en_direct_.source_msaa = static_cast<u32>(source.msaa_samples);
+             en_direct_.sample = source.msaa_samples == xenos::MSAASamples::k2X ? select : 0;
+             en_direct_.width = width;
+             en_direct_.height = height;
+@@ -6081,7 +6090,10 @@ VkPipeline VulkanRenderTargetCache::GetDumpPipeline(DumpPipelineKey key) {
+     spv::Id en_height =
+         builder.createBinOp(spv::OpShiftRightLogical, type_uint, en_size, const_uint_16_bits);
+     spv::Id en_inside = spv::NoResult;
+-    if (source_is_multisampled) {
++    // SDK 0130: by how the resolve reads the surface, not by the target's own sample count: a
++    // single-sample resolve takes every sample of the tiles as a pixel, also where a 2x or 4x
++    // target holds them.
++    if (key.en_resolve_2x) {
+       spv::Id const_uint_1 = builder.makeUintConstant(1);
+       en_pixel_y = builder.createBinOp(spv::OpShiftRightLogical, type_uint, en_sample_y, const_uint_1);
+       // Only the guest sample the resolve copies (2x: the row's parity).
+@@ -6272,11 +6284,7 @@ bool VulkanRenderTargetCache::DumpRenderTargets(u32 dump_base, u32 dump_row_leng
+       ++en_direct_dump_miss[0];
+       en_direct_last[2] = en_direct_at_hand;
+     } else if (dump_rectangles_.size() != 1) {
+-      static const bool en_several_on = [] {
+-        const char* v = std::getenv("EN_DIRECT_RESOLVE_SEVERAL");
+-        return v && v[0] == '1';
+-      }();
+-      if (en_several_on) {
++      if (EnDirectSeveral()) {
+         const RenderTargetKey first_key =
+             static_cast<VulkanRenderTarget*>(dump_rectangles_.front().render_target)->GetKey();
+         u64 tiles = 0;
+@@ -6284,10 +6292,8 @@ bool VulkanRenderTargetCache::DumpRenderTargets(u32 dump_base, u32 dump_row_leng
+         for (const ResolveCopyDumpRectangle& rectangle : dump_rectangles_) {
+           const RenderTargetKey key =
+               static_cast<VulkanRenderTarget*>(rectangle.render_target)->GetKey();
+-          if (key.is_depth != first_key.is_depth || key.msaa_samples != first_key.msaa_samples ||
+-              key.resource_format != first_key.resource_format) {
++          if (key.is_depth != first_key.is_depth || key.resource_format != first_key.resource_format) {
+             en_several = false;
+-            break;
+           }
+           ResolveCopyDumpRectangle::Dispatch dispatches[ResolveCopyDumpRectangle::kMaxDispatches];
+           const u32 count = rectangle.GetDispatches(dump_pitch, dump_row_length_used, dispatches);
+@@ -6296,6 +6302,26 @@ bool VulkanRenderTargetCache::DumpRenderTargets(u32 dump_base, u32 dump_row_leng
+           }
+         }
+         en_several = en_several && tiles == u64(dump_rows) * dump_row_length_used;
++        static u32 en_several_logged = 0;
++        if (!en_several && en_several_logged < 24) {
++          // SDK 0130: why not, for the first few: the targets found on the span.
++          ++en_several_logged;
++          std::string text;
++          for (const ResolveCopyDumpRectangle& rectangle : dump_rectangles_) {
++            const RenderTargetKey key =
++                static_cast<VulkanRenderTarget*>(rectangle.render_target)->GetKey();
++            text += std::format(
++                " | {} base {} pitch {} format {} msaa {} rows {}+{} first from {} last to {}",
++                key.is_depth ? "depth" : "colour", static_cast<u32>(key.base_tiles),
++                key.GetPitchTiles(), static_cast<u32>(key.resource_format),
++                static_cast<u32>(key.msaa_samples), rectangle.row_first, rectangle.rows,
++                rectangle.row_first_start, rectangle.row_last_end);
++          }
++          REXGPU_INFO("EN direct resolve several: [{}] span base {} pitch {} rows {} row length {}, "
++                      "tiles held {} of {}{}",
++                      EnDirectKindText(en_direct_at_hand), dump_base, dump_pitch, dump_rows,
++                      dump_row_length_used, tiles, u64(dump_rows) * dump_row_length_used, text);
++        }
+       }
+       if (!en_several) {
+         ++en_direct_dump_miss[1];
+@@ -6339,9 +6365,15 @@ bool VulkanRenderTargetCache::DumpRenderTargets(u32 dump_base, u32 dump_row_leng
+     if (en_direct_.texel && (dump_rectangles_.size() == 1 || en_several) &&
+         en_dump_pipeline_layout_texels_color_ != VK_NULL_HANDLE &&
+         (en_direct_.texel <= 2) == static_cast<bool>(rt_key.is_depth) &&
+-        rt_key.msaa_samples <= xenos::MSAASamples::k2X && !rt_key.Is64bpp()) {
++        ((rt_key.msaa_samples <= xenos::MSAASamples::k2X &&
++          (static_cast<u32>(rt_key.msaa_samples) == en_direct_.source_msaa || !EnDirectSeveral())) ||
++         EnDirectSeveral()) &&
++        !rt_key.Is64bpp()) {
+       pipeline_key.en_texel = en_direct_.texel;
+       pipeline_key.en_sample = en_direct_.sample;
++      pipeline_key.en_resolve_2x =
++          EnDirectSeveral() ? en_direct_.source_msaa == static_cast<u32>(xenos::MSAASamples::k2X)
++                            : rt_key.msaa_samples != xenos::MSAASamples::k1X;
+       ++en_texel_invocations;
+     } else if (en_direct_.texel && (dump_rectangles_.size() == 1 || en_several)) {
+       ++en_direct_dump_miss[2];
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.h b/src/gpu/xenos/vulkan/render_target_cache.h
+index 0257271..b06e662 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.h
++++ b/src/gpu/xenos/vulkan/render_target_cache.h
+@@ -672,6 +672,9 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
+       u32 en_texel : 3;
+       /** SDK 0124: the guest sample written for a 2x source. */
+       u32 en_sample : 1;
++      /** SDK 0130: the resolve reads a 2x surface (rows in pairs, en_sample picks one), whatever
++       * the sample count of the render target that holds the tiles. */
++      u32 en_resolve_2x : 1;
+     };
+ 
+     DumpPipelineKey() : key(0) { REX_STATIC_ASSERT_SIZE(*this, sizeof(key)); }
+@@ -946,6 +949,7 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
+   struct EnDirect {
+     u32 texel = 0;   // DumpPipelineKey::en_texel, 0 = nothing
+     u32 sample = 0;
++    u32 source_msaa = 0;  // SDK 0130: the sample count the resolve reads the surface with
+     u32 width = 0, height = 0;        // the resolve rectangle, pixels
+     u32 origin_x = 0, origin_y = 0;   // within the span's first tile, samples
+     VkDescriptorSet staging_set = VK_NULL_HANDLE;

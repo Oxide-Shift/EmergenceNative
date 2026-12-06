@@ -1,0 +1,140 @@
+Subject: texture loads split by cause, and EN_LOG_TEXLOADS
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: "textures loaded" in the EN work line (0117) could not show the title's texture
+ streaming, because every resolve is read back as a texture load and that steady 15-30 a frame
+ swamps it (Gears 2, Thor: 2,100-3,300 loads per 5 s standing still, 0 new). The page watch
+ already tells a texture whether the write that outdated it was the GPU's (a resolve) or the
+ title's; the texture now keeps that, and loads after a resolve are counted apart: the work
+ line gets, at its end, "| of the texture loads, after a resolve N (M Mpx a frame)". What is left
+ of "loaded" minus "new" minus N is textures the title rewrote: mip streaming.
+ EN_LOG_TEXLOADS=1 (diagnosis): every texture load of about one frame, every 10 s, with address,
+ size, format, base or mips, and the cause.
+ PC, Gears 3, Abandon Ship: 29 loads a frame, all after a resolve, one per resolve; the title
+ resolves several different targets (322x182, 640x360, 560x560, 1280x720, four formats) into
+ the same guest address 12FD8000 within one frame, so guest memory is only a staging area on
+ the way from a render target to the texture that is sampled next.
+diff --git a/include/rex/perf/frame_events.h b/include/rex/perf/frame_events.h
+index 9a5aaa1..f2529bd 100644
+--- a/include/rex/perf/frame_events.h
++++ b/include/rex/perf/frame_events.h
+@@ -75,6 +75,9 @@ struct FrameEvents {
+   /** SDK 0117: pixels copied out of render targets by resolves, and pixels of textures loaded. */
+   std::atomic<u64> resolve_pixels{0};
+   std::atomic<u64> texture_load_pixels{0};
++  /** SDK 0120: the texture loads among them whose memory a resolve had written (read-backs). */
++  std::atomic<u32> textures_loaded_after_resolve{0};
++  std::atomic<u64> texture_load_pixels_after_resolve{0};
+ };
+ 
+ /**
+diff --git a/src/gpu/xenos/pipeline/texture/cache.cpp b/src/gpu/xenos/pipeline/texture/cache.cpp
+index 1afb4bc..71acf08 100644
+--- a/src/gpu/xenos/pipeline/texture/cache.cpp
++++ b/src/gpu/xenos/pipeline/texture/cache.cpp
+@@ -534,8 +534,9 @@ void TextureCache::Texture::WatchCallback(bool is_mip) {
+ }
+ 
+ void TextureCache::WatchCallback(void* context, [[maybe_unused]] void* data, u64 argument,
+-                                 [[maybe_unused]] bool invalidated_by_gpu) {
++                                 bool invalidated_by_gpu) {
+   Texture& texture = *static_cast<Texture*>(context);
++  texture.EnSetOutdatedByGPU(invalidated_by_gpu);
+   texture.WatchCallback(argument != 0);
+   texture.GetTextureCache().texture_became_outdated_.store(true, std::memory_order_release);
+ }
+diff --git a/src/gpu/xenos/pipeline/texture/cache.h b/src/gpu/xenos/pipeline/texture/cache.h
+index c1bd5ba..6614535 100644
+--- a/src/gpu/xenos/pipeline/texture/cache.h
++++ b/src/gpu/xenos/pipeline/texture/cache.h
+@@ -242,6 +242,15 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
+     // Accessed within the global critical region to synchronize with shared memory.
+     bool base_outdated_ = false;
+     bool mips_outdated_ = false;
++
++   public:
++    // SDK 0120: whether the write that last made the texture outdated was the GPU's (a resolve)
++    // rather than the title's.
++    void EnSetOutdatedByGPU(bool by_gpu) { en_outdated_by_gpu_ = by_gpu; }
++    bool EnOutdatedByGPU() const { return en_outdated_by_gpu_; }
++
++   private:
++    bool en_outdated_by_gpu_ = false;
+     std::atomic<u32> outdated_mask_{0};
+     SharedMemory::WatchHandle base_watch_handle_ = nullptr;
+     SharedMemory::WatchHandle mips_watch_handle_ = nullptr;
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index d64e6f6..20e4b45 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -2634,6 +2634,9 @@ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32
+       static u64 w_reads = 0, w_read_bytes = 0, w_submissions = 0, w_resolve_px = 0, w_texture_px = 0;
+       w_resolve_px += events.resolve_pixels.exchange(0);
+       w_texture_px += events.texture_load_pixels.exchange(0);
++      static u64 w_tex_resolved = 0, w_tex_resolved_px = 0;
++      w_tex_resolved += events.textures_loaded_after_resolve.exchange(0);
++      w_tex_resolved_px += events.texture_load_pixels_after_resolve.exchange(0);
+       ++w_frames;
+       w_draws += draws - std::min<u64>(draws, g_en_draws_left_out.exchange(0)), w_passes += render_passes, w_copies += copies, w_transfers += transfers;
+       w_uploads += uploads, w_shaders += shaders, w_pipelines += pipelines, w_queued += queued;
+@@ -2644,13 +2647,15 @@ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32
+         REXGPU_INFO("EN work 5 s: per frame draws {:.0f}, passes {:.0f}, resolves {:.1f}, transfers {:.1f}, "
+                     "uploads {:.0f}, submissions {:.1f} | in the window shaders {}, pipelines {} ({} queued), "
+                     "textures loaded {} ({} new), file reads {} ({} KiB) | per frame resolved {:.2f} Mpx, "
+-                    "textures loaded {:.2f} Mpx",
++                    "textures loaded {:.2f} Mpx | of the texture loads, after a resolve {} ({:.2f} Mpx a frame)",
+                     w_draws / f, w_passes / f, w_copies / f, w_transfers / f, w_uploads / f,
+                     w_submissions / f, w_shaders, w_pipelines, w_queued, w_textures, w_created, w_reads,
+-                    w_read_bytes / 1024, w_resolve_px / f / 1e6, w_texture_px / f / 1e6);
++                    w_read_bytes / 1024, w_resolve_px / f / 1e6, w_texture_px / f / 1e6, w_tex_resolved,
++                    w_tex_resolved_px / f / 1e6);
+         w_frames = w_draws = w_passes = w_copies = w_transfers = w_uploads = 0;
+         w_shaders = w_pipelines = w_queued = w_textures = w_created = w_reads = w_read_bytes = 0;
+         w_submissions = w_resolve_px = w_texture_px = 0;
++        w_tex_resolved = w_tex_resolved_px = 0;
+       }
+     }
+     const i32 threshold = GetVulkanSettings().hitch_log_ms.Get();
+diff --git a/src/gpu/xenos/vulkan/texture_cache.cpp b/src/gpu/xenos/vulkan/texture_cache.cpp
+index 9713a4a..459e76b 100644
+--- a/src/gpu/xenos/vulkan/texture_cache.cpp
++++ b/src/gpu/xenos/vulkan/texture_cache.cpp
+@@ -1146,6 +1146,37 @@ bool VulkanTextureCache::LoadHostTextureDataFromResidentMemory(Texture& texture,
+   TextureKey texture_key = vulkan_texture.GetKey();
+   rex::perf::GetFrameEvents().texture_load_pixels.fetch_add(
+       static_cast<u64>(texture_key.GetWidth()) * texture_key.GetHeight(), std::memory_order_relaxed);
++  if (texture.EnOutdatedByGPU()) {
++    rex::perf::GetFrameEvents().textures_loaded_after_resolve.fetch_add(1, std::memory_order_relaxed);
++    rex::perf::GetFrameEvents().texture_load_pixels_after_resolve.fetch_add(
++        static_cast<u64>(texture_key.GetWidth()) * texture_key.GetHeight(), std::memory_order_relaxed);
++  }
++  {
++    // EN_LOG_TEXLOADS=1 (diagnosis): every texture load of about one frame, every 10 s: which
++    // textures are loaded, how large, base or mips, and whether after a resolve.
++    static const bool en_log_texloads = [] {
++      const char* value = std::getenv("EN_LOG_TEXLOADS");
++      return value && *value && *value != '0';
++    }();
++    if (en_log_texloads) {
++      static auto window_start = std::chrono::steady_clock::now();
++      const auto now = std::chrono::steady_clock::now();
++      if (now - window_start >= std::chrono::seconds(10)) {
++        window_start = now;
++        REXGPU_INFO("EN texload: ---- window ----");
++      }
++      if (now - window_start < std::chrono::milliseconds(45)) {
++        REXGPU_INFO("EN texload: base {:08X} mips {:08X} {}x{} depth {} format {} mips {} tiled {} "
++                    "signed {} scaled {} | load base {} mips {} | {}",
++                    static_cast<u32>(texture_key.base_page) << 12, static_cast<u32>(texture_key.mip_page) << 12,
++                    texture_key.GetWidth(), texture_key.GetHeight(), texture_key.GetDepthOrArraySize(),
++                    static_cast<u32>(texture_key.format), static_cast<u32>(texture_key.mip_max_level),
++                    static_cast<u32>(texture_key.tiled), static_cast<u32>(texture_key.signed_separate),
++                    static_cast<u32>(texture_key.scaled_resolve), load_base, load_mips,
++                    texture.EnOutdatedByGPU() ? "after a resolve" : "written by the title");
++      }
++    }
++  }
+   // SDK 0118: what this load records counts as a texture load.
+   struct EnMark {
+     VulkanCommandProcessor& processor;

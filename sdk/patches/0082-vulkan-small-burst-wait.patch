@@ -1,0 +1,98 @@
+Subject: Vulkan: a short wait for frames with a few new shaders
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-01. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Judgment on the Thor (set 202612020052): counting every frame with 2 or more new shaders
+ as a load frame took "one room over" from 89 to 21 draws left out with no more hitches, but
+ in a heavy fight the frames over 100 ms went from 10 to 17, because the 3 s budget is far too
+ much for a stream of small bursts.
+ - gpu.vulkan.async_wait_small_burst_shaders (2) and async_wait_small_burst_ms (30): with
+   async_wait_load_frame_ms on, a frame with at least that many new shaders but fewer than
+   async_wait_load_frame_shaders may wait that long in all for pipelines still being created.
+   Load frames (8 or more) keep their own budget.
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_settings.h b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+index 7c7934b..6fe1263 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_settings.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+@@ -94,6 +94,16 @@ class VulkanSettings : public SettingOwner {
+               "async_wait_load_frame_ms. 8 catches a level's or section's first frame; walking "
+               "into a new room brings frames with 2 to 7 (Judgment on the Thor)",
+               Range{1, 64});
++  REX_SETTING(i32, async_wait_small_burst_shaders, 2,
++              "With async_wait_load_frame_ms: a frame with at least this many new shaders but "
++              "fewer than async_wait_load_frame_shaders may wait async_wait_small_burst_ms",
++              Range{1, 64});
++  REX_SETTING(i32, async_wait_small_burst_ms, 30,
++              "Milliseconds such a frame may wait in all for pipelines still being created; 0: "
++              "only load frames wait. Judgment on the Thor: waiting in every frame with 2 or more "
++              "new shaders cut the left-out draws while walking to a quarter but added frames "
++              "over 100 ms in a fight; a short wait keeps the first without the second",
++              Range{0, 1000});
+   REX_SETTING(i32, async_cinematic_wait_ms, 2000,
+               "With async_skip_draws: while the title says a cinematic is playing "
+               "(rex::perf::SetCinematic), milliseconds one draw may wait for its pipeline before it "
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 9dda1a8..2bbbacf 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -4155,12 +4155,21 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+   // draws wait for their pipelines out of a far larger budget, because a longer first frame
+   // behind a cut is not seen and its objects missing for the next frames are.
+   i64 load_frame_wait_us = 0;
+-  if (en_load_wait_budget_left_us_ > 0 && pipeline_is_placeholder &&
+-      rex::perf::GetFrameEvents().shaders_translated.load(std::memory_order_relaxed) >=
+-          static_cast<u32>(GetVulkanSettings().async_wait_load_frame_shaders.Get())) {
+-    load_frame_wait_us = en_load_wait_budget_left_us_;
+-  }
+-  // rex::perf::SetCinematic: in a cinematic no draw is left out; each waits for its pipeline, up
++  bool small_burst_wait = false;
++  if (en_load_wait_budget_left_us_ > 0 && pipeline_is_placeholder) {
++    const u32 new_shaders =
++        rex::perf::GetFrameEvents().shaders_translated.load(std::memory_order_relaxed);
++    if (new_shaders >= static_cast<u32>(GetVulkanSettings().async_wait_load_frame_shaders.Get())) {
++      load_frame_wait_us = en_load_wait_budget_left_us_;
++    } else if (new_shaders >=
++                   static_cast<u32>(GetVulkanSettings().async_wait_small_burst_shaders.Get()) &&
++               en_small_wait_budget_left_us_ > 0) {
++      // A few new shaders while walking or fighting: a short wait only, so one or two late
++      // pipelines make their frame and a stream of them cannot stack into a hitch.
++      load_frame_wait_us = en_small_wait_budget_left_us_;
++      small_burst_wait = true;
++    }
++  }  // rex::perf::SetCinematic: in a cinematic no draw is left out; each waits for its pipeline, up
+   // to gpu.vulkan.async_cinematic_wait_ms, whatever the frame's budgets have left.
+   i64 cinematic_wait_us = 0;
+   if (pipeline_is_placeholder &&
+@@ -4188,6 +4197,10 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     en_wait_budget_left_us_ -= from_frame_us;
+     if (cinematic_wait_us > 0) {
+       en_cinematic_wait_us_ += static_cast<u64>(waited_us - from_frame_us);
++    } else if (small_burst_wait) {
++      en_small_wait_budget_left_us_ =
++          std::max<i64>(0, en_small_wait_budget_left_us_ - (waited_us - from_frame_us));
++      en_load_wait_us_ += static_cast<u64>(waited_us - from_frame_us);
+     } else if (load_frame_wait_us > 0) {
+       en_load_wait_budget_left_us_ =
+           std::max<i64>(0, en_load_wait_budget_left_us_ - (waited_us - from_frame_us));
+@@ -5720,6 +5733,8 @@ bool VulkanCommandProcessor::BeginSubmission(bool is_guest_command) {
+     en_wait_budget_left_us_ = GetVulkanSettings().async_wait_budget_us.Get();
+     en_load_wait_budget_left_us_ =
+         static_cast<i64>(GetVulkanSettings().async_wait_load_frame_ms.Get()) * 1000;
++    en_small_wait_budget_left_us_ =
++        static_cast<i64>(GetVulkanSettings().async_wait_small_burst_ms.Get()) * 1000;
+     {
+       static auto last_wait_log = std::chrono::steady_clock::now();
+       const auto now = std::chrono::steady_clock::now();
+diff --git a/src/gpu/xenos/vulkan/command_processor.h b/src/gpu/xenos/vulkan/command_processor.h
+index cd8e829..240db18 100644
+--- a/src/gpu/xenos/vulkan/command_processor.h
++++ b/src/gpu/xenos/vulkan/command_processor.h
+@@ -830,6 +830,8 @@ class VulkanCommandProcessor : public CommandProcessor {
+   /** gpu.vulkan.async_wait_load_frame_ms: the extra wait left in a frame that has translated at
+    * least async_wait_load_frame_shaders new shaders, and what was used of it for the log. */
+   i64 en_load_wait_budget_left_us_ = 0;
++  /** gpu.vulkan.async_wait_small_burst_ms: what is left of it in this frame. */
++  i64 en_small_wait_budget_left_us_ = 0;
+   u64 en_load_wait_us_ = 0;
+   u64 en_cinematic_wait_us_ = 0;
+   /** For the log: pipelines whose draws are being left out and since when, how long that lasted

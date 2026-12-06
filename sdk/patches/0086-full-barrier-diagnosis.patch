@@ -1,0 +1,45 @@
+Subject: Diagnosis: a full barrier at every barrier point (EN_FULL_BARRIERS)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-02. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 2's one-frame black holes in explosion smoke come and go between runs whose guest
+ commands are identical (EN_LOG_RESOLVES), with or without asynchronous pipeline creation, so
+ the difference is on the host; every frame there, half-size targets share EDRAM tiles with
+ larger ones. EN_FULL_BARRIERS=1 makes every barrier point (before each render pass, transfer,
+ resolve, upload and dispatch) end the render pass and wait for all earlier GPU work with a
+ full memory barrier, to tell a missing barrier from anything else. Slow; diagnosis only.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index d2a0a49..5f1520d 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -3079,11 +3079,29 @@ bool VulkanCommandProcessor::PushImageMemoryBarrier(
+ bool VulkanCommandProcessor::SubmitBarriers(bool force_end_render_pass) {
+   REX_ASSERT(submission_open_);
+   SplitPendingBarrier();
++  // EN_FULL_BARRIERS=1 (diagnosis): every barrier point, i.e. before each render pass, transfer,
++  // resolve, upload and dispatch, ends the render pass and waits for all earlier GPU work with
++  // a full memory barrier. Slow; for telling a missing barrier (a race between render targets
++  // that share EDRAM tiles, e.g. Gears 2's smoke holes) from anything else.
++  static const bool en_full_barriers = [] {
++    const char* v = std::getenv("EN_FULL_BARRIERS");
++    return v && *v && *v != '0';
++  }();
++  if (en_full_barriers) {
++    EndRenderPass();
++    VkMemoryBarrier full_barrier = {};
++    full_barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
++    full_barrier.srcAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
++    full_barrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
++    deferred_command_buffer_.CmdVkPipelineBarrier(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
++                                                  VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1,
++                                                  &full_barrier, 0, nullptr, 0, nullptr);
++  }
+   if (pending_barriers_.empty()) {
+     if (force_end_render_pass) {
+       EndRenderPass();
+     }
+-    return false;
++    return en_full_barriers;
+   }
+   EndRenderPass();
+   for (auto it = pending_barriers_.cbegin(); it != pending_barriers_.cend(); ++it) {

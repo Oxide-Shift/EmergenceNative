@@ -1,0 +1,288 @@
+Subject: Graphics: the window's surface can go away and come back (Android: leaving the app)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-30. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: On Android the surface is destroyed whenever the app leaves the screen (Home, another
+ app, Settings, sleep) and a new ANativeWindow exists on return. The presenter was created once
+ with the first window and never told: the present thread kept painting, tried to rebuild the
+ swap chain on the abandoned window and crashed inside the Vulkan loader (owner, Judgment on
+ the Thor: "leaving a game kills it"). IGraphicsDriver gets SuspendSurface (the present in
+ flight finishes, the presenter detaches, which destroys swap chain and host surface, and
+ BeginPresent returns false) and ResumeSurface (the surface object takes the new window; the
+ next present attaches again). A mutex is held from BeginPresent to EndPresent so neither
+ runs under a paint. On Android the graphics module exports the two JNI functions the app's
+ surface view calls (org.emergencenative.host.EnSurface: nativeSurfaceLost in surfaceDestroyed
+ before the window is released, nativeSurfaceReady(Surface) in surfaceChanged) and keeps the
+ reference on the window it was given. The guest keeps running while there is no surface.
+diff --git a/include/rex/gpu/graphics_driver.h b/include/rex/gpu/graphics_driver.h
+index 6d6e7c4..6b200b0 100644
+--- a/include/rex/gpu/graphics_driver.h
++++ b/include/rex/gpu/graphics_driver.h
+@@ -91,6 +91,20 @@ class IGraphicsDriver : public IDriver, public IOverlayRenderer {
+ 
+   /** Finishes the present started by a BeginPresent that returned true. */
+   virtual void EndPresent() = 0;
++
++  /**
++   * The window's surface is about to go away (Android: surfaceDestroyed, the app leaving the
++   * screen). On return nothing refers to it any more: the present in flight has finished, the
++   * swap chain and surface are destroyed, and BeginPresent returns false until ResumeSurface.
++   * Any thread.
++   */
++  virtual void SuspendSurface() {}
++
++  /**
++   * The window has a surface again (Android: a new ANativeWindow after the app came back).
++   * The next present connects to it. Any thread.
++   */
++  virtual void ResumeSurface(const NativeWindow& window) { (void)window; }
+ };
+ 
+ }  // namespace rex::gpu
+diff --git a/src/gpu/CMakeLists.txt b/src/gpu/CMakeLists.txt
+index 7ba9a85..fb9fe1f 100644
+--- a/src/gpu/CMakeLists.txt
++++ b/src/gpu/CMakeLists.txt
+@@ -31,3 +31,7 @@ target_include_directories(
+   $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+ )
+ target_link_libraries(rexgpu ${REX_GPU_SCOPE} rexbase)
++if (ANDROID)
++  # graphics_module.cpp: ANativeWindow_fromSurface for the surface the app gives back on resume.
++  target_link_libraries(rexgpu PRIVATE android)
++endif ()
+diff --git a/src/gpu/graphics_module.cpp b/src/gpu/graphics_module.cpp
+index 60dc1f7..3247feb 100644
+--- a/src/gpu/graphics_module.cpp
++++ b/src/gpu/graphics_module.cpp
+@@ -7,8 +7,28 @@
+ #include <rex/ui/ui_system.h>
+ #include <rex/driver_module.h>
+ 
++#if defined(__ANDROID__)
++#include <android/native_window.h>
++#include <android/native_window_jni.h>
++#include <jni.h>
++
++#include <mutex>
++#endif
++
+ namespace rex::gpu {
+ 
++#if defined(__ANDROID__)
++namespace {
++// The app's surface goes away when it leaves the screen (Home, another app, sleep) and comes
++// back as a new ANativeWindow. The app's SurfaceView calls the two functions below (class
++// org.emergencenative.host.EnSurface) from its UI thread: surfaceDestroyed before the window is
++// released, surfaceChanged after the new one exists.
++std::mutex g_android_surface_mutex;
++IGraphicsDriver* g_android_driver = nullptr;
++ANativeWindow* g_android_owned_window = nullptr;  // acquired here, released when replaced
++}  // namespace
++#endif
++
+ std::span<const InterfaceType> GraphicsModule::GetRequiredInterfaces() const {
+   static constexpr InterfaceType kRequired[] = {IDriverContext::kInterface, IAppInfo::kInterface,
+                                                 ISettingsRegistry::kInterface, ILogger::kInterface};
+@@ -94,10 +114,22 @@ Result<void> GraphicsModule::Init() {
+     return std::unexpected(started.error());
+   }
+   system_->SetOverlayHook([ui](IOverlayRenderer& renderer) { ui->DrawOverlays(renderer); });
++#if defined(__ANDROID__)
++  {
++    std::lock_guard lock(g_android_surface_mutex);
++    g_android_driver = driver;
++  }
++#endif
+   return Ok();
+ }
+ 
+ void GraphicsModule::Shutdown() {
++#if defined(__ANDROID__)
++  {
++    std::lock_guard lock(g_android_surface_mutex);
++    g_android_driver = nullptr;
++  }
++#endif
+   if (system_) {
+     system_->Stop();
+   }
+@@ -114,4 +146,45 @@ IInterface* GraphicsModule::QueryInterface(std::string_view name, u32 version) {
+ 
+ }  // namespace rex::gpu
+ 
++#if defined(__ANDROID__)
++extern "C" JNIEXPORT void JNICALL Java_org_emergencenative_host_EnSurface_nativeSurfaceLost(JNIEnv*,
++                                                                                         jclass) {
++  std::lock_guard lock(rex::gpu::g_android_surface_mutex);
++  if (rex::gpu::g_android_driver) {
++    rex::gpu::g_android_driver->SuspendSurface();
++  }
++  // The presenter no longer refers to the window: a reference taken at a resume can go.
++  if (rex::gpu::g_android_owned_window) {
++    ANativeWindow_release(rex::gpu::g_android_owned_window);
++    rex::gpu::g_android_owned_window = nullptr;
++  }
++}
++
++extern "C" JNIEXPORT void JNICALL Java_org_emergencenative_host_EnSurface_nativeSurfaceReady(
++    JNIEnv* env, jclass, jobject surface) {
++  if (!surface) {
++    return;
++  }
++  ANativeWindow* window = ANativeWindow_fromSurface(env, surface);  // +1 reference
++  if (!window) {
++    return;
++  }
++  std::lock_guard lock(rex::gpu::g_android_surface_mutex);
++  if (!rex::gpu::g_android_driver || window == rex::gpu::g_android_owned_window) {
++    // Before the graphics start (the first surface reaches the driver through the UI system),
++    // or the same window again after a size change.
++    ANativeWindow_release(window);
++    return;
++  }
++  rex::NativeWindow native;
++  native.type = rex::NativeWindow::Type::kAndroid;
++  native.window = window;
++  rex::gpu::g_android_driver->ResumeSurface(native);
++  if (rex::gpu::g_android_owned_window) {
++    ANativeWindow_release(rex::gpu::g_android_owned_window);
++  }
++  rex::gpu::g_android_owned_window = window;
++}
++#endif
++
+ REX_DECLARE_MODULE(rex::gpu::GraphicsModule)
+diff --git a/src/gpu/xenos/host/surface.h b/src/gpu/xenos/host/surface.h
+index 6348643..858d45e 100644
+--- a/src/gpu/xenos/host/surface.h
++++ b/src/gpu/xenos/host/surface.h
+@@ -106,6 +106,9 @@ class NativeSurface final : public Surface {
+ 
+   void* GetHWND() const { return window_.window; }
+ 
++  /** Replaces the window (Android: the new ANativeWindow after a resume). Only while detached. */
++  void SetWindow(const NativeWindow& window) { window_ = window; }
++
+   /** Returns the module instance of the process, null elsewhere. */
+   void* GetHINSTANCE() const;
+ 
+diff --git a/src/gpu/xenos/host/xenos_presentation.cpp b/src/gpu/xenos/host/xenos_presentation.cpp
+index 92b5ace..5eee387 100644
+--- a/src/gpu/xenos/host/xenos_presentation.cpp
++++ b/src/gpu/xenos/host/xenos_presentation.cpp
+@@ -60,6 +60,18 @@ bool XenosPresentation::ConnectToWindow() {
+   return attached_;
+ }
+ 
++void XenosPresentation::Detach() {
++  if (attached_) {
++    presenter_->Attach(nullptr, nullptr);
++    attached_ = false;
++  }
++}
++
++void XenosPresentation::SetWindow(const NativeWindow& window) {
++  Detach();
++  surface_.SetWindow(window);
++}
++
+ void XenosPresentation::SetOverlays(ImDrawData& draw_data) {
+   overlay_->UpdateTextures(draw_data);
+   draw_data_ = &draw_data;
+diff --git a/src/gpu/xenos/host/xenos_presentation.h b/src/gpu/xenos/host/xenos_presentation.h
+index e310e85..49054ac 100644
+--- a/src/gpu/xenos/host/xenos_presentation.h
++++ b/src/gpu/xenos/host/xenos_presentation.h
+@@ -75,6 +75,15 @@ class REX_GPU_XENOS_API XenosPresentation final : public IPresentationHost, publ
+ 
+   void Present();
+ 
++  /**
++   * Disconnects the presenter from the window: the swap chain and the host surface are
++   * destroyed. The next ConnectToWindow connects again.
++   */
++  void Detach();
++
++  /** Detaches, then presents into another window from the next ConnectToWindow on. */
++  void SetWindow(const NativeWindow& window);
++
+   void RequestPaint() override {}
+   void OnPresenterDetached() override {}
+   void Draw(OverlayDrawContext& context) override;
+diff --git a/src/gpu/xenos/xenos_graphics_driver_base.cpp b/src/gpu/xenos/xenos_graphics_driver_base.cpp
+index 6fe403e..c4f2c1f 100644
+--- a/src/gpu/xenos/xenos_graphics_driver_base.cpp
++++ b/src/gpu/xenos/xenos_graphics_driver_base.cpp
+@@ -92,13 +92,37 @@ Result<void> XenosGraphicsDriverBase::SetSurface(const NativeWindow& window) {
+ }
+ 
+ void XenosGraphicsDriverBase::ResizeSurface(u32 width, u32 height) {
++  std::lock_guard lock(present_mutex_);
+   if (presentation_) {
+     presentation_->Resize(width, height);
+   }
+ }
+ 
+ bool XenosGraphicsDriverBase::BeginPresent() {
+-  return presentation_ && presentation_->ConnectToWindow();
++  std::unique_lock lock(present_mutex_);
++  if (surface_suspended_ || !presentation_ || !presentation_->ConnectToWindow()) {
++    return false;
++  }
++  present_lock_ = std::move(lock);
++  return true;
++}
++
++void XenosGraphicsDriverBase::SuspendSurface() {
++  std::lock_guard lock(present_mutex_);
++  surface_suspended_ = true;
++  if (presentation_) {
++    presentation_->Detach();
++  }
++  REXGPU_INFO("Presentation suspended: the window's surface is gone");
++}
++
++void XenosGraphicsDriverBase::ResumeSurface(const NativeWindow& window) {
++  std::lock_guard lock(present_mutex_);
++  if (presentation_) {
++    presentation_->SetWindow(window);
++  }
++  surface_suspended_ = false;
++  REXGPU_INFO("Presentation resumed on a new window surface");
+ }
+ 
+ void XenosGraphicsDriverBase::RenderOverlays(ImDrawData& draw_data) {
+@@ -108,6 +132,7 @@ void XenosGraphicsDriverBase::RenderOverlays(ImDrawData& draw_data) {
+ }
+ 
+ void XenosGraphicsDriverBase::EndPresent() {
++  std::unique_lock<std::mutex> lock = std::move(present_lock_);
+   if (presentation_) {
+     presentation_->Present();
+   }
+diff --git a/src/gpu/xenos/xenos_graphics_driver_base.h b/src/gpu/xenos/xenos_graphics_driver_base.h
+index 4892b3e..276c025 100644
+--- a/src/gpu/xenos/xenos_graphics_driver_base.h
++++ b/src/gpu/xenos/xenos_graphics_driver_base.h
+@@ -79,6 +79,8 @@ class REX_GPU_XENOS_API XenosGraphicsDriverBase : public IXenosGraphicsDriver,
+   void ResizeSurface(u32 width, u32 height) override;
+   [[nodiscard]] bool BeginPresent() override;
+   void EndPresent() override;
++  void SuspendSurface() override;
++  void ResumeSurface(const NativeWindow& window) override;
+   void RenderOverlays(ImDrawData& draw_data) override;
+   void InitializeRingBuffer(u32 address, u32 size_log2) override;
+   void EnableReadPointerWriteBack(u32 address, u32 block_size_log2) override;
+@@ -179,6 +181,11 @@ class REX_GPU_XENOS_API XenosGraphicsDriverBase : public IXenosGraphicsDriver,
+ 
+  private:
+   std::unique_ptr<XenosPresentation> presentation_;
++  // Held from a BeginPresent that returned true until its EndPresent, so SuspendSurface and
++  // ResumeSurface (any thread) never change the window under a paint.
++  std::mutex present_mutex_;
++  std::unique_lock<std::mutex> present_lock_;
++  bool surface_suspended_ = false;
+ 
+   std::atomic_flag host_gpu_loss_reported_;
+   bool shader_storage_opened_ = false;

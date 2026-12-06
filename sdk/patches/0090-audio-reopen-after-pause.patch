@@ -1,0 +1,69 @@
+Subject: Audio output: open the device again after it paused, so the delay does not grow
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-02. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The owner, on Bluetooth headphones: "I've also noticed audio delay now that I've paused a
+ couple times". Our own queues are bounded (8 frames a stream, about 43 ms), so the growth is in
+ the output path below us, which keeps what it buffered across a pause. When the device asked for
+ nothing for 300 ms or more (the app in the background, the screen asleep, the output rerouted),
+ the mixer thread now closes the device and opens it again: a new output stream starts with the
+ smallest delay it can have. Logged as "the audio device paused for N ms, opening it again".
+ Not yet confirmed on the device that this is the path that grows.
+diff --git a/src/apu/audio_system.cpp b/src/apu/audio_system.cpp
+index d0b4de2..2a13a31 100644
+--- a/src/apu/audio_system.cpp
++++ b/src/apu/audio_system.cpp
+@@ -25,6 +25,11 @@ constexpr auto kPeriod = std::chrono::nanoseconds(1'000'000'000LL * rex::apu::kA
+                                                   rex::apu::kAudioSampleRate);
+ constexpr u32 kReopenPeriods = 188;
+ constexpr auto kDeviceWatch = std::chrono::milliseconds(20);
++// A device that asked for nothing this long was paused (the app went to the background, the
++// screen slept, the output was rerouted). Whatever the output path buffered across that gap adds
++// to the delay from then on, which Bluetooth outputs in particular keep, so the device is closed
++// and opened again: a new output stream starts with the smallest delay it can have.
++constexpr auto kStallReset = std::chrono::milliseconds(300);
+ 
+ struct QueuedFrame {
+   std::array<f32, rex::apu::kAudioFrameSamples> samples;
+@@ -61,6 +66,8 @@ struct AudioSystem::State {
+   std::atomic<u32> channels{2};
+   std::atomic<u64> underruns{0};
+   std::atomic<u32> latency_us{0};
++  std::atomic<i64> last_fill_ns{0};
++  std::atomic<i64> stall_ms{0};
+ 
+   std::mutex mix_mutex;
+   std::array<f32, rex::apu::kAudioFrameSamples> planar{};
+@@ -264,6 +271,12 @@ Result<void> AudioSystem::Start(rex::apu::IAudioDriver* device) {
+   auto make_fill = [this] {
+     return rex::apu::AudioFill([this](std::span<f32> samples, u32 channels) {
+       State& s = *state_;
++      const i64 now_ns = Clock::now().time_since_epoch().count();
++      const i64 before_ns = s.last_fill_ns.exchange(now_ns);
++      if (before_ns != 0 && now_ns - before_ns >=
++                                std::chrono::nanoseconds(kStallReset).count()) {
++        s.stall_ms = (now_ns - before_ns) / 1'000'000;
++      }
+       std::lock_guard lock(s.mix_mutex);
+       s.pad = false;
+       size_t done = 0;
+@@ -305,9 +318,19 @@ Result<void> AudioSystem::Start(rex::apu::IAudioDriver* device) {
+           REXAPU_WARN("the audio device was lost");
+           s.driver->CloseDevice();
+           s.device_open = false;
++          s.last_fill_ns = 0;
++          s.stall_ms = 0;
+           s.channels = 2;
+           s.reopen_wait = kReopenPeriods;
+           next = Clock::now() + kPeriod;
++        } else if (const i64 stalled = s.stall_ms.exchange(0); stalled != 0) {
++          REXAPU_INFO("the audio device paused for {} ms, opening it again", stalled);
++          s.driver->CloseDevice();
++          s.device_open = false;
++          s.channels = 2;
++          s.reopen_wait = 0;
++          s.last_fill_ns = 0;
++          next = Clock::now() + kPeriod;
+         }
+       } else {
+         next += kPeriod;

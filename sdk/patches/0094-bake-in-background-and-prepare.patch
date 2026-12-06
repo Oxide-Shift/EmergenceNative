@@ -1,0 +1,354 @@
+Subject: First start: the bake runs in the background, and a prepare-and-exit mode for front ends
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-03. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The owner wants short start-ups. First start after an update on the Thor (seconds for
+ stored shaders / stored pipelines / bake): Judgment 7/63/20, Gears 1 3/23/87, Gears 2 3.5/28/190,
+ Gears 3 9.5/90/27. All of it is compiling into the driver's cache, already on 7 of 8 cores.
+ - gpu.vulkan.early_shaders_bake_background (default OFF: the owner prefers a longer first
+   load and no compiling behind the menus or play): with it on, the bake no longer holds the first
+   frame. It goes on while the title runs: its jobs have a queue of their own that the creation
+   threads take from only when no pipeline waits to be drawn and no handed-over shader waits for
+   its library; it stops while a cinematic plays and uses one thread when the mean frame time is
+   over 34.5 ms. Shaders the title hands over meanwhile are translated and built at once (the
+   bake keeps its own shader objects and its own "asked" set, so theirs are kept and may be
+   taken over at a draw). The early thread saves the driver's cache and writes the list's marker
+   when it is done; closing the title before that means the next start bakes again.
+ - gpu.vulkan.prepare_and_exit: stored pipelines and bake as a first start did them (blocking,
+   progress in shaders/startup_progress.txt), then the driver's cache is saved,
+   shaders/prepared.txt is written ("ok <stored steps> <bake steps>") and the process ends
+   before the title starts, for a front end that prepares a game at install or update time.
+ Reference build, Gears 3 from the shipped seed: the progress file is gone after 14 s and the
+ bake finishes 16 s later in the background; prepare-and-exit does its work in 22 s. On Windows
+ the process then hangs in its exit (DLL detach), hence TerminateProcess there; not yet confirmed.
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_settings.h b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+index d5d8a04..3180dff 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_settings.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+@@ -154,6 +154,17 @@ class VulkanSettings : public SettingOwner {
+               "With early_shaders: every shader a title hands over is written once to a list "
+               "beside the stored shaders (<title>.early.list), across runs; the input of "
+               "early_shaders_bake");
++  REX_SETTING(bool, early_shaders_bake_background, false,
++              "Off by default (owner, 2026-12-03: a longer first load, then no lag). "
++              "With early_shaders_bake: the bake of the list goes on while the title runs "
++              "(its logos, menus, play) instead of before the first frame. Shaders a title "
++              "hands over always come first, the bake stops while a cinematic plays and "
++              "drops to one thread when frames run long");
++  REX_SETTING(bool, prepare_and_exit, false,
++              "Create the stored pipelines and bake the list as a first start does (blocking, "
++              "progress in shaders/startup_progress.txt), save the driver's cache, write "
++              "shaders/prepared.txt and end the process before the title starts. For a front "
++              "end that prepares a game when it is installed or updated");
+   REX_SETTING(bool, early_shaders_pair_forms, true,
+               "With early shaders and a list beside the stored shaders: a pixel shader handed over "
+               "early is also built in the forms it takes with the vertex shaders the list pairs it "
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index ac64a9f..25fc045 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -64,6 +64,17 @@
+ #include <rex/types.h>
+ #include "gpu/xenos/host/vulkan/vulkan_objects.h"
+ 
++#if defined(_WIN32)
++extern "C" {
++__declspec(dllimport) void* __stdcall GetCurrentProcess();
++__declspec(dllimport) int __stdcall TerminateProcess(void* process, unsigned int exit_code);
++}
++namespace {
++inline void* EnGetCurrentProcess() { return GetCurrentProcess(); }
++inline int EnTerminateProcess(void* process, unsigned int code) { return TerminateProcess(process, code); }
++}  // namespace
++#endif
++
+ namespace rex::gpu::vulkan {
+ 
+ namespace {
+@@ -519,7 +530,14 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+   const size_t startup_translation_count = shader_translations_needed.size();
+   const size_t startup_stored_step_count =
+       startup_translation_count + pipeline_stored_descriptions.size();
+-  const size_t startup_step_count = startup_stored_step_count + early_bake_steps;
++  // gpu.vulkan.early_shaders_bake_background: the bake then runs after the first frame and is
++  // not part of the start-up's progress. gpu.vulkan.prepare_and_exit bakes up front.
++  const bool prepare_and_exit = command_processor_.GetVulkanSettings().prepare_and_exit.Get();
++  const bool bake_in_background =
++      early_bake_steps && !prepare_and_exit &&
++      command_processor_.GetVulkanSettings().early_shaders_bake_background.Get();
++  const size_t startup_step_count =
++      startup_stored_step_count + (bake_in_background ? 0 : early_bake_steps);
+   if (startup_step_count) {
+     write_startup_progress(0, startup_step_count);
+   }
+@@ -673,7 +691,7 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+     }
+   }
+ 
+-  if (!early_bake_steps) {
++  if (!early_bake_steps || bake_in_background) {
+     std::error_code progress_error;
+     std::filesystem::remove(startup_progress_path, progress_error);
+   }
+@@ -702,9 +720,12 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+       // On the command processor's thread, whether or not the caller waits: no draw is
+       // processed before this returns. The early thread does the work and counts its steps.
+       early_bake_handled_.store(0, std::memory_order_relaxed);
++      early_marker_path_ = early_marker_path;
++      early_list_size_ = early_list_size;
++      early_bake_background_ = bake_in_background;
+       early_bake_state_.store(1, std::memory_order_release);
+       size_t reported = 0;
+-      while (early_bake_state_.load(std::memory_order_acquire) != 2) {
++      while (!bake_in_background && early_bake_state_.load(std::memory_order_acquire) != 2) {
+         std::this_thread::sleep_for(std::chrono::milliseconds(20));
+         // A step is shown as done when its libraries are: the steps handed to the creation
+         // threads less what those still have to make.
+@@ -717,16 +738,34 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+           write_startup_progress(startup_stored_step_count + done, startup_step_count);
+         }
+       }
+-      early_bake_state_.store(0, std::memory_order_release);
+-      SaveDriverPipelineCache();
+-      {
+-        std::ofstream marker(early_marker_path, std::ios::trunc);
+-        marker << early_list_size;
+-      }
+-      std::error_code progress_error;
+-      std::filesystem::remove(startup_progress_path, progress_error);
++      if (!bake_in_background) {
++        early_bake_state_.store(0, std::memory_order_release);
++        SaveDriverPipelineCache();
++        {
++          std::ofstream marker(early_marker_path, std::ios::trunc);
++          marker << early_list_size;
++        }
++        std::error_code progress_error;
++        std::filesystem::remove(startup_progress_path, progress_error);
++      }  // in the background: the early thread saves and writes the marker when it is done
+     }
+   }
++  if (prepare_and_exit) {
++    // Everything a first start compiles is in the driver's cache on disk now. The front end
++    // reads shaders/prepared.txt to tell this end from a crash.
++    {
++      std::ofstream prepared(shader_storage_root / "prepared.txt", std::ios::trunc);
++      prepared << "ok " << startup_stored_step_count << " " << early_bake_steps << "\n";
++    }
++    REXGPU_INFO("EN prepare_and_exit: {} stored steps, {} bake steps; ending the process",
++                startup_stored_step_count, early_bake_steps);
++    std::fflush(nullptr);
++#if defined(_WIN32)
++    // _Exit runs the DLLs' detach code, which waited forever here (the process stayed).
++    EnTerminateProcess(EnGetCurrentProcess(), 0);
++#endif
++    std::_Exit(0);
++  }
+   storage_.cache_root = cache_root;
+   storage_.title_id = title_id;
+ 
+@@ -4222,14 +4261,21 @@ void VulkanPipelineCache::EarlyThread() {
+   string::StringBuffer disassembly;
+   const bool cull_distance = vulkan_device->GetProperties().shaderCullDistance;
+   using DepthStencilMode = SPIRVShaderTranslator::Modification::DepthStencilMode;
+-  // Libraries already asked for, by hash and form.
++  // Libraries already asked for, by hash and form. The bake keeps its own set and its own
++  // shader objects: with the bake in the background, shaders the title hands over are served
++  // in between, their libraries must be kept (the bake's are not), and their translations may
++  // be taken over by the command processor's thread while the bake frees its own.
+   std::set<std::pair<u64, u64>> asked;
++  std::set<std::pair<u64, u64>> bake_asked;
++  std::unordered_map<u64, std::unique_ptr<VulkanShader>> bake_shader_objects;
++  bool baking = false;
+ 
+   auto load = [&](xenos::ShaderType type, const std::vector<u32>& dwords) -> VulkanShader* {
+     const u64 hash = XXH3_64bits(dwords.data(), dwords.size() * sizeof(u32));
+-    auto it = early_shader_objects_.find(hash);
+-    if (it == early_shader_objects_.end()) {
+-      it = early_shader_objects_
++    auto& objects = baking ? bake_shader_objects : early_shader_objects_;
++    auto it = objects.find(hash);
++    if (it == objects.end()) {
++      it = objects
+                .emplace(hash, std::make_unique<VulkanShader>(vulkan_device, type, hash,
+                                                              dwords.data(), dwords.size()))
+                .first;
+@@ -4242,13 +4288,12 @@ void VulkanPipelineCache::EarlyThread() {
+     // need it.
+     return shader->GetDynamicAddressableRegisterCount(0) ? nullptr : shader;
+   };
+-  bool baking = false;
+   // gpu.vulkan.early_shaders_pair_forms: pixel shader hash -> what each vertex shader the list
+   // pairs it with writes (see handle).
+   std::unordered_map<u64, std::vector<u32>> pair_masks;
+   auto ask = [&](VulkanShader& shader, u64 modification) {
+     const bool pixel = shader.GetType() == xenos::ShaderType::kPixel;
+-    if (!asked.emplace(shader.GetUcodeDataHash(), modification).second) {
++    if (!(baking ? bake_asked : asked).emplace(shader.GetUcodeDataHash(), modification).second) {
+       return;
+     }
+     bool translation_is_new = false;
+@@ -4263,7 +4308,7 @@ void VulkanPipelineCache::EarlyThread() {
+       early_skipped_.fetch_add(1, std::memory_order_relaxed);
+       return;
+     }
+-    {
++    if (!baking) {
+       // Finished and not touched again: the command processor's thread may take it over.
+       std::lock_guard<std::mutex> finished(early_objects_lock_);
+       early_finished_[std::make_pair(shader.GetUcodeDataHash(), modification)] = translation;
+@@ -4296,7 +4341,7 @@ void VulkanPipelineCache::EarlyThread() {
+     }
+     {
+       std::lock_guard<std::mutex> lock(creation_request_lock_);
+-      library_queue_.push_back(arguments);
++      (baking ? bake_queue_ : library_queue_).push_back(arguments);
+     }
+     creation_request_cond_.notify_all();
+     if (!baking) {
+@@ -4470,6 +4515,19 @@ void VulkanPipelineCache::EarlyThread() {
+       file.write(reinterpret_cast<const char*>(hashes), sizeof(hashes));
+     }
+   };
++  auto serve_handed_over = [&]() {
++    // Shaders the title hands over while the bake runs: at once, as outside the bake.
++    rex::perf::EarlyShaders handed;
++    while (rex::perf::EarlyShaderPop(&handed)) {
++      const bool was_baking = baking;
++      baking = false;
++      if (record) {
++        record_shaders(handed);
++      }
++      handle(handed);
++      baking = was_baking;
++    }
++  };
+   auto bake = [&]() {
+     // Every listed shader's libraries are compiled once and let go: what stays is the driver's
+     // cache, from which a level that hands the shader over later rebuilds its library at a
+@@ -4486,13 +4544,10 @@ void VulkanPipelineCache::EarlyThread() {
+     auto drain = [&]() {
+       while (early_bake_jobs_.load(std::memory_order_relaxed) &&
+              !early_thread_stop_.load(std::memory_order_relaxed)) {
++        serve_handed_over();
+         std::this_thread::sleep_for(std::chrono::milliseconds(5));
+       }
+-      {
+-        std::lock_guard<std::mutex> finished(early_objects_lock_);
+-        early_finished_.clear();
+-      }
+-      early_shader_objects_.clear();
++      bake_shader_objects.clear();
+     };
+     auto one = [&](const ListShader* vertex_shader, const ListShader* pixel_shader) {
+       rex::perf::EarlyShaders shaders;
+@@ -4501,6 +4556,7 @@ void VulkanPipelineCache::EarlyThread() {
+       shaders.pixel_param_gen_register = pixel_shader ? pixel_shader->param_gen_register : -1;
+       handle(shaders);
+       early_bake_handled_.store(++handled, std::memory_order_relaxed);
++      serve_handed_over();
+       if (!(handled & 255)) {
+         drain();
+       }
+@@ -4522,9 +4578,10 @@ void VulkanPipelineCache::EarlyThread() {
+     }
+     drain();
+     baking = false;
+-    const size_t libraries = asked.size() - asked_before;
++    const size_t libraries = bake_asked.size();
+     const size_t pairs = listed_pairs.size();
+-    asked.clear();
++    bake_asked.clear();
++    (void)asked_before;
+     if (!record) {
+       listed_shaders.clear();
+       listed_pairs.clear();
+@@ -4536,7 +4593,18 @@ void VulkanPipelineCache::EarlyThread() {
+         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() -
+                                                               bake_start)
+             .count());
+-    early_bake_state_.store(2, std::memory_order_release);
++    if (early_bake_background_) {
++      // Nobody waits for it: save the driver's cache and mark the list as baked here, unless
++      // the title is closing (then the next start bakes again, mostly from the cache).
++      if (!early_thread_stop_.load(std::memory_order_relaxed)) {
++        SaveDriverPipelineCache();
++        std::ofstream marker(early_marker_path_, std::ios::trunc);
++        marker << early_list_size_;
++      }
++      early_bake_state_.store(0, std::memory_order_release);
++    } else {
++      early_bake_state_.store(2, std::memory_order_release);
++    }
+   };
+ 
+   auto load_pair_masks = [&]() {
+@@ -4679,6 +4747,17 @@ void VulkanPipelineCache::LogLibraryCounts() {
+       library_parts_waited_.exchange(0, std::memory_order_relaxed));
+ }
+ 
++size_t VulkanPipelineCache::BakeThreadLimit() const {
++  if (!early_bake_background_) {
++    return library_thread_count_;  // before the first frame: everything there is
++  }
++  if (rex::perf::Cinematic()) {
++    return 0;  // a cutscene gets every thread for what it draws
++  }
++  // Frames running long (under 29 fps): the bake steps back to one thread.
++  return rex::perf::FrameTimeUs() > 34500 ? 1 : library_thread_count_;
++}
++
+ void VulkanPipelineCache::CreationThread(size_t thread_index) {
+   while (true) {
+     PipelineCreationArguments creation_arguments;
+@@ -4706,6 +4785,16 @@ void VulkanPipelineCache::CreationThread(size_t thread_index) {
+         }
+         continue;
+       }
++      // The bake's jobs: only when no pipeline waits to be drawn and no handed-over shader
++      // waits for its library, and on no more threads than BakeThreadLimit allows.
++      if (!bake_queue_.empty() && creation_queue_.empty() && library_queue_.empty() &&
++          thread_index < creation_threads_shutdown_from_ && thread_index < BakeThreadLimit()) {
++        creation_arguments = bake_queue_.front();
++        bake_queue_.pop_front();
++        lock.unlock();
++        BuildEarlyPart(creation_arguments);
++        continue;
++      }
+       if (thread_index >= creation_threads_shutdown_from_ || creation_queue_.empty()) {
+         if (creation_completion_set_event_ && creation_threads_busy_ == 0) {
+           creation_completion_set_event_ = false;
+@@ -4726,7 +4815,12 @@ void VulkanPipelineCache::CreationThread(size_t thread_index) {
+           SaveDriverPipelineCache();
+           continue;
+         }
+-        creation_request_cond_.wait(lock);
++        if (bake_queue_.empty()) {
++          creation_request_cond_.wait(lock);
++        } else {
++          // Held back by BakeThreadLimit: look again shortly.
++          creation_request_cond_.wait_for(lock, std::chrono::milliseconds(50));
++        }
+         continue;
+       }
+       creation_arguments = creation_queue_.top();
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.h b/src/gpu/xenos/vulkan/pipeline_cache.h
+index 985dd56..b3e99cc 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.h
++++ b/src/gpu/xenos/vulkan/pipeline_cache.h
+@@ -490,6 +490,15 @@ class VulkanPipelineCache {
+   std::filesystem::path early_list_path_;
+   std::atomic<int> early_bake_state_{0};
+   std::atomic<u64> early_bake_jobs_{0};
++  /** gpu.vulkan.early_shaders_bake_background: the bake goes on while the title runs. Its
++   *  marker and list size are kept for the early thread, which writes the marker at the end. */
++  bool early_bake_background_ = false;
++  std::filesystem::path early_marker_path_;
++  std::uintmax_t early_list_size_ = 0;
++  /** The bake's jobs, taken only when nothing else waits; under creation_request_lock_. */
++  std::deque<PipelineCreationArguments> bake_queue_;
++  /** How many creation threads may take the bake's jobs right now. */
++  size_t BakeThreadLimit() const;
+   std::atomic<u64> early_bake_handled_{0};  // steps the early thread has taken, for the progress
+   std::atomic<u64> early_taken_[2] = {};
+   std::atomic<u64> early_queued_[2] = {};

@@ -1,0 +1,186 @@
+Subject: EN_PRELOAD_VERIFY=all|fix: compare a draw's pages with guest memory at every draw
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: the Gears 2 slab (dark column, Thor, EN_PRELOAD_UPLOADS=1) shows only with both vertex
+ and index pages preloaded (EN_PRELOAD_KIND 1 and 2 each clean), with occlusion auto or by object
+ alike, and 0108 (each preloaded page checked at its first draw of the frame) finds nothing stale.
+ EN_PRELOAD_VERIFY=all keeps the bytes of every page uploaded for a draw, by the preload or at a
+ draw, and every later draw request that finds the page valid compares guest memory with them.
+ A difference is a draw given other bytes than the guest holds (a write the page watch missed, or
+ one after the check). Logged every 5 s: EN preload verify 5 s (all): compared, differed (last
+ uploaded by the preload / at a draw; index / vertex requests), first address, pages kept.
+ EN_PRELOAD_VERIFY=fix: the same, and such a page is uploaded again at that draw: if the slab goes
+ with it, this is the cause and the cure. Pages a resolve, memory export or texture requests lose
+ their kept bytes (the GPU may write them). Diagnostic cost: a 4 KiB compare per page per draw.
+ The EN switches line also prints EN_PRELOAD_VERIFY and EN_TILE_MERGE.
+ PC, Gears 3, Abandon Ship, preload 1: ~450,000 compares per 5 s, 0-5 differing, all on pages
+ last uploaded at a draw, none from the preload.
+diff --git a/src/gpu/xenos/shared_memory.cpp b/src/gpu/xenos/shared_memory.cpp
+index 5f121a4..c0a5194 100644
+--- a/src/gpu/xenos/shared_memory.cpp
++++ b/src/gpu/xenos/shared_memory.cpp
+@@ -391,6 +391,59 @@ std::unordered_map<u32, u32>* en_verify_index = nullptr;  // page -> offset in e
+ u64 en_verify_compared = 0, en_verify_stale = 0;
+ u32 en_verify_first_stale = 0;
+ u64 en_held_pages = 0;
++// SDK 0115, EN_PRELOAD_VERIFY (diagnostic, default off). all: the bytes of every page uploaded for a
++// draw (by the preload or at a draw) are kept, and every later draw request that finds the page
++// valid compares guest memory with them, not only the first one of the frame (0108). A difference
++// is a draw given other bytes than the guest holds: the page watch missed a write. fix: the same,
++// and such a page is uploaded again at that draw. Pages a resolve, a memory export or a texture
++// asks for lose their kept bytes (the GPU may write them).
++bool en_request_is_index = false;
++struct EnShadow {
++  std::unordered_map<u32, u32> slot;  // page -> slot
++  std::vector<u8> bytes;
++  std::vector<u8> from_preload;      // per slot
++  std::vector<u32> free_slots;
++  u64 checks = 0, stale = 0, stale_preload = 0, stale_draw = 0, stale_index = 0, stale_vertex = 0;
++  u32 first_stale = 0;
++  std::chrono::steady_clock::time_point logged = std::chrono::steady_clock::now();
++};
++EnShadow* en_shadow = nullptr;
++int EnVerifyMode() {
++  static const int mode = [] {
++    const char* value = std::getenv("EN_PRELOAD_VERIFY");
++    if (value && std::strcmp(value, "all") == 0) return 1;
++    if (value && std::strcmp(value, "fix") == 0) return 2;
++    return 0;
++  }();
++  return mode;
++}
++void EnShadowKeep(u32 page, const u8* data, u32 page_size, bool preload) {
++  EnShadow& sh = *en_shadow;
++  auto it = sh.slot.find(page);
++  u32 slot;
++  if (it != sh.slot.end()) {
++    slot = it->second;
++  } else if (!sh.free_slots.empty()) {
++    slot = sh.free_slots.back();
++    sh.free_slots.pop_back();
++    sh.slot.emplace(page, slot);
++  } else {
++    slot = static_cast<u32>(sh.from_preload.size());
++    sh.from_preload.push_back(0);
++    sh.bytes.resize(sh.bytes.size() + page_size);
++    sh.slot.emplace(page, slot);
++  }
++  std::memcpy(sh.bytes.data() + static_cast<size_t>(slot) * page_size, data, page_size);
++  sh.from_preload[slot] = preload ? 1 : 0;
++}
++void EnShadowDrop(u32 page) {
++  EnShadow& sh = *en_shadow;
++  auto it = sh.slot.find(page);
++  if (it != sh.slot.end()) {
++    sh.free_slots.push_back(it->second);
++    sh.slot.erase(it);
++  }
++}
+ int EnPreloadMode() {
+   static const int mode = [] {
+     const char* value = std::getenv("EN_PRELOAD_UPLOADS");
+@@ -460,6 +513,10 @@ void SharedMemory::PreloadWrittenPages() {
+         en_verify_bytes->insert(en_verify_bytes->end(), bytes, bytes + span->size());
+         for (u32 i = 0; i < range.second; ++i) {
+           (*en_verify_index)[range.first + i] = offset + i * page_size;
++          if (EnVerifyMode() && allocated) {
++            if (!en_shadow) en_shadow = new EnShadow();
++            EnShadowKeep(range.first + i, bytes + static_cast<size_t>(i) * page_size, page_size, true);
++          }
+         }
+       }
+     }
+@@ -543,6 +600,52 @@ bool SharedMemory::RequestRanges(const std::pair<u32, u32>* ranges, size_t count
+   // and uploading it at the start of a frame after a write nearby put old memory over what the
+   // GPU had resolved there (Gears 2, Leviathan cutscene: a dark slab at the top left of a
+   // close-up, with preload on only). Texture loads keep their own path as well.
++  if (EnVerifyMode() && en_shadow) {
++    const u32 page_size = 1u << page_size_log2_;
++    EnShadow& sh = *en_shadow;
++    auto lock = AcquireLock();
++    for (const std::pair<u32, u32>& range : merged_ranges) {
++      const u32 first = range.first >> page_size_log2_;
++      const u32 last = (range.first + range.second - 1) >> page_size_log2_;
++      for (u32 page = first; page <= last; ++page) {
++        if (!en_hold_this_request) {
++          EnShadowDrop(page);
++          continue;
++        }
++        auto it = sh.slot.find(page);
++        if (it == sh.slot.end()) {
++          continue;
++        }
++        const u64 bit = static_cast<u64>(1) << (page & 63);
++        if (!(system_page_flags_valid_[page >> 6] & bit)) {
++          continue;  // uploaded again below anyway
++        }
++        ++sh.checks;
++        auto span = physical_memory_.GetReadOnlyPhysicalSpan({page << page_size_log2_, page_size});
++        if (span && std::memcmp(span->data(), sh.bytes.data() + static_cast<size_t>(it->second) * page_size,
++                                page_size) != 0) {
++          if (!sh.stale) sh.first_stale = page << page_size_log2_;
++          ++sh.stale;
++          ++(sh.from_preload[it->second] ? sh.stale_preload : sh.stale_draw);
++          ++(en_request_is_index ? sh.stale_index : sh.stale_vertex);
++          if (EnVerifyMode() == 2) {
++            system_page_flags_valid_[page >> 6] &= ~bit;
++            if (en_frame_valid) (*en_frame_valid)[page >> 6] &= ~bit;
++          }
++        }
++      }
++    }
++    const auto now = std::chrono::steady_clock::now();
++    if (now - sh.logged > std::chrono::seconds(5)) {
++      sh.logged = now;
++      REXGPU_INFO("EN preload verify 5 s ({}): {} draw requests of kept pages compared, {} differed from "
++                  "guest memory ({} last uploaded by the preload, {} at a draw; {} index, {} vertex requests), "
++                  "first at {:08X}; {} pages kept",
++                  EnVerifyMode() == 2 ? "fix" : "all", sh.checks, sh.stale, sh.stale_preload,
++                  sh.stale_draw, sh.stale_index, sh.stale_vertex, sh.first_stale, sh.slot.size());
++      sh.checks = sh.stale = sh.stale_preload = sh.stale_draw = sh.stale_index = sh.stale_vertex = 0;
++    }
++  }
+   if (en_verify_index && en_hold_this_request && !en_verify_index->empty()) {
+     const u32 page_size = 1u << page_size_log2_;
+     auto lock = AcquireLock();
+@@ -693,6 +796,19 @@ bool SharedMemory::RequestRanges(const std::pair<u32, u32>* ranges, size_t count
+   REX_PROFILE_PLOT("gpu/shared_memory/request_ranges_upload_count",
+                    static_cast<u32>(upload_ranges_.size()));
+ 
++  if (EnVerifyMode() && en_hold_this_request && !upload_ranges_.empty()) {
++    if (!en_shadow) en_shadow = new EnShadow();
++    const u32 page_size = 1u << page_size_log2_;
++    for (const std::pair<u32, u32>& upload_range : upload_ranges_) {
++      if (auto span = physical_memory_.GetReadOnlyPhysicalSpan(
++              {upload_range.first << page_size_log2_, upload_range.second << page_size_log2_})) {
++        const u8* bytes = reinterpret_cast<const u8*>(span->data());
++        for (u32 i = 0; i < upload_range.second; ++i) {
++          EnShadowKeep(upload_range.first + i, bytes + static_cast<size_t>(i) * page_size, page_size, false);
++        }
++      }
++    }
++  }
+   bool uploaded = upload_ranges_.empty() || UploadRanges(upload_ranges_);
+   OnRangesRequested(merged_ranges);
+   return uploaded;
+@@ -704,14 +820,17 @@ bool SharedMemory::RequestRangeForDraw(u32 start, u32 length, bool index_data) {
+     const char* value = std::getenv("EN_PRELOAD_KIND");
+     const int k = value ? std::atoi(value) : 0;
+     REXGPU_INFO("EN switches: EN_PRELOAD_UPLOADS={} EN_PRELOAD_KIND={} EN_QUERY_PASS_BREAK={} "
+-                "EN_VFETCH_PAD={} TU_DEBUG={}",
++                "EN_VFETCH_PAD={} TU_DEBUG={} EN_PRELOAD_VERIFY={} EN_TILE_MERGE={}",
+                 std::getenv("EN_PRELOAD_UPLOADS") ? std::getenv("EN_PRELOAD_UPLOADS") : "-", k,
+                 std::getenv("EN_QUERY_PASS_BREAK") ? std::getenv("EN_QUERY_PASS_BREAK") : "-",
+                 std::getenv("EN_VFETCH_PAD") ? std::getenv("EN_VFETCH_PAD") : "-",
+-                std::getenv("TU_DEBUG") ? std::getenv("TU_DEBUG") : "-");
++                std::getenv("TU_DEBUG") ? std::getenv("TU_DEBUG") : "-",
++                std::getenv("EN_PRELOAD_VERIFY") ? std::getenv("EN_PRELOAD_VERIFY") : "-",
++                std::getenv("EN_TILE_MERGE") ? std::getenv("EN_TILE_MERGE") : "-");
+     return k;
+   }();
+   en_preload_this_request = kind == 0 || (kind == 1 && !index_data) || (kind == 2 && index_data);
++  en_request_is_index = index_data;
+   en_hold_this_request = true;
+   const bool requested = RequestRange(start, length);
+   en_hold_this_request = false;

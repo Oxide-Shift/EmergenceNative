@@ -1,0 +1,472 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package org.emergencenative.frontend;
+
+import android.app.ActivityManager;
+import android.app.ApplicationExitInfo;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.hardware.display.DisplayManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Display;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.UUID;
+
+/**
+ * Everything this app ever sends, to the project's own inbox (tools/reporting/inbox.py) and nowhere else.
+ *
+ * Player count: while the app is open or one of its games is played, every five minutes, a random install ID made
+ * on first use (not tied to an account or a person), the app version, Android API level, a coarse device type, the
+ * device's maker and model, chip and GPU, the display count, which games are set up and which one is being played.
+ * No location, no saves, no names.
+ * Players turn it off in Settings. Demo data never sends.
+ *
+ * Crash reports: kept on the device until the player answers that one report: Send, Skip or Copy details.
+ * The preview shows exactly what would be sent. Each record names its game ("shell" for this app itself).
+ *
+ * The connection trusts only the inbox's own certificate shipped in assets.
+ */
+final class Reports {
+    /**
+     * Where reports go. Not in the source: the address and the certificate it must present are added to the
+     * app when the project's own release is built (private/frontend-assets/, see tools/build_apks.py). A build
+     * made without them has no inbox and sends nothing.
+     */
+    private String base;
+
+    private String base() throws IOException {
+        if (base == null) try (InputStream in = app.getAssets().open("report-inbox.txt")) {
+            byte[] b = new byte[512];
+            int n = Math.max(0, in.read(b));
+            String s = new String(b, 0, n, java.nio.charset.StandardCharsets.UTF_8).trim();
+            if (!s.startsWith("https://")) throw new IOException("No report inbox in this build");
+            base = s.endsWith("/") ? s : s + "/";
+        } catch (java.io.FileNotFoundException e) { throw new IOException("No report inbox in this build"); }
+        return base;
+    }
+    private static final long BEAT_MS = 5 * 60 * 1000L;   // was 10 until 2026-12-04; the inbox's "open now" window follows it
+    private static javax.net.ssl.SSLSocketFactory tls;
+
+    private final Context app;
+    private final SharedPreferences store;
+    private final Games games;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private String version = "";
+    private int versionCode;
+    /** The launcher is on screen (onStart to onStop). */
+    private boolean running;
+    /** The check-in beat is scheduled: while the launcher is on screen, and on through a game started from it. */
+    private boolean beating;
+    private volatile boolean sending;
+
+    /**
+     * Every five minutes while the launcher is on screen or one of its games is being played. A game runs in this
+     * app's own ":game" process, in front of the launcher, so the launcher is stopped then; the beat goes on from
+     * here and names the game, so the count can say who is playing what (owner, 2026-12-04: "5 active players, 2 in
+     * gears 3, 1 in gears 1..."). It ends once neither is true.
+     */
+    private final Runnable beat = new Runnable() {
+        @Override public void run() {
+            String game = SessionReports.running(app);
+            if (!running && game == null) { beating = false; return; }
+            checkin(game);
+            main.postDelayed(this, BEAT_MS);
+        }
+    };
+
+    /** A game has just been started: say so soon instead of at the next beat (it is then in front of the launcher). */
+    void playingSoon() {
+        if (games.demo != null) return;
+        main.removeCallbacks(beat);
+        beating = true;
+        main.postDelayed(beat, 30 * 1000L);
+    }
+
+    Reports(Context c, Games games) {
+        app = c.getApplicationContext();
+        this.games = games;
+        store = app.getSharedPreferences("reports", Context.MODE_PRIVATE);
+        try {
+            PackageInfo info = app.getPackageManager().getPackageInfo(app.getPackageName(), 0);
+            version = info.versionName;
+            versionCode = info.versionCode;
+            final long since = info.lastUpdateTime;
+            new Thread(() -> { try { readOwnExits(since); } catch (RuntimeException ignored) {} }, "own-exits").start();
+        } catch (PackageManager.NameNotFoundException ignored) {}
+    }
+
+    /** Foreground only: started in onStart, stopped in onStop. */
+    void start() {
+        if (running || games.demo != null) return;
+        running = true;
+        main.removeCallbacks(beat); beating = true; main.post(beat);   // back from a game: say so now
+        retry(); sessions();
+    }
+
+    /** This app's version name ("" when unknown), as reports carry it. */
+    static String appVersion(Context c) {
+        try { return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName; }
+        catch (PackageManager.NameNotFoundException e) { return ""; }
+    }
+
+    // ---- Performance reports (SessionReports) ----
+
+    private volatile boolean summarising;
+
+    /**
+     * Summarises play sessions that have finished since the last look and sends the waiting summaries. Sent without
+     * asking, unless the player turned "Performance reports" off; with it off, logs are still marked done and old
+     * ones trimmed, and nothing is made or sent.
+     */
+    private void sessions() {
+        if (summarising || emulator()) return;
+        summarising = true;
+        new Thread(() -> {
+            try {
+                boolean on = Prefs.get(app).getBoolean(Prefs.PERF_REPORTS, true);
+                SessionReports.scan(app, store, on, SessionReports.running(app));
+                if (!on) { dropSessions(); return; }
+                for (String key : new ArrayList<>(store.getAll().keySet())) {
+                    if (!key.startsWith("session.") || store.getLong("retry." + key, 0) > System.currentTimeMillis()) continue;
+                    String body = store.getString(key, null);
+                    if (body == null) continue;
+                    int status;
+                    try { status = post("v1/sessions", body); } catch (IOException e) { status = -1; }
+                    SharedPreferences.Editor e = store.edit();
+                    // 201 taken; 400/413 never deliverable; 404 an inbox from before this route: keep it for later.
+                    if (status == 201 || status == 400 || status == 413) e.remove(key).remove("retry." + key);
+                    else e.putLong("retry." + key, System.currentTimeMillis() + 60 * 60 * 1000L);
+                    e.commit();
+                    if (status != 201 && status != 400 && status != 413) break;   // offline or away: try again later
+                }
+            } catch (RuntimeException ignored) {
+            } finally { summarising = false; }
+        }, "sessions").start();
+    }
+
+    /** The player turned performance reports off: summaries still waiting are not sent. */
+    void dropSessions() {
+        SharedPreferences.Editor e = store.edit();
+        for (String key : store.getAll().keySet()) if (key.startsWith("session.") || key.startsWith("retry.session.")) e.remove(key);
+        e.apply();
+    }
+    /** The launcher left the screen. The beat carries on only while one of its games is being played (see beat). */
+    void stop() { running = false; }
+
+    // ---- Player count ----
+
+    /**
+     * An Android emulator is a development preview, never a player. Each fresh emulator would otherwise count as a
+     * new install (the preview AVD is Thor-shaped, so two previews showed up as two extra Thor players).
+     */
+    static boolean emulator() {
+        String hardware = String.valueOf(Build.HARDWARE), product = String.valueOf(Build.PRODUCT),
+                print = String.valueOf(Build.FINGERPRINT);
+        return hardware.contains("ranchu") || hardware.contains("goldfish") || product.startsWith("sdk_")
+                || product.contains("emulator") || print.startsWith("generic") || print.contains("/sdk_gphone");
+    }
+
+    /** @param now the game being played (its process is running), or null in the launcher */
+    private void checkin(final String now) {
+        if (!Prefs.get(app).getBoolean(Prefs.USAGE_COUNT, true) || sending || versionCode <= 0 || emulator()) return;
+        new Thread(() -> {
+            try {
+                String id = store.getString("id", null);
+                if (id == null) { id = UUID.randomUUID().toString(); store.edit().putString("id", id).apply(); }
+                JSONArray have = new JSONArray();
+                for (Games.Game g : Games.ALL) {
+                    Games.State s = games.status(g).state;
+                    if (s == Games.State.READY || s == Games.State.RUNNING || s == Games.State.UNKNOWN) have.put(g.id);
+                }
+                JSONObject body = new JSONObject().put("id", id).put("version", version).put("version_code", versionCode)
+                        .put("android", Build.VERSION.SDK_INT).put("device", deviceType()).put("displays", displays())
+                        .put("playing", now != null).put("game", now == null ? JSONObject.NULL : now).put("games", have);
+                // The language the app runs in. An inbox from before this field refuses the whole check-in (400);
+                // it is then sent again without it, so the count never depends on the inbox being updated first.
+                // The chip and GPU came later still (which devices people run, for the support list): same rule,
+                // newest form first, then the one before it, then the first.
+                Device.Info dev = Device.info(app);
+                JSONObject spoken = new JSONObject(body.toString()).put("language", T.tag);
+                JSONObject full = new JSONObject(spoken.toString());
+                if (!sayable(dev.soc).isEmpty()) full.put("soc", sayable(dev.soc));
+                if (!sayable(dev.gpu).isEmpty()) full.put("gpu", sayable(dev.gpu));
+                // The maker and model came last (owner, 2026-12-04: which devices people play on, by name).
+                JSONObject named = new JSONObject(full.toString());
+                if (!sayable(Build.MANUFACTURER).isEmpty()) named.put("maker", sayable(Build.MANUFACTURER));
+                if (!sayable(Build.MODEL).isEmpty()) named.put("model", sayable(Build.MODEL));
+                if (post("v1/checkin", named.toString()) == 400 && post("v1/checkin", full.toString()) == 400
+                        && post("v1/checkin", spoken.toString()) == 400)
+                    post("v1/checkin", body.toString());
+            } catch (IOException | JSONException | RuntimeException ignored) {
+                // Silent by design: offline, or the server is away. The next beat tries again.
+            }
+        }, "checkin").start();
+    }
+
+    /** A chip or GPU name cut down to what the inbox takes: plain letters, digits and a few signs, 64 at most. */
+    static String sayable(String s) {
+        String t = s == null ? "" : s.replaceAll("[^A-Za-z0-9 ()._+-]", "").trim();
+        return t.length() > 64 ? t.substring(0, 64) : t;
+    }
+
+    private int displays() {
+        DisplayManager dm = app.getSystemService(DisplayManager.class);
+        return dm == null ? 1 : Math.max(1, Math.min(16, dm.getDisplays().length));
+    }
+
+    /** Coarse type from capabilities, never from the model name: second-screen shape, pad, screen size. */
+    private String deviceType() {
+        DisplayManager dm = app.getSystemService(DisplayManager.class);
+        Display[] second = dm == null ? new Display[0] : dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION);
+        if (second.length > 0) {
+            android.graphics.Point size = new android.graphics.Point();
+            second[0].getRealSize(size);
+            float aspect = Math.max(size.x, size.y) / (float) Math.max(1, Math.min(size.x, size.y));
+            return aspect < 1.24f ? "thor" : aspect < 1.45f ? "duo" : "other";
+        }
+        boolean pad = false;
+        for (int id : android.view.InputDevice.getDeviceIds()) {
+            android.view.InputDevice d = android.view.InputDevice.getDevice(id);
+            if (d != null && !d.isExternal() && (d.getSources() & android.view.InputDevice.SOURCE_GAMEPAD) == android.view.InputDevice.SOURCE_GAMEPAD) pad = true;
+        }
+        if (pad) return "handheld";
+        return app.getResources().getConfiguration().smallestScreenWidthDp >= 600 ? "tablet" : "phone";
+    }
+
+    // ---- Crash reports ----
+
+    /**
+     * Which game was started when, the last few starts ("<wall ms>:<game id>;..."): a crash found later is put down to
+     * the game that was running at that moment. Going by the game started last named the wrong one whenever another
+     * game had been started between the crash and the look (a Gears 2 crash reported as Gears 3, 2026-12-02).
+     */
+    static void noteStart(android.content.Context c, String gameId) {
+        android.content.SharedPreferences p = Prefs.get(c);
+        String list = p.getString(Prefs.GAME_STARTS, "");
+        String entry = System.currentTimeMillis() + ":" + gameId;
+        String[] old = list.isEmpty() ? new String[0] : list.split(";");
+        StringBuilder b = new StringBuilder(entry);
+        for (int i = 0; i < old.length && i < 15; i++) b.append(';').append(old[i]);
+        p.edit().putString(Prefs.GAME_STARTS, b.toString()).apply();
+    }
+
+    /** The game last started at or before this wall-clock time, or null when the record doesn't go back that far. */
+    private String gameRunningAt(long time) {
+        String list = Prefs.get(app).getString(Prefs.GAME_STARTS, "");
+        if (list.isEmpty()) return null;
+        for (String e : list.split(";")) {   // newest first
+            int colon = e.indexOf(':');
+            if (colon <= 0) continue;
+            try {
+                if (Long.parseLong(e.substring(0, colon)) <= time) return e.substring(colon + 1);
+            } catch (NumberFormatException ignored) {}
+        }
+        return null;
+    }
+
+    /** This app's own crashes since the last look, from Android's exit history. Nothing is sent from here. */
+    private void readOwnExits(long installedAt) {
+        ActivityManager am = app.getSystemService(ActivityManager.class);
+        if (am == null) return;
+        long since = Math.max(installedAt, store.getLong("lastExit", 0)), latest = since;
+        for (ApplicationExitInfo exit : am.getHistoricalProcessExitReasons(app.getPackageName(), 0, 8)) {
+            long time = exit.getTimestamp();
+            if (time <= since) continue;
+            latest = Math.max(latest, time);
+            int reason = exit.getReason();
+            if (reason != ApplicationExitInfo.REASON_CRASH && reason != ApplicationExitInfo.REASON_CRASH_NATIVE
+                    && reason != ApplicationExitInfo.REASON_ANR) continue;
+            // The player chose End session: the game is closed on purpose, and an engine that falls over while it
+            // is being closed has lost nothing. Not a crash to anyone.
+            long ended = Prefs.get(app).getLong(Prefs.SESSION_ENDED, 0);
+            if (exit.getProcessName() != null && exit.getProcessName().endsWith(":game") && time >= ended - 2000 && time <= ended + 15000) continue;
+            try {
+                JSONObject failure = new JSONObject().put("android_exit_reason", reason).put("importance", exit.getImportance());
+                if (exit.getPss() > 0) failure.put("process_pss_kib", exit.getPss());
+                if (exit.getRss() > 0) failure.put("process_rss_kib", exit.getRss());
+                String process = exit.getProcessName() == null ? "" : exit.getProcessName();
+                // A game hosted in this app runs in its own process, <package>:game; which game it was is the
+                // one started last before the crash (noteStart), else the one started last at all. (An older layout
+                // named the process after the game: <package>:<game id>.)
+                String game = "shell";
+                if (process.endsWith(":game")) {
+                    String atCrash = gameRunningAt(time);
+                    game = Games.byId(atCrash != null ? atCrash : Prefs.get(app).getString(Prefs.LAST_GAME, "gow3")).id;
+                }
+                for (Games.Game g : Games.ALL) if (process.endsWith(":" + g.id)) game = g.id;
+                record(game, game.equals("shell") ? "shell" : "game", exit.getStatus(), "unknown",
+                        reason == ApplicationExitInfo.REASON_ANR ? "not responding" : "crash", "none", "", failure);
+            } catch (JSONException ignored) {}
+        }
+        if (latest > since) store.edit().putLong("lastExit", latest).apply();
+    }
+
+    private static String clean(String s, int max) {
+        String c = s == null ? "" : s.replaceAll("[^\\x20-\\x7e]", " ").trim();
+        return c.substring(0, Math.min(max, c.length()));
+    }
+
+    /**
+     * Keeps one report on this device, waiting for the player's answer. Game hosts call this when their game
+     * process dies, with what they know: where it stopped, what it was doing, which renderer, engine build.
+     */
+    void record(String game, String component, int exit, String pc, String event, String renderer, String engine,
+                JSONObject failure) throws JSONException {
+        ActivityManager am = app.getSystemService(ActivityManager.class);
+        ActivityManager.MemoryInfo mem = new ActivityManager.MemoryInfo();
+        if (am != null) am.getMemoryInfo(mem);
+        JSONObject context = new JSONObject().put("manufacturer", clean(Build.MANUFACTURER, 64))
+                .put("model", clean(Build.MODEL, 64))
+                .put("abi", clean(Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "", 64));
+        JSONObject device = new JSONObject().put("android_release", clean(Build.VERSION.RELEASE, 16))
+                .put("display_count", displays()).put("device_type", deviceType())
+                .put("total_ram_mib", mem.totalMem >> 20).put("available_ram_mib", mem.availMem >> 20)
+                .put("low_memory", mem.lowMemory).put("app_version_code", versionCode).put("language", T.tag)
+                .put("soc", sayable(Device.info(app).soc)).put("gpu", sayable(Device.info(app).gpu));
+        JSONObject body = new JSONObject().put("id", UUID.randomUUID().toString()).put("version", version)
+                .put("android", Build.VERSION.SDK_INT).put("game", game).put("component", component)
+                .put("exit", Math.max(-255, Math.min(255, exit))).put("pc", clean(pc, 64)).put("event", clean(event, 64))
+                .put("renderer", clean(renderer, 40)).put("engine", clean(engine, 40)).put("context", context)
+                .put("details", new JSONObject().put("device", device).put("failure", failure == null ? new JSONObject() : failure));
+        synchronized (store) {
+            String oldest = null;
+            int count = 0;
+            for (String key : store.getAll().keySet()) if (key.startsWith("pending.")) {
+                count++;
+                if (oldest == null || key.compareTo(oldest) < 0) oldest = key;
+            }
+            SharedPreferences.Editor e = store.edit();
+            if (count >= 8) e.remove(oldest);
+            e.putString("pending." + System.currentTimeMillis() + "." + body.getString("id"), body.toString()).commit();
+        }
+    }
+
+    /** The oldest report waiting for an answer, as {key, body}; null when there is none. */
+    String[] pending() {
+        String first = null;
+        for (String key : store.getAll().keySet())
+            if (key.startsWith("pending.") && (first == null || key.compareTo(first) < 0)) first = key;
+        return first == null ? null : new String[]{first, store.getString(first, "")};
+    }
+
+    /** What the player reads before deciding, and what Copy details copies: every field that would be sent. */
+    static String preview(String body) {
+        try {
+            JSONObject d = new JSONObject(body), c = d.getJSONObject("context"), det = d.getJSONObject("details");
+            StringBuilder out = new StringBuilder();
+            out.append("Build ").append(d.getString("version")).append(" · Android API ").append(d.getInt("android"));
+            out.append("\n").append(d.getString("game")).append(" · ").append(d.getString("component")).append(" · exit ")
+                    .append(d.getInt("exit")).append(" · location ").append(d.getString("pc"));
+            out.append("\nLast event: ").append(d.getString("event"));
+            if (!d.getString("renderer").equals("none")) out.append(" · renderer ").append(d.getString("renderer"));
+            if (!d.getString("engine").isEmpty()) out.append(" · engine ").append(d.getString("engine"));
+            out.append("\nDevice ").append(c.getString("manufacturer")).append(" ").append(c.getString("model"))
+                    .append(" · ").append(c.getString("abi"));
+            for (String section : new String[]{"device", "failure"}) {
+                JSONObject s = det.optJSONObject(section);
+                if (s == null || s.length() == 0) continue;
+                out.append("\n");
+                java.util.Iterator<String> keys = s.keys();
+                for (int i = 0; keys.hasNext(); i++) {
+                    String k = keys.next();
+                    out.append(i == 0 ? "" : i % 3 == 0 ? "\n" : " · ").append(k.replace('_', ' ')).append(' ').append(s.get(k));
+                }
+            }
+            return out.toString();
+        } catch (JSONException e) { return body; }
+    }
+
+    static String gameOf(String body) {
+        try { return new JSONObject(body).getString("game"); } catch (JSONException e) { return "shell"; }
+    }
+
+    void skip(String key) { store.edit().remove(key).apply(); }
+
+    /** The player chose Send: the report is queued and delivered now, or on a later start if offline. */
+    void send(String key, Runnable delivered) {
+        String body = store.getString(key, null);
+        if (body == null) return;
+        String queued = "send." + key.substring(key.lastIndexOf('.') + 1);
+        store.edit().remove(key).putString(queued, body).commit();
+        deliver(queued, delivered);
+    }
+
+    private void retry() {
+        long now = System.currentTimeMillis();
+        for (String key : store.getAll().keySet())
+            if (key.startsWith("send.") && store.getLong("retry." + key, 0) <= now) { deliver(key, null); return; }
+    }
+
+    private void deliver(final String key, final Runnable delivered) {
+        final String body = store.getString(key, null);
+        if (body == null || sending) return;
+        sending = true;
+        new Thread(() -> {
+            boolean ok = false, refused = false;
+            try {
+                int status = post("v1/crashes", body);
+                ok = status == 201;
+                refused = status == 400 || status == 413;   // never deliverable: do not retry for ever
+            } catch (IOException | RuntimeException ignored) {
+            } finally {
+                SharedPreferences.Editor e = store.edit();
+                if (ok || refused) e.remove(key).remove("retry." + key);
+                else e.putLong("retry." + key, System.currentTimeMillis() + 60 * 60 * 1000L);
+                e.commit();
+                sending = false;
+            }
+            if (ok && delivered != null) main.post(delivered);
+        }, "send-report").start();
+    }
+
+    // ---- Transport ----
+
+    private int post(String path, String body) throws IOException {
+        HttpURLConnection c = open(path);
+        try {
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json");
+            c.setFixedLengthStreamingMode(bytes.length);
+            try (OutputStream out = c.getOutputStream()) { out.write(bytes); }
+            int status = c.getResponseCode();
+            return "1".equals(c.getHeaderField("X-Emergence-Inbox")) ? status : -1;
+        } finally { c.disconnect(); }
+    }
+
+    private synchronized HttpURLConnection open(String path) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(base() + path).openConnection();
+        if (tls == null) try (InputStream pem = app.getAssets().open("report-inbox.pem")) {
+            java.security.KeyStore keys = java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType());
+            keys.load(null, null);
+            keys.setCertificateEntry("inbox", java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(pem));
+            javax.net.ssl.TrustManagerFactory trust = javax.net.ssl.TrustManagerFactory.getInstance(
+                    javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm());
+            trust.init(keys);
+            javax.net.ssl.SSLContext ctx = javax.net.ssl.SSLContext.getInstance("TLS");
+            ctx.init(null, trust.getTrustManagers(), null);
+            tls = ctx.getSocketFactory();
+        } catch (java.security.GeneralSecurityException e) { throw new IOException("Inbox certificate unavailable", e); }
+        ((javax.net.ssl.HttpsURLConnection) c).setSSLSocketFactory(tls);
+        c.setConnectTimeout(5000);
+        c.setReadTimeout(6000);
+        c.setInstanceFollowRedirects(false);
+        c.setUseCaches(false);
+        return c;
+    }
+}

@@ -1,0 +1,76 @@
+Subject: EN_SKIP_VS and EN_RENDER_DELAY_US diagnostics
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-05. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 2's black bars and Gears 1's chapter 39 dropout both point at the titles' stencil
+ shadow passes (a volume drawn with clipping off, then a pass that shades where stencil is set),
+ and Gears 2's traced run (render side slowed) showed the bar on 17% of frames instead of 2%.
+ EN_SKIP_VS=<hex>[,<hex>...] leaves out the draws of the listed vertex shaders (diagnostic only:
+ the picture is incomplete; "EN skip vs 5 s"), to tell whether a pass draws the fault.
+ EN_RENDER_DELAY_US=<us> makes the command thread wait that long at each draw with one of the
+ EN_RENDER_DELAY_SHADERS=<hex>[,...] vertex shaders, or once a frame when none are listed, to slow
+ the render side on purpose and see whether a fault's rate follows (a game-thread to render-thread
+ hand-over race). PC, Gears 3: both act as described.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 1cb72f5..1889aa8 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -4682,6 +4682,58 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+   }
+   xenos::reg::RB_DEPTHCONTROL normalized_depth_control =
+       draw_state::GetNormalizedDepthControl(regs);
++  {
++    // SDK 0147, EN_SKIP_VS=<hex>[,<hex>...]: DIAGNOSTIC ONLY, draws with one of these vertex
++    // shaders are left out (to tell which pass draws a fault; the picture is incomplete).
++    // SDK 0148, EN_RENDER_DELAY_US=<us> (diagnostic): the command thread waits this long at each
++    // draw with one of the EN_RENDER_DELAY_SHADERS=<hex>[,<hex>...] vertex shaders, or once a
++    // frame (at the first draw) when no shaders are listed, to slow the render side on purpose
++    // and see whether a fault's rate follows (a game/render thread hand-over race).
++    auto parse_hashes = [](const char* name) {
++      std::vector<u64> list;
++      if (const char* v = std::getenv(name)) {
++        for (const char* p = v; *p;) {
++          char* end = nullptr;
++          const u64 h = std::strtoull(p, &end, 16);
++          if (end == p) break;
++          list.push_back(h);
++          p = *end == ',' ? end + 1 : end;
++        }
++      }
++      return list;
++    };
++    static const std::vector<u64> en_skip_vs = parse_hashes("EN_SKIP_VS");
++    static const std::vector<u64> en_delay_vs = parse_hashes("EN_RENDER_DELAY_SHADERS");
++    static const i64 en_delay_us = [] {
++      const char* v = std::getenv("EN_RENDER_DELAY_US");
++      return v ? static_cast<i64>(std::atoll(v)) : i64(0);
++    }();
++    const u64 en_vs_hash = vertex_shader->GetUcodeDataHash();
++    if (en_delay_us > 0) {
++      static u64 en_delay_frame = UINT64_MAX;
++      const bool by_shader = !en_delay_vs.empty() &&
++                             std::find(en_delay_vs.begin(), en_delay_vs.end(), en_vs_hash) !=
++                                 en_delay_vs.end();
++      const bool by_frame = en_delay_vs.empty() && en_delay_frame != frame_current_;
++      if (by_shader || by_frame) {
++        en_delay_frame = frame_current_;
++        std::this_thread::sleep_for(std::chrono::microseconds(en_delay_us));
++      }
++    }
++    if (!en_skip_vs.empty() &&
++        std::find(en_skip_vs.begin(), en_skip_vs.end(), en_vs_hash) != en_skip_vs.end()) {
++      static u64 en_skipped = 0;
++      static auto en_skipped_logged = std::chrono::steady_clock::now();
++      ++en_skipped;
++      const auto now = std::chrono::steady_clock::now();
++      if (now - en_skipped_logged >= std::chrono::seconds(5)) {
++        REXGPU_INFO("EN skip vs 5 s: {} draws left out", en_skipped);
++        en_skipped = 0;
++        en_skipped_logged = now;
++      }
++      return true;
++    }
++  }
+   {
+     // SDK 0128, EN_SKIP_NULL_DRAWS=1 (default off; =count only counts): a draw that can change
+     // nothing (no colour written, no depth write, no stencil, no memexport, not in an occlusion

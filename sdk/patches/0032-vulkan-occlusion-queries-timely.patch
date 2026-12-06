@@ -1,0 +1,196 @@
+Subject: Vulkan occlusion queries on by default: results collected while drawing, and a way out of the title's wait
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-29. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: With patches 0029 and 0030 real occlusion queries gave a correct picture but Gears of
+ War 3 waits at the start of a frame for the previous frame's results, and on the Thor that cost
+ up to 4 fps in GPU-bound chapters (chapter 5: 25.7 against 30.0 fps). Three changes:
+ 1. Finished results were only collected between submissions, when the worker waited and when
+    it was idle. A long run of draws left them unread while the title polled. They are now also
+    collected every 32 draws while queries are pending.
+ 2. rex::perf::QueryResultsOverdue(): a flag a title's own wait hook sets when it has polled for
+    a query result for longer than it can afford (Gears 3: one millisecond). The command
+    processor then answers every query it still owes with the newest real result known for the
+    same result record ("visible" when none is known). The real result still arrives and
+    replaces what is known. Without this the title's CPU frame and the GPU's stop overlapping.
+ 3. gpu.vulkan.occlusion_query_submit_early (default on) makes the early hand-over of patch
+    0029 switchable; measured on the Thor it made no difference either way.
+ With these, gpu.xenos.occlusion_query_enable is on by default again. Thor, 120 s runs back to
+ back, real queries against fake: chapter 14 30.0 fps both; chapter 5 28.2 against 28.5;
+ chapter 20 29.3 against 29.8. In the Act III chapter 1 cutscene every character is drawn and
+ a headlight behind a body no longer glows through it. PC: chapters 2 to 30 looked at with
+ real queries, nothing missing.
+
+diff --git a/include/rex/perf/frame_events.h b/include/rex/perf/frame_events.h
+index 19bd30f..c8fe554 100644
+--- a/include/rex/perf/frame_events.h
++++ b/include/rex/perf/frame_events.h
+@@ -60,6 +60,13 @@ struct FrameEvents {
+   std::atomic<u64> gpu_idle_us{0};
+ };
+ 
++/**
++ * Set by a title's own code when it has been polling for the result of a GPU query for longer
++ * than it can afford (a hook in the title's wait loop); the graphics command processor then
++ * answers the queries it still owes from what it last knew. See the Vulkan occlusion queries.
++ */
++REX_API std::atomic<bool>& QueryResultsOverdue();
++
+ /** The one set of counts of the process (it lives in the base library). */
+ REX_API FrameEvents& GetFrameEvents();
+ 
+diff --git a/src/base/frame_events.cpp b/src/base/frame_events.cpp
+index 3c8353d..776c45e 100644
+--- a/src/base/frame_events.cpp
++++ b/src/base/frame_events.cpp
+@@ -10,6 +10,11 @@
+ 
+ namespace rex::perf {
+ 
++std::atomic<bool>& QueryResultsOverdue() {
++  static std::atomic<bool> overdue{false};
++  return overdue;
++}
++
+ FrameEvents& GetFrameEvents() {
+   static FrameEvents events;
+   return events;
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_settings.h b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+index e544eff..f013f59 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_settings.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+@@ -29,6 +29,10 @@ class VulkanSettings : public SettingOwner {
+   REX_SETTING(bool, readback_resolve, false, "Read render to texture results on the CPU");
+   REX_SETTING(bool, readback_memexport, false,
+               "Read data written by memory export in shaders on the CPU");
++  REX_SETTING(bool, occlusion_query_submit_early, true,
++              "With real occlusion queries, end the submission at the first draw after a batch of "
++              "queries so their results are ready sooner. Splits the frame's work, which a tiled "
++              "GPU pays for");
+   REX_SETTING(i32, hitch_log_ms, 0,
+               "Log what the engine did in every presented frame that took at least this many "
+               "milliseconds (pipelines created, shaders translated, textures loaded, files read, "
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 481d4dd..74fea64 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -3464,10 +3464,16 @@ Shader* VulkanCommandProcessor::LoadShader(xenos::ShaderType shader_type,
+ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index_count,
+                                        IndexBuffer* index_buffer_info, bool major_mode_explicit) {
+   rex::perf::EventTimer draw_timer(rex::perf::GetFrameEvents().draw_us, rex::perf::GetFrameEvents().draws);
++  // Results the GPU has finished are collected while drawing too, not only between submissions:
++  // a long run of draws would otherwise leave them unread while the title waits for them.
++  if (!pending_occlusion_queries_.empty() && (++occlusion_poll_counter_ & 31) == 0) {
++    CheckSubmissionFenceAndDeviceLoss(0);
++    AnswerOverdueOcclusionQueries();
++  }
+   // The first draw after a batch of occlusion queries: hand the batch to the GPU now, so its
+   // results are there long before the rest of the frame has been drawn. The title waits for them.
+   if (occlusion_queries_ended_in_submission_ && !active_occlusion_query_.valid && submission_open_ &&
+-      CanEndSubmissionImmediately()) {
++      GetVulkanSettings().occlusion_query_submit_early.Get() && CanEndSubmissionImmediately()) {
+     EndSubmission(false);
+   }
+ #if REXGPU_FINE_GRAINED_DRAW_SCOPES
+@@ -4712,6 +4718,7 @@ void VulkanCommandProcessor::DisableHostOcclusionQueries() {
+   active_occlusion_query_ = {};
+   pending_occlusion_queries_.clear();
+   occlusion_query_latest_.clear();
++  occlusion_last_result_.clear();
+   occlusion_query_cursor_ = 0;
+   occlusion_query_resources_available_ = false;
+ }
+@@ -4795,11 +4802,41 @@ void VulkanCommandProcessor::PrepareForWait() {
+     EndSubmission(false);
+   }
+   CheckSubmissionFenceAndDeviceLoss(0);
++  AnswerOverdueOcclusionQueries();
+ }
+ 
+ void VulkanCommandProcessor::OnIdleTick() {
+   if (!pending_occlusion_queries_.empty()) {
+     CheckSubmissionFenceAndDeviceLoss(0);
++    AnswerOverdueOcclusionQueries();
++  }
++}
++
++void VulkanCommandProcessor::AnswerOverdueOcclusionQueries() {
++  // A title that needs last frame's results before it can go on would otherwise run no faster
++  // than the GPU finishes them: its CPU frame and the GPU's stop overlapping. When the title's
++  // wait hook reports that it has waited long enough, every query still owed gets the newest
++  // real result known for its record (the same object in most frames; "visible" when nothing is
++  // known). The real result still arrives and replaces what is known for the next time.
++  if (pending_occlusion_queries_.empty() ||
++      !rex::perf::QueryResultsOverdue().exchange(false, std::memory_order_relaxed)) {
++    return;
++  }
++  const u32 visible = static_cast<u32>(
++      std::max<i32>(GetXenosSettings().query_occlusion_fake_sample_count.Get(), 1));
++  for (PendingOcclusionQuery& query : pending_occlusion_queries_) {
++    if (query.answered_early) {
++      continue;
++    }
++    auto latest = occlusion_query_latest_.find(query.sample_count_address);
++    if (latest == occlusion_query_latest_.end() || latest->second != query.host_index) {
++      continue;
++    }
++    occlusion_query_latest_.erase(latest);
++    query.answered_early = true;
++    const auto known = occlusion_last_result_.find(query.sample_count_address);
++    WriteGuestOcclusionResult(query.sample_count_address,
++                              known != occlusion_last_result_.end() ? known->second : visible);
+   }
+ }
+ 
+@@ -4830,6 +4867,12 @@ void VulkanCommandProcessor::ResolveOcclusionQueries() {
+          pending_occlusion_queries_.front().submission <= submission_completed_) {
+     const PendingOcclusionQuery query = pending_occlusion_queries_.front();
+     pending_occlusion_queries_.pop_front();
++    const u64 real_samples = NormalizeOcclusionSamples(results[query.host_index]);
++    occlusion_last_result_[query.sample_count_address] =
++        real_samples > UINT32_MAX ? UINT32_MAX : static_cast<u32>(real_samples);
++    if (query.answered_early) {
++      continue;  // the title has its answer; this one only refreshed what is known
++    }
+     // A record the title has reused since for a newer query gets that query's result only.
+     auto latest = occlusion_query_latest_.find(query.sample_count_address);
+     if (latest == occlusion_query_latest_.end() || latest->second != query.host_index) {
+diff --git a/src/gpu/xenos/vulkan/command_processor.h b/src/gpu/xenos/vulkan/command_processor.h
+index e8f69d7..0b5e1f6 100644
+--- a/src/gpu/xenos/vulkan/command_processor.h
++++ b/src/gpu/xenos/vulkan/command_processor.h
+@@ -730,14 +730,21 @@ class VulkanCommandProcessor : public CommandProcessor {
+     u64 submission = 0;
+     u32 sample_count_address = 0;
+     u32 host_index = UINT32_MAX;
++    /** The title was given an earlier result because it could not wait for this one. */
++    bool answered_early = false;
+   };
+   std::deque<PendingOcclusionQuery> pending_occlusion_queries_;
+   /** The open submission holds ended queries and nothing has been drawn after them yet. */
+   bool occlusion_queries_ended_in_submission_ = false;
++  u32 occlusion_poll_counter_ = 0;
+   /** Per guest result address, the host query whose result belongs there (the newest one). */
+   std::unordered_map<u32, u32> occlusion_query_latest_;
+   /** Writes the results of the pending queries whose submission has completed. */
+   void ResolveOcclusionQueries();
++  /** Per guest result address, the newest real sample count the GPU produced for it. */
++  std::unordered_map<u32, u32> occlusion_last_result_;
++  /** Answers the pending queries from the last known results when the title says it cannot wait. */
++  void AnswerOverdueOcclusionQueries();
+   std::unordered_map<u64, ReadbackBuffer> readback_buffers_;
+   std::unordered_map<u64, ReadbackBuffer> memexport_readback_buffers_;
+ 
+diff --git a/src/gpu/xenos/xenos_settings.h b/src/gpu/xenos/xenos_settings.h
+index 308bdc9..f009cce 100644
+--- a/src/gpu/xenos/xenos_settings.h
++++ b/src/gpu/xenos/xenos_settings.h
+@@ -80,7 +80,7 @@ class XenosSettings : public SettingOwner {
+   REX_SETTING(bool, clear_memory_page_state, true,
+               "Refresh the page valid state from GPU written memory at frame end. Turning it off "
+               "lowers CPU cost but may break memory coherency");
+-  REX_SETTING(bool, occlusion_query_enable, false,
++  REX_SETTING(bool, occlusion_query_enable, true,
+               "Answer the title's occlusion queries with real host queries. Off: every query reports "
+               "query_occlusion_fake_sample_count samples, so nothing is ever hidden");
+   REX_SETTING(bool, readback_resolve_half_pixel_offset, false,

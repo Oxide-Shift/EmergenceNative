@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Going into a game and coming back out of one is a fade through the dark, never the system's slide:
+     the launcher has already dimmed its own lights by then, so the two meet in black. -->
+<resources>
+    <style name="Fade" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/en_in</item>
+        <item name="android:activityOpenExitAnimation">@anim/en_out</item>
+        <item name="android:activityCloseEnterAnimation">@anim/en_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/en_out</item>
+        <item name="android:taskOpenEnterAnimation">@anim/en_in</item>
+        <item name="android:taskOpenExitAnimation">@anim/en_out</item>
+        <item name="android:taskCloseEnterAnimation">@anim/en_in</item>
+        <item name="android:taskCloseExitAnimation">@anim/en_out</item>
+        <item name="android:taskToFrontEnterAnimation">@anim/en_in</item>
+        <item name="android:taskToFrontExitAnimation">@anim/en_out</item>
+        <item name="android:taskToBackEnterAnimation">@anim/en_in</item>
+        <item name="android:taskToBackExitAnimation">@anim/en_out</item>
+    </style>
+    <!-- The system's starting window is black, like the first frame of the opening it gives way to. -->
+    <style name="Launcher" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowAnimationStyle">@style/Fade</item>
+        <item name="android:windowSplashScreenBackground">#FF000000</item>
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+    <!-- No starting window for the game: the launcher stays on screen, already showing the game's start picture,
+         until the host's first frame (the same picture) replaces it. -->
+    <style name="Game" parent="@android:style/Theme.NoTitleBar.Fullscreen">
+        <item name="android:windowAnimationStyle">@style/Fade</item>
+        <item name="android:windowDisablePreview">true</item>
+    </style>
+</resources>

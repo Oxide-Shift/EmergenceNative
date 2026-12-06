@@ -1,0 +1,1619 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package org.emergencenative.frontend;
+
+import android.app.Activity;
+import android.app.Presentation;
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.hardware.display.DisplayManager;
+import android.os.Bundle;
+import android.view.Display;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+
+/**
+ * The shell. On a single screen: the emergence hole behind everything, a navigation rail (or bottom bar on
+ * narrow windows), a stack of screens and a dialog layer.
+ *
+ * On a dual-screen handheld the launcher uses both screens as one device: the upper screen is the stage
+ * (the art and the selected game, nothing to press), the lower screen is the deck (every control, for touch
+ * and controller). Starting a game takes the lights down on both; the deck settles into the dimmed
+ * Emergence mark that stays there during play.
+ */
+public final class MainActivity extends Activity {
+    Games games;
+    Reports reports;
+    Games.Game selected;
+    BreachView breach;
+    boolean wide, dual;
+    /** Context for every control: the lower screen's on a dual-screen device, this activity otherwise. */
+    Context ui;
+
+    private FrameLayout root, shell, host, dialogs;
+    private LinearLayout nav, stageHero;
+    private TopScene topScene;
+    private View blackTop, dimView;
+    private Deck deck;
+    private final ArrayList<Screens.Screen> stack = new ArrayList<>();
+    private final View[] tabs = new View[4];
+    private final TextView[] tabLabels = new TextView[4];
+    /** The count on the Settings tab when updates are waiting (owner, 2026-12-04: "it should be mega obvious"). */
+    private TextView updateBadge;
+
+    /** Shows or hides the count of waiting updates on the Settings tab. */
+    void updateBadge() {
+        if (updateBadge == null) return;
+        int n = games.demo != null ? 0 : Packs.waiting(this);
+        updateBadge.setText(String.valueOf(n));
+        updateBadge.setVisibility(n > 0 ? View.VISIBLE : View.GONE);
+        if (tabs[3] != null) tabs[3].setContentDescription(T.t("Settings") + (n > 0 ? ", " + n + " " + T.t("updates ready") : ""));
+    }
+    private int tab;
+    private boolean resumedOnce, dimmed;
+    private Music music;
+    private NowPlaying card;
+    private UnlockCard unlock;
+
+    /** Settings and design review: what an unlock looks and sounds like, with this game's own achievements when it has them. */
+    void previewUnlock() {
+        Achievements.Set s = Achievements.orPlaceholder(this, selected);
+        if (s == null || s.items.isEmpty()) { unlock.show(T.t("Brothers to the End"), T.t("Finish what was started"), selected.title, 50, null); return; }
+        unlock.show(s.items.get(0), selected);
+        if (s.items.size() > 5) unlock.show(s.items.get(5), selected);
+    }
+    private View musicItem, musicOn, musicOff, strip;
+    /** The opening while it plays (keys and touches end it; the menu music waits for it), and the lower display's root. */
+    private Opening opening;
+    private FrameLayout deckRoot;
+    private boolean started;
+
+    @Override public void onCreate(Bundle b) {
+        super.onCreate(b);
+        // For looking at a language from a tool ("--es lang fr"): set it and start afresh, as Settings does.
+        String lang = getIntent().getStringExtra("lang");
+        if (lang != null && !lang.equals(T.chosen(this)) && (lang.equals("en") || T.translated(lang))) {
+            Prefs.get(this).edit().putString(Prefs.GAME_LANGUAGE, lang).commit();
+            Intent again = new Intent(getIntent()).setClass(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            again.removeExtra("lang");
+            startActivity(again);
+            Runtime.getRuntime().exit(0);
+            return;
+        }
+        Ui.init(this);
+        Journal.open(this);
+        GameArt.changed = () -> { if (!isFinishing() && !isDestroyed()) { refresh(); maybeAskSteamGridKey(); } };
+        GameArt.load(this);
+        if (!getIntent().hasExtra("demo")) BrandKit.firstStart(this);
+        getWindow().setStatusBarColor(0);
+        getWindow().setNavigationBarColor(0);
+        getWindow().setDecorFitsSystemWindows(false);
+        Intent in = getIntent();
+        games = new Games(this, in.getStringExtra("demo"));
+        reports = new Reports(this, games);
+        selected = Games.byId(in.getStringExtra("game") != null ? in.getStringExtra("game")
+                : Prefs.get(this).getString(Prefs.LAST_GAME, "gow3"));
+        Achievements.demoMode = games.demo != null;
+        music = new Music(this, title -> { if (card != null && !dimmed) card.show(title, Music.COLLECTION, true); });
+        // Testing aid: "--es index <address>" reads the update list from somewhere else ("default" puts it back).
+        String ixUrl = in.getStringExtra("index");
+        if (ixUrl != null) { if (ixUrl.equals("default")) Prefs.get(this).edit().remove(Prefs.UPDATE_INDEX).apply(); else Prefs.get(this).edit().putString(Prefs.UPDATE_INDEX, ixUrl).apply(); }
+        listenToHost();
+        // At most twice a day, off the main thread. What it finds changes what the library says about a game
+        // (one that can be downloaded is not one to wait for), so the screen is drawn again unless something is open on it.
+        if (games.demo == null) Packs.check(this, false, () -> {
+            if (!isFinishing()) updateBadge();
+            if (!isFinishing() && !dimmed && tour == null && dialogs != null && dialogs.getChildCount() == 0 && Packs.installing == 0) refresh();
+            maybePromptUpdate();
+        });
+        build();
+        UiFeedback.init(this);
+        // The cursor moving under a controller press ticks (UiFeedback); a move from touch or code stays silent.
+        android.view.ViewTreeObserver.OnGlobalFocusChangeListener ticks = (o, n) -> {
+            if (n != null && o != null && android.os.SystemClock.uptimeMillis() - arrowAt < 250) UiFeedback.moved(this, arrowDevice);
+        };
+        getWindow().getDecorView().getViewTreeObserver().addOnGlobalFocusChangeListener(ticks);
+        if (deck != null) deck.getWindow().getDecorView().getViewTreeObserver().addOnGlobalFocusChangeListener(ticks);
+        String screen = in.getStringExtra("screen");
+        boolean deep = screen != null && !screen.equals("library");
+        show(new Screens.Library(this), false);
+        // The opening: only on a plain cold start by the player. Never when a tool or a test asks for a screen or a
+        // game, when the activity is only being rebuilt, when a game is running or has just ended (coming back from
+        // play shows the Library directly), with Reduce motion, or on a software-drawn preview. "--es intro off"
+        // switches it off for a start; "--es intro on" plays it again in a running process (design review).
+        String introAsk = in.getStringExtra("intro");
+        boolean plain = !deep && screen == null && games.demo == null && in.getStringExtra("play") == null && !in.hasExtra("end")
+                && !in.hasExtra("game") && !in.hasExtra("soft");
+        boolean afterPlay = hostedRunning(this) || System.currentTimeMillis() - Prefs.get(this).getLong(Prefs.SESSION_ENDED, 0) < 20000;
+        boolean withOpening = "on".equals(introAsk) || (b == null && !Opening.played && plain && !afterPlay && !Ui.still() && !"off".equals(introAsk));
+        Opening.played = true;
+        if (deep) open(screen);
+        else if (withOpening) {
+            opening = new Opening(this, root, dual ? deckRoot : null, () -> breach.intro(), () -> {
+                opening = null;
+                if (started && !dimmed) music.want(true);   // the menu music waits for the cue to finish
+                root.postDelayed(this::maybePromptUpdate, 900);
+            });
+        } else breach.intro();
+        if ("dim".equals(screen)) root.postDelayed(() -> lightsDown(null), 600);
+        // A first start gets the walkthrough once the ground has finished splitting; "--es screen tour" forces it.
+        if ("tour".equals(screen) || (!deep && games.demo == null && in.getStringExtra("play") == null
+                && !Prefs.get(this).getBoolean(Prefs.TOUR_DONE, false)))
+            root.postDelayed(this::startTour, "tour".equals(screen) ? 700 : withOpening ? 5900 : 1900);
+        play(in);
+    }
+
+    /**
+     * For tools and tests: "--es play gow3" on the launch intent starts that game exactly as Play now does
+     * (lights down, music out, low-memory mode), without depending on where the cursor happens to be.
+     */
+    private void play(Intent in) {
+        if (in != null && in.hasExtra("end")) { in.removeExtra("end"); Journal.note("end requested", "by intent, game " + (endHosted(this) ? "ended" : "was not running")); }
+        final String id = in == null ? null : in.getStringExtra("play");
+        if (id == null || games.demo != null) return;
+        in.removeExtra("play");
+        root.postDelayed(() -> {
+            Games.Game g = Games.byId(id);
+            if (dimmed || isFinishing() || !g.id.equals(id)) return;
+            Games.Status st = games.status(g);
+            if (st.state == Games.State.READY || st.state == Games.State.UNKNOWN || st.state == Games.State.RUNNING) {
+                Journal.note("play requested", id + " by intent");
+                launch(g);
+            } else Journal.note("play requested", id + " by intent, but it is " + st.label());
+        }, 900);
+    }
+
+    @Override protected void onNewIntent(Intent in) {
+        super.onNewIntent(in);
+        play(in);
+        String screen = in.getStringExtra("screen");
+        if (screen != null && !dimmed && tour == null && !screen.equals("library")) { in.removeExtra("screen"); open(screen); }
+    }
+
+    /**
+     * Ends a game that runs inside this app (its own process), leaving the launcher up. Used by tools
+     * ("--es end 1" on the launch intent) so nobody has to force-stop the whole app to stop a game.
+     */
+    /** True while a game hosted in this app (its own ":game" process) is running. */
+    static boolean hostedRunning(android.content.Context c) {
+        android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(ACTIVITY_SERVICE);
+        java.util.List<android.app.ActivityManager.RunningAppProcessInfo> all = am == null ? null : am.getRunningAppProcesses();
+        if (all != null) for (android.app.ActivityManager.RunningAppProcessInfo p : all)
+            if (p.processName != null && p.processName.endsWith(":game")) return true;
+        return false;
+    }
+
+    static boolean endHosted(android.content.Context c) {
+        android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(ACTIVITY_SERVICE);
+        java.util.List<android.app.ActivityManager.RunningAppProcessInfo> all = am == null ? null : am.getRunningAppProcesses();
+        boolean any = false;
+        if (all != null) for (android.app.ActivityManager.RunningAppProcessInfo p : all)
+            if (p.processName != null && p.processName.endsWith(":game")) { android.os.Process.killProcess(p.pid); any = true; }
+        return any;
+    }
+
+    private void build() {
+        boolean soft = getIntent().hasExtra("soft");
+        if (getIntent().hasExtra("pad")) Ui.padForced = true;
+        if (getIntent().hasExtra("gpu")) { Device.gpuForced = getIntent().getStringExtra("gpu"); Device.ramForced = 12000; Device.again(); }
+        if (soft && !GameArt.soft) { GameArt.soft = true; GameArt.trim(); GameArt.load(this); }
+        ui = this;
+        if (!getIntent().hasExtra("single")) {
+            DisplayManager dm = getSystemService(DisplayManager.class);
+            Display[] lower = dm == null ? new Display[0] : dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION);
+            if (lower.length > 0) try { deck = new Deck(lower[0]); ui = deck.getContext(); dual = true; }
+            catch (RuntimeException e) { deck = null; ui = this; }
+        }
+        wide = !dual && getResources().getConfiguration().screenWidthDp >= 600;
+
+        root = new FrameLayout(this);
+        breach = new BreachView(this);
+        root.addView(breach, Kit.fill());
+        shell = new FrameLayout(ui);
+        String stageStyle = getIntent().getStringExtra("stage");
+        // The stage: the picture full width with a slim rail under it. ("classic" and "rail" are kept for comparison.)
+        railMode = "rail".equals(stageStyle) ? 1 : "classic".equals(stageStyle) ? 0 : 2;
+        if (dual && railMode > 0) {
+            // Design study: the picture above, everything written in an iron rail below it.
+            LinearLayout rail = Kit.column(this);
+            int[] iron = railMode == 1 ? new int[]{0xFF1B1615, 0xFF0F0C0C} : new int[]{0x00100C0C, 0xF2120E0E, 0xFF0F0C0C};
+            rail.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, iron));
+            rail.setClipChildren(false); rail.setClipToPadding(false);
+            if (railMode == 1) {
+                View seam = new View(this);
+                seam.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                        new int[]{0xFF3A2A27, 0xFF8A5148, 0xFF3A2A27}));
+                rail.addView(seam, new LinearLayout.LayoutParams(-1, Ui.dp(2)));
+            }
+            stageHero = Kit.column(this);
+            stageHero.setClipChildren(false); stageHero.setClipToPadding(false);
+            stageHero.setPadding(Ui.dp(28), Ui.dp(railMode == 1 ? 16 : 6), Ui.dp(28), Ui.dp(18));
+            rail.addView(stageHero, new LinearLayout.LayoutParams(-1, -2));
+            root.addView(rail, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+            rail.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                breach.rail(railMode, railMode == 1 ? t : t + Ui.dp(60));
+                // The music card sits just above the Details tab; an achievement card lands above that, so neither
+                // crosses the title, the tagline, the buttons or the other.
+                View keys = stageHero.findViewWithTag("stage:keys");
+                int keysTop = t + Ui.dp(70);
+                if (keys != null && keys.getHeight() > 0) {
+                    int[] a = new int[2], o = new int[2];
+                    keys.getLocationInWindow(a); root.getLocationInWindow(o);
+                    keysTop = a[1] - o[1];
+                }
+                if (card != null && railMode == 2) {
+                    FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) card.getLayoutParams();
+                    int want = root.getHeight() - keysTop - Ui.dp(3);    // the slab's foot 20dp above the tabs
+                    if (lp.bottomMargin != want) { lp.bottomMargin = want; card.requestLayout(); }
+                }
+            });
+            shell.addView(new DeckBackdrop(ui), Kit.fill());
+        } else if (dual) {
+            // Upper screen: the stage. The wordmark, the selected game, the art. Nothing to press up here.
+            LinearLayout top = Kit.column(this);
+            top.setPadding(Ui.dp(40), Ui.dp(26), Ui.dp(40), Ui.dp(30));
+            TextView mark = Ui.display(this, "Emergence Native", Ui.locust ? 18 : 22, Ui.TEXT);
+            mark.setLetterSpacing(Ui.locust ? 0.04f : 0.12f);
+            top.addView(mark);
+            stageHero = Kit.column(this);
+            stageHero.setGravity(Gravity.CENTER_VERTICAL);
+            top.addView(stageHero, new LinearLayout.LayoutParams(Ui.dp(560), 0, 1));
+            root.addView(top, Kit.fill());
+            shell.addView(new DeckBackdrop(ui), Kit.fill());
+        } else root.addView(shell, Kit.fill());
+
+        host = new FrameLayout(ui);
+        shell.addView(host, Kit.fill());
+        nav = new LinearLayout(ui);
+        nav.setOrientation(wide ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        nav.setBackgroundColor(0xFF0E0C0C);
+        nav.setGravity(wide ? Gravity.CENTER_HORIZONTAL : Gravity.CENTER);
+        String[] names = {T.t("Library"), T.t("Achievements"), T.t("Storage"), T.t("Settings")};
+        String[] glyphs = {Art.LIBRARY, Art.TROPHY, Art.STORAGE, Art.SETTINGS};
+        if (wide) {
+            Kit.Seal mark = new Kit.Seal(ui, Art.TALONS, Ui.BLOOD);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44));
+            lp.topMargin = Ui.dp(18); lp.bottomMargin = Ui.dp(22);
+            nav.addView(mark, lp);
+        }
+        for (int i = 0; i < tabs.length; i++) {
+            final int index = i;
+            LinearLayout item = new LinearLayout(ui);
+            item.setOrientation(wide ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+            item.setGravity(Gravity.CENTER);
+            item.setBackground(new Plate(Plate.NAV).cut(0));
+            Kit.Glyph g = new Kit.Glyph(ui, glyphs[i], Ui.SECOND);
+            item.addView(g, new LinearLayout.LayoutParams(Ui.dp(wide ? 24 : 20), Ui.dp(wide ? 24 : 20)));
+            TextView t = Ui.medium(ui, names[i], wide ? 13 : 14, Ui.SECOND);
+            if (wide) {
+                // The rail is narrow: a long word ("Armazenamento") is set a little smaller on one line, never broken.
+                t.setSingleLine(true);
+                float room = Ui.dpf(84), at = t.getPaint().measureText(names[i]);
+                if (at > room) t.setTextSize(Math.max(9.5f, 13f * room / at));
+            }
+            t.setPadding(wide ? 0 : Ui.dp(10), wide ? Ui.dp(7) : 0, 0, 0);
+            t.setGravity(Gravity.CENTER);
+            item.addView(t, wide ? new LinearLayout.LayoutParams(-1, -2) : new LinearLayout.LayoutParams(-2, -2));
+            item.setContentDescription(names[i]);
+            if (i == 3) {
+                // Updates waiting: a blood-red count beside the Settings tab, seen from every top-level screen.
+                updateBadge = Ui.medium(ui, "", 12, 0xFFFFF4E6);
+                updateBadge.setGravity(Gravity.CENTER);
+                updateBadge.setMinWidth(Ui.dp(20)); updateBadge.setMinHeight(Ui.dp(20));
+                updateBadge.setPadding(Ui.dp(5), 0, Ui.dp(5), 0);
+                android.graphics.drawable.GradientDrawable chip = new android.graphics.drawable.GradientDrawable();
+                chip.setColor(Ui.BLOOD_HOT); chip.setCornerRadius(Ui.dp(10));
+                updateBadge.setBackground(chip);
+                updateBadge.setVisibility(View.GONE);
+                LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, Ui.dp(20));
+                if (wide) bp.topMargin = Ui.dp(5); else bp.leftMargin = Ui.dp(8);
+                item.addView(updateBadge, bp);
+            }
+            Kit.pressable(item);
+            item.setOnClickListener(v -> tab(index));
+            nav.addView(item, wide ? new LinearLayout.LayoutParams(-1, Ui.dp(74)) : new LinearLayout.LayoutParams(0, -1, 1));
+            tabs[i] = item;
+            tabLabels[i] = t;
+        }
+        // Moving the cursor along the sections changes section. Arriving in them from the page above does not:
+        // the cursor lands on the section that is open, whichever one happened to be nearest.
+        nav.getViewTreeObserver().addOnGlobalFocusChangeListener((old, now) -> {
+            if (now == null || now.isInTouchMode()) return;
+            int at = -1;
+            for (int i = 0; i < tabs.length; i++) if (tabs[i] == now) at = i;
+            if (at < 0 || at == tab) return;
+            if (old != null && old.getParent() == nav) tab(at);
+            else tabs[tab].requestFocus();
+        });
+        // Music on or off, one press away on every top-level screen (and Y on a controller, anywhere).
+        FrameLayout note = new FrameLayout(ui);
+        note.setBackground(new Plate(Plate.NAV).cut(0));
+        musicOn = new Kit.Glyph(ui, Art.MUSIC_ON, Ui.SECOND);
+        musicOff = new Kit.Glyph(ui, Art.MUSIC_OFF, Ui.MUTED);
+        note.addView(musicOn, new FrameLayout.LayoutParams(Ui.dp(22), Ui.dp(22), Gravity.CENTER));
+        note.addView(musicOff, new FrameLayout.LayoutParams(Ui.dp(22), Ui.dp(22), Gravity.CENTER));
+        Kit.pressable(note);
+        note.setOnClickListener(v -> toggleMusic());
+        nav.addView(note, wide ? new LinearLayout.LayoutParams(-1, Ui.dp(58)) : new LinearLayout.LayoutParams(Ui.dp(66), -1));
+        musicItem = note;
+        musicGlyph();
+        if (wide) {
+            View grow = new View(ui);
+            nav.addView(grow, new LinearLayout.LayoutParams(1, 0, 1));
+            TextView v = Ui.medium(ui, version(), 11, Ui.DIVIDER);
+            v.setLetterSpacing(0.12f); v.setPadding(0, 0, 0, Ui.dp(16)); v.setGravity(Gravity.CENTER);
+            nav.addView(v);
+        }
+        shell.addView(nav, wide ? new FrameLayout.LayoutParams(Ui.dp(88), -1)
+                : new FrameLayout.LayoutParams(-1, Ui.dp(64), Gravity.BOTTOM));
+        View edge = new View(ui);
+        edge.setBackgroundColor(0xFF2B2321);
+        shell.addView(edge, wide ? new FrameLayout.LayoutParams(Ui.dp(1), -1) : new FrameLayout.LayoutParams(-1, Ui.dp(1), Gravity.BOTTOM));
+        if (wide) ((FrameLayout.LayoutParams) edge.getLayoutParams()).leftMargin = Ui.dp(88);
+        else ((FrameLayout.LayoutParams) edge.getLayoutParams()).bottomMargin = Ui.dp(64);
+        edge.setTag("edge");
+        // The handheld's state, top right of the controls on every screen.
+        FrameLayout.LayoutParams stp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+        stp.topMargin = Ui.dp(wide ? 22 : 20); stp.rightMargin = Ui.dp(wide ? 30 : 18);
+        strip = new StatusStrip(ui, false);
+        shell.addView(strip, stp);
+        // A page scrolled up under the line: it takes its dark plate, so the rows passing beneath never show through
+        // the clock and the battery. At the top of the page the line sits bare again.
+        shell.getViewTreeObserver().addOnScrollChangedListener(this::stripPlate);
+        shell.addView(new Kit.FocusRing(ui), Kit.fill());
+        dialogs = new FrameLayout(ui);
+        shell.addView(dialogs, Kit.fill());
+
+        // The now-playing card: a corner of the upper screen (or of the one screen), under the lights-down veil.
+        // With the rail along the foot of the stage, the card comes in from the right and rests just above the
+        // Details tab (the rail's layout sets how high): clear of the tagline, the title and the buttons.
+        // The upper screen's own scene for the lower screen's other sections (TopScene): over the stage, under the
+        // music and unlock cards.
+        boolean railed = dual && railMode == 2;
+        card = new NowPlaying(this, music, railed || (!dual && wide));
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-2, -2,
+                railed ? Gravity.BOTTOM | Gravity.RIGHT : dual ? Gravity.BOTTOM | Gravity.LEFT : wide ? Gravity.TOP | Gravity.RIGHT : Gravity.TOP | Gravity.LEFT);
+        cp.setMargins(Ui.dp(dual ? 28 : 6), Ui.dp(wide && !dual ? 8 : 2), Ui.dp(railed ? 20 : 12), Ui.dp(railed ? 150 : dual ? 22 : 0));
+        root.addView(card, cp);
+        // Over the music card (it belongs to the stage and would cross a scene's writing), under the unlock card.
+        if (dual) {
+            TopScene.snap = soft;
+            TopScene.probe = getIntent().getFloatExtra("topcut", -1f);   // preview aids: hold the cut at a moment,
+            topScene = new TopScene(this);
+            topScene.preset(getIntent().getIntExtra("topfrom", 0));      // coming from this section
+            root.addView(topScene, Kit.fill());
+        }
+        // Achievement unlocks: the same kind of card, bigger, from the other side.
+        unlock = new UnlockCard(this);
+        // High and centred, where the games put it over their own picture (and clear of the music card below).
+        FrameLayout.LayoutParams unp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        unp.topMargin = Ui.dp(12);
+        root.addView(unlock, unp);
+
+        blackTop = new View(this);
+        blackTop.setBackgroundColor(0xFF000000);
+        blackTop.setAlpha(0);
+        blackTop.setVisibility(View.GONE);
+        root.addView(blackTop, Kit.fill());
+        // Preview aid: some emulators' GPU translation crashes on hardware drawing; this draws in software.
+        if (soft) root.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        setContentView(root);
+        Ui.calm(getWindow());
+        if (dual) {
+            deckRoot = new FrameLayout(ui);
+            deckRoot.setBackgroundColor(0xFF000000);
+            deckRoot.addView(shell, Kit.fill());
+            if (soft) deckRoot.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+            deck.setContentView(deckRoot);
+            try { deck.show(); } catch (android.view.WindowManager.InvalidDisplayException e) { finish(); }
+            Ui.calm(deck.getWindow());
+        }
+    }
+
+    /**
+     * A newer launcher on the release page: say so with the update prompt, but only at a quiet moment (no game, no
+     * opening, no walkthrough or first start, nothing else open, no pack installing). Otherwise it waits for the
+     * next check or the next start; the Settings badge shows it either way.
+     */
+    void maybePromptUpdate() {
+        if (isFinishing() || isDestroyed() || games.demo != null || dimmed || opening != null || tour != null) return;
+        if (dialogs == null || dialogs.getChildCount() > 0 || Packs.installing > 0 || !Prefs.get(this).getBoolean(Prefs.TOUR_DONE, false)) return;
+        if (!UpdatePrompt.due(this, Packs.index) || hostedRunning(this)) return;
+        UpdatePrompt.show(this, Packs.index);
+    }
+
+    String version() {
+        try { return "v" + getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+        catch (android.content.pm.PackageManager.NameNotFoundException e) { return ""; }
+    }
+
+    /** Space a top-level screen must leave for the navigation: left on wide windows, bottom on narrow ones. */
+    int navInset() { return wide ? Ui.dp(88) : Ui.dp(64); }
+
+    /** Where the emergence hole sits: each screen chooses on one screen; on two it owns the stage. */
+    void scene(Screens.Screen s) {
+        android.graphics.Bitmap own = GameArt.bg(selected);
+        breach.backdrop(own != null ? own : GameArt.menu(selected), own != null);
+        if (dual) stagePower(1f);
+        else {
+            // Only the library of one wide screen turns the picture into a stage; every other screen has the plain scene.
+            breach.rail(0, 0); breach.fires(null); breach.figures(null); breach.scrim(false);
+            s.scene(breach);
+        }
+    }
+
+    /**
+     * One wide screen, library in front: if the game has a picture it fills the screen at full strength, with its
+     * mapped sparks, shaded at the top and the foot so the controls read. False when there is no picture.
+     */
+    boolean singleRail(Games.Game g) {
+        if (GameArt.bg(g) == null) return false;
+        breach.fires(GameArt.fires(g));
+        breach.figures(GameArt.figures(g));
+        breach.rail(2, breach.getHeight() > 0 ? breach.getHeight() : getResources().getDisplayMetrics().heightPixels);
+        breach.scrim(true);
+        breach.scene(0.6f, 1.14f, 110, 1f, 0f, g.kind, g.tint);
+        return true;
+    }
+
+    /**
+     * The upper screen's scene at a given strength. With the game's own picture up there the light and the
+     * embers come from below the picture; without one the emergence hole sits beside the title.
+     */
+    void stagePower(float power) {
+        boolean own = GameArt.bg(selected) != null;
+        if (railMode > 0) {
+            breach.fires(own ? GameArt.fires(selected) : null);
+            breach.figures(own ? GameArt.figures(selected) : null);
+            breach.scene(own ? 0.6f : 0.5f, own ? 1.14f : 0.34f, own ? 110 : 80, power, 0f, selected.kind, selected.tint);
+            return;
+        }
+        breach.scene(own ? 0.6f : 0.77f, own ? 1.14f : 0.5f, 110, power, own ? 1f : 0.9f, selected.kind, selected.tint);
+    }
+
+    /** Upper screen in dual mode: the selected game, large, with its state. */
+    int railMode;
+
+    /** One of the two weighted tabs of the rail: the controller button on an iron plate, with what it does. */
+    View railTab(String key, String label, boolean main) {
+        LinearLayout tab = new LinearLayout(this);
+        tab.setGravity(Gravity.CENTER_VERTICAL);
+        tab.setBackground(new Plate(main ? Plate.PRIMARY : Plate.SECONDARY));
+        tab.setPadding(Ui.dp(14), 0, Ui.dp(24), 0);
+        tab.setMinimumWidth(Ui.dp(main ? 170 : 135));
+        tab.addView(new PadButton(this, key), new LinearLayout.LayoutParams(Ui.dp(36), Ui.dp(36)));
+        // The heading face, as on the lower screen's buttons.
+        TextView t = Ui.display(this, label, Ui.locust ? 13.5f : 17, Ui.TEXT);
+        t.setLetterSpacing(Ui.locust ? 0.05f : 0.08f);
+        t.setPadding(Ui.dp(12), 0, 0, 0);
+        tab.addView(t);
+        tab.setLayoutParams(new LinearLayout.LayoutParams(-2, Ui.dp(58)));
+        return tab;
+    }
+
+    /** The rail's contents for the selected game (design study). */
+    private void stageRail(Games.Game g, Games.Status st, boolean animate) {
+        stageHero.removeAllViews();
+        // The poster line, stamped across the foot of the picture where it meets the rail.
+        if (railMode == 2) {
+            View line = new Tagline(this, g.tagline, 19);
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
+            tp.leftMargin = -Ui.dp(8); tp.bottomMargin = Ui.dp(2);
+            stageHero.addView(line, tp);
+        }
+        LinearLayout id = new LinearLayout(this);
+        id.setGravity(Gravity.CENTER_VERTICAL);
+        // Tall enough for the one name that takes two lines, for every game: the rail, the tagline and the
+        // cards above it then never move when the selection changes.
+        if (railMode == 2) id.setMinimumHeight(Ui.dp(Ui.locust ? 108 : 122));
+        Kit.Seal seal = new Kit.Seal(this, Art.TALONS, Ui.BLOOD);
+        id.addView(seal, new LinearLayout.LayoutParams(Ui.dp(46), Ui.dp(46)));
+        LinearLayout names = Kit.column(this);
+        names.setPadding(Ui.dp(13), 0, 0, 0);
+        TextView crumb = Ui.eyebrow(this, "Emergence Native", Ui.MUTED);
+        crumb.setTextSize(Ui.locust ? 8.5f : 11);
+        names.addView(crumb);
+        TextView title = Ui.display(this, g.title.replace(":", ""), Ui.locust ? 25 : 30, Ui.TEXT);
+        title.setShadowLayer(Ui.dp(8), 0, Ui.dp(2), 0xE6000000);
+        title.setPadding(0, Ui.dp(3), 0, 0);
+        names.addView(title);
+        id.setTag("stage:id");   // where the logo leaves from when the game starts (Splash)
+        LinearLayout state = new LinearLayout(this);
+        state.setGravity(Gravity.CENTER_VERTICAL);
+        state.addView(Kit.status(this, st.label(), st.color(), st.busy()));
+        if (st.experimental) { View chip = Kit.chip(this, T.t("Experimental build"), Ui.WARN); state.addView(chip); Ui.margins(chip, 12, 0, 0, 0); }
+        Kit.add(names, state, -2, -2, 5);
+        id.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
+
+        LinearLayout keys = new LinearLayout(this);
+        keys.setGravity(Gravity.CENTER_VERTICAL);
+        keys.addView(railTab("A", st.action(), true));
+        View x = railTab("X", Screens.secondaryLabel(st), false);
+        keys.addView(x);
+        Ui.margins(x, 12, 0, 0, 0);
+        keys.setTag("stage:keys");
+        // Built already in the state the current screen wants (prompts only on the Library): built visible and then
+        // faded out, they flashed on the upper screen each time a deeper page opened.
+        final boolean onLibrary = !stack.isEmpty() && stack.get(stack.size() - 1) instanceof Screens.Library;
+        keys.setAlpha(onLibrary ? 1f : 0f);
+        if (railMode == 1) {
+            // Identity above; below it the notification slot (the music card arrives there) and the two tabs.
+            stageHero.addView(id);
+            LinearLayout util = new LinearLayout(this);
+            util.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+            util.addView(keys);
+            Kit.add(stageHero, util, -1, Ui.dp(96), 12);
+        } else {
+            id.addView(keys);
+            stageHero.addView(id);
+        }
+        stageKeys();
+        // A change of game: the name slides in, its state follows, and the red tab lands with a small blow.
+        if (animate && !Ui.still()) {
+            title.setAlpha(0f); title.setTranslationX(-Ui.dp(26));
+            title.animate().alpha(1f).translationX(0).setDuration(300).setInterpolator(Ui.OUT).start();
+            state.setAlpha(0f); state.setTranslationX(-Ui.dp(14));
+            state.animate().alpha(1f).translationX(0).setStartDelay(90).setDuration(280).setInterpolator(Ui.OUT).start();
+            if (onLibrary) {
+                View aTab = keys.getChildAt(0);
+                aTab.setScaleX(1.06f); aTab.setScaleY(1.06f); aTab.setAlpha(0.4f);
+                aTab.animate().scaleX(1f).scaleY(1f).alpha(1f).setStartDelay(60).setDuration(260).setInterpolator(new android.view.animation.OvershootInterpolator(2.2f)).start();
+                x.setAlpha(0.4f);
+                x.animate().alpha(1f).setStartDelay(140).setDuration(220).start();
+            }
+        }
+    }
+
+    void stage(Games.Game g, Games.Status st, boolean animate) {
+        if (!dual) return;
+        if (railMode > 0) { stageRail(g, st, animate); return; }
+        stageHero.removeAllViews();
+        stageHero.addView(Ui.eyebrow(this, T.t("Your library"), Ui.ACCENT_TEXT));
+        TextView title = Ui.display(this, g.title.replace(":", ""), Ui.locust ? 38 : 46, Ui.TEXT);
+        title.setShadowLayer(Ui.dp(14), 0, Ui.dp(2), 0xE6000000);
+        Kit.add(stageHero, title, -2, -2, 10);
+        LinearLayout state = new LinearLayout(this);
+        state.setGravity(Gravity.CENTER_VERTICAL);
+        state.addView(Kit.status(this, st.label(), st.color(), st.busy()));
+        if (st.experimental) {
+            View chip = Kit.chip(this, T.t("Experimental build"), Ui.WARN);
+            state.addView(chip);
+            Ui.margins(chip, 14, 0, 0, 0);
+        }
+        Kit.add(stageHero, state, -2, -2, 16);
+        if (st.note != null) {
+            TextView note = Ui.text(this, st.note, 16, Ui.SECOND);
+            note.setMaxWidth(Ui.dp(440));
+            Kit.add(stageHero, note, -2, -2, 10);
+        }
+        // The tagline is the poster line: struck across under everything else.
+        Kit.add(stageHero, new Tagline(this, g.tagline, 21), -2, -2, 14);
+        // The eyes are up here: what the buttons do for this game, large, on a dark band that fades out to the
+        // right so it reads over any backdrop without boxing it in. The lower screen carries no buttons of its own.
+        LinearLayout keys = new LinearLayout(this);
+        keys.setGravity(Gravity.CENTER_VERTICAL);
+        keys.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0xD9100B0B, 0x99100B0B, 0x00100B0B}));
+        keys.setPadding(Ui.dp(16), Ui.dp(12), Ui.dp(72), Ui.dp(12));
+        View accent = new View(this);
+        accent.setBackgroundColor(Ui.BLOOD_HOT);
+        keys.addView(accent, new LinearLayout.LayoutParams(Ui.dp(3), Ui.dp(44)));
+        Ui.margins(accent, 0, 0, 16, 0);
+        keys.addView(Kit.prompt(this, "A", st.action(), true));
+        View gap = new View(this);
+        gap.setBackgroundColor(0x40F3E9D8);
+        keys.addView(gap, new LinearLayout.LayoutParams(Ui.dp(1), Ui.dp(28)));
+        Ui.margins(gap, 26, 0, 26, 0);
+        keys.addView(Kit.prompt(this, "X", Screens.secondaryLabel(st), false));
+        keys.setTag("stage:keys");
+        Kit.add(stageHero, keys, -2, -2, 26);
+        ((LinearLayout.LayoutParams) keys.getLayoutParams()).leftMargin = -Ui.dp(16);
+        stageKeys();
+        if (animate) Ui.stagger(stageHero, 60);
+    }
+
+    /** The button line on the upper screen means the library's buttons: shown only while the library is in front. */
+    private void stageKeys() {
+        if (stageHero == null) return;
+        View k = stageHero.findViewWithTag("stage:keys");
+        if (k == null) return;
+        boolean library = !stack.isEmpty() && stack.get(stack.size() - 1) instanceof Screens.Library;
+        k.animate().cancel();
+        k.animate().alpha(library ? 1f : 0f).setDuration(Ui.ms(160)).start();
+    }
+
+    /** Upper screen in dual mode, handed to a screen that needs all of it (an install in progress). */
+    void stageView(View v) {
+        if (!dual) return;
+        stageHero.removeAllViews();
+        stageHero.addView(v);
+        Ui.stagger(stageHero, 60);
+    }
+
+    // ---- Installing a game ----
+
+    private static final int PICK_FOLDER = 41, PICK_FILE = 42;
+    private Games.Game picking;
+    private java.util.function.Consumer<android.net.Uri> picked;
+
+    /** One file of the player's choosing, read-only, handed to the caller. */
+    void pickFile(java.util.function.Consumer<android.net.Uri> then) {
+        picked = then;
+        try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_FILE); }
+        catch (ActivityNotFoundException e) { Toast.makeText(this, T.t("This device has no file picker."), Toast.LENGTH_LONG).show(); }
+    }
+
+    /** The player chooses the folder with their own game files; the game's install code takes it from there. */
+    void pickFolder(Games.Game g) {
+        picking = g;
+        try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER); }
+        catch (ActivityNotFoundException e) { Toast.makeText(this, T.t("This device has no file picker."), Toast.LENGTH_LONG).show(); }
+    }
+
+    private static final int PICK_TREE = 43;
+
+    /** A folder of the player's choosing that the launcher may read and write from now on (backups, saves in and out). */
+    void pickTree(java.util.function.Consumer<android.net.Uri> then) {
+        picked = then;
+        try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), PICK_TREE); }
+        catch (ActivityNotFoundException e) { Toast.makeText(this, T.t("This device has no file picker."), Toast.LENGTH_LONG).show(); }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == PICK_TREE) {
+            final java.util.function.Consumer<android.net.Uri> then = picked;
+            picked = null;
+            if (result != RESULT_OK || data == null || data.getData() == null || then == null) return;
+            final android.net.Uri tree = data.getData();
+            try { getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION); }
+            catch (SecurityException ignored) {}
+            root.post(() -> then.accept(tree));   // after the screen has come back
+            return;
+        }
+        if (request == PICK_FILE) {
+            java.util.function.Consumer<android.net.Uri> then = picked;
+            picked = null;
+            if (result == RESULT_OK && data != null && data.getData() != null && then != null) then.accept(data.getData());
+            return;
+        }
+        Games.Game g = picking;
+        picking = null;
+        if (request != PICK_FOLDER || result != RESULT_OK || data == null || data.getData() == null || g == null) return;
+        Install.Worker w = Install.worker(g);
+        if (w == null) return;
+        try { getContentResolver().takePersistableUriPermission(data.getData(), Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+        catch (SecurityException ignored) {}
+        // Step 2 of 2 comes next: the title update file, asked for on its own (TitleUpdateFlow).
+        final android.net.Uri folder = data.getData();
+        root.post(() -> TitleUpdateFlow.afterFolder(this, g, folder));
+    }
+
+    /** Settings and design review: the install screen running on made-up numbers. Nothing is read or copied. */
+    void previewInstall(Games.Game g) {
+        Install.Job j = Install.job;
+        if (j == null || !j.running()) Install.start(this, g, null, Install.PREVIEW, true);
+        go(new InstallScreen(this, Install.job.game));
+    }
+
+    // ---- Navigation ----
+
+    private boolean quietTab;
+
+    void tab(int index) {
+        if (index == tab && stack.size() == 1) return;
+        boolean forward = index > tab;
+        tab = index;
+        if (!quietTab) UiFeedback.tabbed(this);
+        stack.clear();
+        host.removeAllViews();
+        Screens.Screen s = index == 0 ? new Screens.Library(this) : index == 1 ? new AchievementsHub(this)
+                : index == 2 ? new Screens.Storage(this) : new Screens.Settings(this);
+        show(s, forward);
+    }
+
+    void go(Screens.Screen s) { show(s, true); }
+
+    void open(String name) {
+        switch (name) {
+            case "game": go(new Screens.GameOptions(this, selected)); break;
+            case "setup": go(new Screens.Setup(this, selected)); break;
+            case "storage": tab(2); break;
+            case "saves": tab(2); go(new SavesScreen(this)); break;
+            case "tour": break;
+            case "unlock": root.postDelayed(this::previewUnlock, 900); break;
+            case "updates": tab(3); go(new UpdatesScreen(this)); break;
+            case "settings": tab(3); break;
+            case "hub": tab(1); break;
+            case "crash": go(new Screens.GameOptions(this, selected)); Screens.crashDialog(this, selected); break;
+            case "perf": Screens.perfPreview(this); break;
+            case "end": go(new Screens.GameOptions(this, selected)); Screens.endDialog(this, selected); break;
+            case "update-prompt": {   // design review: the prompt with a made-up release (Update now fails harmlessly: no address)
+                Packs.Index ix = new Packs.Index();
+                ix.launcherVersion = "0.4"; ix.launcherCode = Integer.MAX_VALUE; ix.launcherSize = 29_000_000L;
+                ix.launcherUrl = "https://localhost/none.apk"; ix.launcherSha = "";
+                ix.launcherNotes = T.t("Smoother Gears 2 cutscenes, fewer pop-ins in Judgment, and a fresh look for the lower screen.");
+                UpdatePrompt.show(this, ix);
+                break;
+            }
+            case "lower": Screens.previewLower(this, selected, false); break;
+            case "panel": Screens.previewLower(this, selected, true); break;
+            case "overlay": Screens.previewOverlay(this, selected); break;
+            case "install": previewInstall(selected); break;
+            // Design review of the two title-update dialogs. With no folder chosen, nothing is installed.
+            case "tu-step": root.postDelayed(() -> TitleUpdateFlow.afterFolder(this, selected, null), 900); break;
+            case "tu-later": root.postDelayed(() -> TitleUpdateFlow.addLater(this, selected), 900); break;
+            case "achievements": go(new AchievementsScreen(this, selected)); break;
+            default: break;
+        }
+    }
+
+    private void show(Screens.Screen s, boolean forward) {
+        final View old = host.getChildCount() > 0 ? host.getChildAt(host.getChildCount() - 1) : null;
+        stack.add(s);
+        View v = s.view();
+        host.addView(v, Kit.fill());
+        scene(s);
+        if (dual && !(s instanceof InstallScreen)) stage(selected, games.status(selected), false);
+        if (topScene != null) topScene.show(tab);
+        boolean top = s.top();
+        for (int i = 0; i < tabs.length; i++) {
+            tabs[i].setSelected(i == tab);
+            // Four sections do not fit a narrow bar with every name spelled out: the open one is named, the rest are signs.
+            if (!wide) {
+                tabLabels[i].setVisibility(i == tab ? View.VISIBLE : View.GONE);
+                ((LinearLayout.LayoutParams) tabs[i].getLayoutParams()).weight = i == tab ? 2.4f : 1f;
+                tabs[i].requestLayout();
+            }
+        }
+        float away = wide ? -Ui.dp(96) : 0, down = wide ? 0 : Ui.dp(72);
+        View edge = shell.findViewWithTag("edge");
+        nav.animate().translationX(top ? 0 : away).translationY(top ? 0 : down).alpha(top ? 1 : 0)
+                .setDuration(Ui.ms(260)).setInterpolator(Ui.OUT).start();
+        edge.animate().alpha(top ? 1 : 0).setDuration(Ui.ms(200)).start();
+        for (View t : tabs) t.setFocusable(top);
+        musicItem.setFocusable(top);
+        // The status line stays on every screen: on a handheld it is the only clock there is. Headers leave it room.
+        strip.animate().alpha(1f).setDuration(Ui.ms(200)).start();
+        // On the narrow lower screen a deeper screen's header needs most of the width: time and battery only there.
+        ((StatusStrip) strip).compact(dual && !top);
+        ((StatusStrip) strip).plate(false);   // a new page opens at its top
+        root.postDelayed(this::stripPlate, Ui.ms(300));   // once the old page has gone
+        stageKeys();
+        if (old != null) {
+            old.animate().cancel();
+            old.animate().alpha(0).translationX(Ui.dp(forward ? -28 : 28)).setDuration(Ui.ms(150)).setInterpolator(Ui.IN)
+                    .withEndAction(() -> host.removeView(old)).start();
+        }
+        if (!Ui.still() && old != null) {
+            v.setAlpha(0); v.setTranslationX(Ui.dp(forward ? 36 : -36));
+            v.animate().alpha(1).translationX(0).setStartDelay(90).setDuration(320).setInterpolator(Ui.OUT).start();
+        }
+        s.entered(old == null);
+        // Keep the cursor on the rail while the player is walking along it; otherwise land on the screen's main action.
+        v.post(() -> { if (dialogs.getChildCount() == 0 && !(nav.hasFocus() && top)) s.focus(); });
+    }
+
+    boolean back() {
+        if (dialogs.getChildCount() > 0) { closeDialog(); return true; }
+        if (tour != null) { tour.back(); return true; }
+        if (stack.size() <= 1) {
+            if (tab != 0) { tab(0); return true; }
+            return false;
+        }
+        stack.remove(stack.size() - 1);
+        Screens.Screen prev = stack.remove(stack.size() - 1);
+        show(prev.fresh(), false);
+        return true;
+    }
+
+    private View splashOver;
+    private Splash splashShown;
+
+    private int launchWaits;
+
+    void launch(final Games.Game g) {
+        Prefs.get(this).edit().putString(Prefs.LAST_GAME, g.id).apply();
+        if (launchWaits == 0) UiFeedback.starting(this);   // once per start, not on each wait below
+        Reports.noteStart(this, g.id);   // so a crash report later names the game that was running, not the last one
+        if (launchWaits == 0 && reports != null) reports.playingSoon();   // the player count hears of it in 30 s
+        if (topScene != null) topScene.show(0);   // a game starts from the stage, whatever section was open
+        selected = g;
+        // A game that runs inside this app starts on its own picture: the stage melts into it and the host opens
+        // on the very same frame (Splash). Anything else (demo data, a separate game app) keeps the dark start.
+        Intent hostedStart = null;
+        if (games.demo == null && !Ui.still()) {
+            try { Intent i = games.launch(g); if (i.getComponent() != null && Games.HOST.equals(i.getComponent().getClassName())) hostedStart = i; }
+            catch (ActivityNotFoundException | SecurityException ignored) {}
+        }
+        // Started the moment the activity was rebuilt (back from low-memory mode, a tool's intent, a fresh process):
+        // the stage has no size yet, and the start fell back to the old dark start with the small progress panel. It
+        // waits for the stage to be laid out instead, up to a second and a half, and only then gives up on the picture.
+        if (hostedStart != null && breach.getWidth() == 0 && launchWaits < 15) {
+            launchWaits++;
+            root.postDelayed(() -> launch(g), 100);
+            return;
+        }
+        launchWaits = 0;
+        if (hostedStart != null && breach.getWidth() > 0 && splashLaunch(g, hostedStart)) return;        lightsDown(() -> {
+            if (games.demo != null) {   // design preview: nothing is launched, the lights come back by themselves
+                root.postDelayed(this::lightsUp, 2600);
+                return;
+            }
+            try { Journal.note("game start", g.id + ". " + Journal.memory()); Intent start = games.launch(g);
+                if (start.getComponent() != null && Games.HOST.equals(start.getComponent().getClassName())) Games.lastHosted = g.id;
+                // No slide: the lights are already down, and the game comes up out of the same dark.
+                int in = getResources().getIdentifier("en_in", "anim", getPackageName()), out = getResources().getIdentifier("en_out", "anim", getPackageName());
+                startActivity(start, android.app.ActivityOptions.makeCustomAnimation(this, in, out).toBundle());
+                overridePendingTransition(in, out);
+                root.postDelayed(this::lean, 1500); }
+            catch (ActivityNotFoundException | SecurityException e) {
+                Toast.makeText(this, T.t("The game could not be opened. Its status was refreshed."), Toast.LENGTH_LONG).show();
+                lightsUp();
+                refresh();
+            }
+        });
+    }
+
+    /**
+     * The start into a hosted game: the stage art blurs and darkens in place, the name lifts off the rail and settles
+     * in the middle as the game's logo, and once both the picture and the two files are ready the host takes over
+     * with no window animation at all; its first frame is this frame.
+     */
+    private boolean splashLaunch(final Games.Game g, final Intent start) {
+        final int w = breach.getWidth(), h = breach.getHeight();
+        final Splash sp;
+        // If the picture cannot be made (memory, an odd bitmap), the start goes the old way through the dark.
+        try { sp = Splash.make(this, g, w, h); }
+        catch (RuntimeException | OutOfMemoryError e) { Journal.note("start picture failed", String.valueOf(e)); return false; }
+        splashShown = sp;
+        FrameLayout over = new FrameLayout(this);
+        android.widget.ImageView bgv = new android.widget.ImageView(this);
+        bgv.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
+        bgv.setImageBitmap(sp.bg);
+        bgv.setAlpha(0f);
+        over.addView(bgv, Kit.fill());
+        android.widget.ImageView lv = new android.widget.ImageView(this);
+        lv.setImageBitmap(sp.logo);
+        lv.setPivotX(0); lv.setPivotY(0);
+        over.addView(lv, new FrameLayout.LayoutParams(sp.logo.getWidth(), sp.logo.getHeight()));
+        root.addView(over, Kit.fill());
+        splashOver = over;
+
+        // Where the name leaves from: the rail's emblem-and-name block, if this stage has one.
+        View id = stageHero == null ? null : stageHero.findViewWithTag("stage:id");
+        int[] at = new int[2], base = new int[2];
+        root.getLocationInWindow(base);
+        float sx = sp.at.left, sy = sp.at.top + Ui.dp(40), s0 = 0.92f;
+        float a0 = 0f;
+        if (id != null && id.getHeight() > 0 && id.isShown()) {
+            id.getLocationInWindow(at);
+            s0 = Math.max(0.2f, Math.min(1f, Ui.dp(64) / (float) sp.logo.getHeight()));
+            sx = at[0] - base[0] - Ui.dp(4);
+            sy = at[1] - base[1] + (id.getHeight() - sp.logo.getHeight() * s0) / 2f;
+            a0 = 1f;
+            id.animate().alpha(0f).setDuration(Ui.ms(140)).start();
+        }
+        lv.setTranslationX(sx); lv.setTranslationY(sy); lv.setScaleX(s0); lv.setScaleY(s0); lv.setAlpha(a0);
+        android.view.animation.PathInterpolator glide = new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f);
+        bgv.animate().alpha(1f).setDuration(Ui.ms(440)).setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f)).start();
+        lv.animate().translationX(sp.at.left).translationY(sp.at.top).scaleX(1f).scaleY(1f).alpha(1f)
+                .setDuration(Ui.ms(600)).setInterpolator(glide).start();
+
+        // The lower screen dims as with any start; the upper one is the picture above, so no dark veil there.
+        final boolean[] ready = new boolean[2];
+        final Runnable go = () -> {
+            if (!ready[0] || !ready[1] || isFinishing()) return;
+            breach.setVisibility(View.INVISIBLE);   // covered completely: nothing under the picture needs frames
+            try {
+                Journal.note("game start", g.id + " (start picture). " + Journal.memory());
+                Games.lastHosted = g.id;
+                startActivity(start);
+                overridePendingTransition(0, 0);
+                root.postDelayed(this::lean, 1500);
+            } catch (ActivityNotFoundException | SecurityException e) {
+                Toast.makeText(this, T.t("The game could not be opened. Its status was refreshed."), Toast.LENGTH_LONG).show();
+                lightsUp();
+                refresh();
+            }
+        };
+        // The menu music goes along to "Preparing shaders": the piece, where it is, and the player's level.
+        music.handOff(start);
+        lightsDown(() -> { ready[0] = true; go.run(); }, true);
+        final android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            sp.attach(app, start);
+            runOnUiThread(() -> { ready[1] = true; go.run(); });
+        }, "splash").start();
+        return true;
+    }
+
+    // ---- Player name and animation rate ----
+
+    /** 15, 30, 60, 120 and round again. Takes effect at once on both screens. */
+    void nextRate() {
+        int next = Ui.fps == 15 ? 30 : Ui.fps == 30 ? 60 : Ui.fps == 60 ? 120 : 15;
+        Prefs.get(this).edit().putInt(Prefs.ANIM_FPS, next).apply();
+        Ui.fps = next;
+        Ui.calm(getWindow());
+        if (deck != null) Ui.calm(deck.getWindow());
+        breach.invalidate();
+        refresh();
+    }
+
+    /**
+     * The name box, drawn in the launcher's own dialog layer. (Android's ready-made dialog cannot be opened from
+     * the lower screen's window on a two-screen device: it crashed there.) One line, the console's rules for a name.
+     */
+    /** Settings switch for the online artwork: off forgets the fetched pictures, on fetches them again. */
+    void onlineArtChanged() {
+        java.io.File[] dirs = new java.io.File[Games.ALL.length];
+        for (int i = 0; i < dirs.length; i++) dirs[i] = new java.io.File(getFilesDir(), "art/" + Games.ALL[i].id);
+        if (!OnlineArt.enabled(this)) { OnlineArt.forget(dirs); OnlineOmen.forget(this); }
+        GameArt.trim(); GameArt.load(this);
+        refresh();
+    }
+
+    /** Asks once a week at most, and only when IGDB refused: everyone else never sees this. */
+    void maybeAskSteamGridKey() {
+        if (!OnlineArt.needsKey(this) || tour != null || dialogs.getChildCount() > 0) return;
+        long last = Prefs.get(this).getLong("sgdbAsked", 0), now = System.currentTimeMillis();
+        if (now - last < 7L * 24 * 3600 * 1000) return;
+        Prefs.get(this).edit().putLong("sgdbAsked", now).apply();
+        askSteamGridKey();
+    }
+
+    /** The SteamGridDB key, with the three steps that get one. */
+    void askSteamGridKey() {
+        final android.widget.EditText box = new android.widget.EditText(ui);
+        box.setSingleLine(true);
+        box.setText(OnlineArt.sgdbKey(this));
+        box.setHint(T.t("Paste your API key"));
+        box.setHintTextColor(Ui.MUTED); box.setTextColor(Ui.TEXT); box.setTextSize(17); box.setTypeface(Ui.MONO);
+        box.setBackground(new Plate(Plate.FRAME).cut(6));
+        box.setPadding(Ui.dp(16), Ui.dp(12), Ui.dp(16), Ui.dp(12));
+        box.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        LinearLayout p = Screens.panel(this, T.t("Game artwork"), T.t("Artwork needs a free key"),
+                T.t("IGDB could not provide the game pictures. A free SteamGridDB key brings them in instead. It takes about a minute:"));
+        String[] steps = {T.t("1. On another device, open steamgriddb.com and sign in with your Steam account."),
+                T.t("2. Open your profile, then Preferences, then API, and generate a key."),
+                T.t("3. Type or paste the 32 letters and digits here.")};
+        for (String s : steps) Kit.add(p, Ui.text(ui, s, 14.5f, Ui.SECOND), -1, -2, 8);
+        Kit.add(p, box, -1, -2, 14);
+        final TextView state = Ui.text(ui, "", 13, Ui.MUTED);
+        Kit.add(p, state, -1, -2, 6);
+        LinearLayout row = new LinearLayout(ui);
+        row.setGravity(Gravity.END);
+        View later = Kit.button(ui, T.t("Not now"), Plate.SECONDARY, v -> { keyboard(box, false); closeDialog(); });
+        View save = Kit.button(ui, T.t("Save"), Plate.PRIMARY, v -> {
+            final String k = box.getText().toString().trim();
+            if (!k.matches("[0-9a-fA-F]{32}")) { state.setText(T.t("A key is 32 letters and digits.")); state.setTextColor(Ui.ERR); return; }
+            state.setText(T.t("Checking...")); state.setTextColor(Ui.MUTED);
+            new Thread(() -> {
+                boolean ok = OnlineArt.keyWorks(k);
+                runOnUiThread(() -> {
+                    if (!ok) { state.setText(T.t("SteamGridDB did not accept this key.")); state.setTextColor(Ui.ERR); return; }
+                    Prefs.get(this).edit().putString(Prefs.SGDB_KEY, k).apply();
+                    keyboard(box, false); closeDialog();
+                    GameArt.trim(); GameArt.load(this);
+                    Toast.makeText(this, T.t("Key saved. The artwork arrives in a moment."), Toast.LENGTH_SHORT).show();
+                });
+            }, "sgdb-check").start();
+        });
+        row.addView(later); row.addView(save);
+        Ui.margins(save, 10, 0, 0, 0);
+        Kit.add(p, row, -1, -2, 16);
+        dialog(p, box);
+    }
+
+    void askName() {
+        final android.widget.EditText box = new android.widget.EditText(ui);
+        box.setSingleLine(true);
+        box.setText(Prefs.cleanName(Prefs.get(this).getString(Prefs.PLAYER_NAME, "")));
+        box.setSelection(box.getText().length());
+        box.setHint(T.t("Your name"));
+        box.setHintTextColor(Ui.MUTED);
+        box.setTextColor(Ui.TEXT);
+        box.setTextSize(20);
+        box.setTypeface(Ui.MEDIUM);
+        box.setBackground(new Plate(Plate.FRAME).cut(6));
+        box.setPadding(Ui.dp(16), Ui.dp(12), Ui.dp(16), Ui.dp(12));
+        box.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(15)});
+        box.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                | android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        box.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+
+        // The keyboard covers the lower half of a small screen, so everything that matters sits in the top
+        // part: the title, then the box with Save beside it, then the rule in small print.
+        LinearLayout p = Screens.panel(this, null, T.t("Player name"), null);
+        final Runnable save = () -> {
+            String typed = box.getText().toString(), name = Prefs.cleanName(typed);
+            Prefs.get(this).edit().putString(Prefs.PLAYER_NAME, name).apply();
+            if (name.isEmpty() && typed.trim().length() > 0)
+                Toast.makeText(this, T.t("A name starts with a letter and uses letters, digits and spaces."), Toast.LENGTH_LONG).show();
+            Journal.note("player name", name.isEmpty() ? "cleared" : "set (" + name.length() + " characters)");
+            keyboard(box, false);
+            closeDialog();
+            refresh();
+        };
+        LinearLayout row = new LinearLayout(ui);
+        row.setClipChildren(false);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(box, new LinearLayout.LayoutParams(0, -2, 1));
+        View ok = Kit.button(ui, T.t("Save"), Plate.PRIMARY, v -> save.run());
+        row.addView(ok);
+        Ui.margins(ok, 10, 0, 0, 0);
+        Kit.add(p, row, -1, -2, 14);
+        Kit.add(p, Ui.text(ui, T.t("Your name in every game. 1 to 15 letters, digits or spaces, starting with a letter. Back closes this without saving."), 13, Ui.MUTED), -1, -2, 10);        box.setOnEditorActionListener((v, action, ev) -> { save.run(); return true; });
+        dialog(p, box);
+        // The keyboard takes the lower half: the box sits at the top, and the window is not squeezed to fit.
+        FrameLayout.LayoutParams at = (FrameLayout.LayoutParams) p.getLayoutParams();
+        at.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        at.topMargin = Ui.dp(14);
+        p.setLayoutParams(at);
+        (dual && deck != null ? deck.getWindow() : getWindow()).setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
+        box.postDelayed(() -> { if (box.isAttachedToWindow()) { box.requestFocusFromTouch(); keyboard(box, true); } }, 260);
+    }
+
+    private void keyboard(View v, boolean show) {
+        android.view.inputmethod.InputMethodManager im = ui.getSystemService(android.view.inputmethod.InputMethodManager.class);
+        if (im == null) return;
+        if (show) im.showSoftInput(v, 0); else im.hideSoftInputFromWindow(v.getWindowToken(), 0);
+    }
+    // ---- Menu music ----
+
+    private void musicGlyph() {
+        boolean on = music.enabled();
+        musicOn.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+        musicOff.setVisibility(on ? View.INVISIBLE : View.VISIBLE);
+        musicItem.setContentDescription(on ? T.t("Menu music, on") : T.t("Menu music, off"));
+    }
+
+    void toggleMusic() {
+        music.setEnabled(!music.enabled());
+        musicChanged();
+    }
+
+    /** The preference changed (here or in Settings): start or stop, and say so on the card. */
+    void musicVolume() { music.volumeChanged(); }
+
+    void musicChanged() {
+        boolean on = music.enabled();
+        music.setEnabled(on);
+        musicGlyph();
+        card.show(on ? music.title() : T.t("Music off"), Music.COLLECTION, on);
+    }
+
+    // ---- Low memory while a game runs ----
+
+    private boolean lean;
+
+    /**
+     * The game needs everything the device has. Once it is up, the launcher keeps only what the dimmed lower
+     * screen draws: pictures, generated textures and the whole screen stack's views are let go, and built
+     * again when the game ends.
+     */
+    private void lean() {
+        if (lean || !dimmed || games.demo != null) return;
+        lean = true;
+        String before = Journal.memory();
+        breach.release();
+        host.removeAllViews();
+        if (stageHero != null) stageHero.removeAllViews();
+        music.release();
+        GameArt.trim();
+        Grit.trim();
+        System.gc();
+        Journal.note("low memory mode on", selected.id + " running. before: " + before + " | after: " + Journal.memory());
+    }
+
+    private void fat() {
+        if (!lean) return;
+        lean = false;
+        GameArt.load(this);
+        Journal.note("low memory mode off", Journal.memory());
+    }
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        Journal.note("memory warning", Journal.trimLevel(level) + ". " + Journal.memory());
+        if (level >= TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_UI_HIDDEN) lean();
+    }
+
+    // ---- Lights ----
+
+    /** A failing lamp: mostly a steady fade, with two dips on the way. */
+    private static final android.animation.TimeInterpolator FLICKER = t ->
+            Math.max(0f, Math.min(1f, t + 0.16f * (float) Math.sin(t * Math.PI * 5) * (1f - t)));
+
+    /**
+     * Starting a game: the stage goes dark, the deck's controls fall away and the dimmed Emergence mark comes
+     * up in their place, the same picture the lower screen holds during play.
+     */
+    void lightsDown(Runnable then) { lightsDown(then, false); }
+
+    /** splash: the stage melts into the game's start picture (Splash) instead of going dark. */
+    private void lightsDown(Runnable then, boolean splash) {
+        if (dimmed) return;
+        dimmed = true; DeckBackdrop.rest = true;
+        music.want(false);
+        long ms = Ui.ms(splash ? 620 : 950);
+        if (!splash) {
+            if (dual) stagePower(0.12f);
+            else breach.scene(0.5f, 0.5f, 96, 0.12f, 0f, selected.kind, selected.tint);
+            blackTop.setVisibility(View.VISIBLE);
+            // Once the stage is fully dark nothing under it is worth a frame: the scene stops until the lights come back.
+            blackTop.animate().alpha(1).setDuration(ms).setInterpolator(FLICKER).withEndAction(() -> { if (dimmed) breach.setVisibility(View.INVISIBLE); }).start();
+        }
+        if (dual) {
+            // Gone from the picture, not just transparent: nothing in it may ask for a frame while a game is up.
+            shell.animate().alpha(0).scaleX(0.97f).scaleY(0.97f).setDuration(Ui.ms(520)).setInterpolator(FLICKER)
+                    .withEndAction(() -> { if (dimmed) shell.setVisibility(View.INVISIBLE); }).start();
+            LowerScreenView dim = new LowerScreenView(ui, selected, T.t("Starting"), Ui.WARN, null);
+            dim.setAlpha(0);
+            ((ViewGroup) shell.getParent()).addView(dim, Kit.fill());
+            dim.animate().alpha(1).setStartDelay(Ui.ms(380)).setDuration(Ui.ms(700)).start();
+            dimView = dim;
+        }
+        if (then != null) root.postDelayed(then, ms + 80);
+    }
+
+    /** Back from a game: the lights come up and the ground splits again. */
+    void lightsUp() {
+        if (!dimmed) return;
+        dimmed = false; DeckBackdrop.rest = false; DeckBackdrop.wake();
+        music.want(true);
+        // Back from a game the launcher is always on the Library, whatever page it was left on (a test tool's Updates
+        // page, Settings): "sometimes when we close a game the menu has moved" (owner, 2026-12-04). Not under an open dialog.
+        if (dialogs != null && dialogs.getChildCount() == 0 && tour == null && (tab != 0 || stack.size() != 1)) {
+            quietTab = true;
+            try { tab(0); } finally { quietTab = false; }
+        }
+        breach.setVisibility(View.VISIBLE);
+        // Back from the game: the start picture lifts off the stage it was laid over.
+        final View over = splashOver;
+        final Splash sp = splashShown;
+        splashOver = null; splashShown = null;
+        if (over != null) over.animate().alpha(0).setDuration(Ui.ms(500)).withEndAction(() -> {
+            root.removeView(over);
+            if (sp != null) sp.recycle();
+        }).start();
+        View id = stageHero == null ? null : stageHero.findViewWithTag("stage:id");
+        if (id != null) id.setAlpha(1f);
+        if (!stack.isEmpty()) scene(stack.get(stack.size() - 1));
+        breach.intro();
+        blackTop.animate().alpha(0).setDuration(Ui.ms(700)).withEndAction(() -> { if (!dimmed) blackTop.setVisibility(View.GONE); }).start();
+        if (dual) {
+            final View dim = dimView;
+            dimView = null;
+            if (dim != null) dim.animate().alpha(0).setStartDelay(0).setDuration(Ui.ms(300))
+                    .withEndAction(() -> ((ViewGroup) dim.getParent()).removeView(dim)).start();
+            shell.setVisibility(View.VISIBLE);
+            shell.animate().withEndAction(null).alpha(1).scaleX(1).scaleY(1).setStartDelay(Ui.ms(200)).setDuration(Ui.ms(520)).setInterpolator(Ui.OUT).start();
+        }
+    }
+
+    /** The status line's plate follows the page in front: on once it has scrolled under the line, off at its top. */
+    private void stripPlate() {
+        View cur = host.getChildCount() > 0 ? host.getChildAt(host.getChildCount() - 1) : null;
+        android.widget.ScrollView sv = scroller(cur);
+        ((StatusStrip) strip).plate(sv != null && sv.getScrollY() > Ui.dp(6));
+    }
+
+    void refresh() {
+        updateBadge();
+        if (stack.isEmpty()) return;
+        root.post(this::stripPlate);   // a rebuilt page may land elsewhere than the old one was scrolled
+        Screens.Screen cur = stack.remove(stack.size() - 1);
+        View old = host.getChildCount() > 0 ? host.getChildAt(host.getChildCount() - 1) : null;
+        Screens.Screen s = cur.fresh();
+        stack.add(s);
+        // The same screen drawn again stays where the player had scrolled it: a setting changed half-way down
+        // a long page must not throw them back to the top.
+        final android.widget.ScrollView was = scroller(old);
+        final int at = was == null ? 0 : was.getScrollY();
+        final View fresh = s.view();
+        host.addView(fresh, Kit.fill());
+        if (old != null) host.removeView(old);
+        if (dual) stage(selected, games.status(selected), false);
+        scene(s);
+        s.entered(false);
+        if (at > 0) fresh.post(() -> { android.widget.ScrollView now = scroller(fresh); if (now != null) now.scrollTo(0, at); });
+    }
+
+    /**
+     * Changes the language and starts the app afresh, back on Settings. A fresh start because text kept in
+     * constants was put into the old language when its class loaded. Refused while a game is running: this
+     * process going away must never take a session with it by surprise.
+     */
+    void restartForLanguage(String tag) {
+        for (Games.Game g : Games.ALL) if (Games.hostedRunning(this, g)) {
+            Screens.info(this, T.t("Language"), T.t("Close the game first, then change the language."));
+            return;
+        }
+        Prefs.get(this).edit().putString(Prefs.GAME_LANGUAGE, tag).commit();
+        Journal.note("language", tag);
+        music.release();
+        if (deck != null) deck.dismiss();
+        Intent again = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                .putExtra("screen", "settings");
+        startActivity(again);
+        overridePendingTransition(0, 0);
+        Runtime.getRuntime().exit(0);
+    }
+
+    /** The first scrolling list inside a screen's view, or null. */
+    private static android.widget.ScrollView scroller(View v) {
+        if (v instanceof android.widget.ScrollView) return (android.widget.ScrollView) v;
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) { android.widget.ScrollView s = scroller(g.getChildAt(i)); if (s != null) return s; }
+        }
+        return null;
+    }
+
+    @Override public void onResume() {
+        super.onResume();
+        // Coming back (from a game, above all) is the player arriving: the time spent away is not idle time,
+        // so the stage draws at its full rate again instead of holding a still frame until the next press.
+        Ui.lastInput = android.os.SystemClock.uptimeMillis();
+        if (tour != null) tour.recheck();   // back from a settings page or picker the walkthrough opened
+        final boolean back = lean;
+        fat();
+        // After low-memory mode the screen has no views at all: it is rebuilt even under an open dialog.
+        if (resumedOnce && (back || dialogs.getChildCount() == 0)) refresh();
+        // The views were rebuilt: put the cursor back on the screen's main action, not wherever focus fell.
+        if (back && !stack.isEmpty()) root.post(() -> { if (dialogs.getChildCount() == 0) stack.get(stack.size() - 1).focus(); });
+        if (resumedOnce && dimmed && games.demo == null) lightsUp();
+        // Back from a game that stopped on its own (a crash, its exit routine): the game's process can outlive this
+        // resume by a moment, so the card said "Running" and offered "Return to game" with nothing to return to
+        // (Thor, 2026-12-05). Look again once it has had time to go.
+        if (resumedOnce && games.demo == null) {
+            root.removeCallbacks(recheckGone);
+            shownRunning = false;
+            for (Games.Game g : Games.ALL) if (Games.hostedRunning(this, g)) { shownRunning = true; break; }
+            root.postDelayed(recheckGone, 2000);
+            root.postDelayed(recheckGone, 6000);
+        }
+        resumedOnce = true;
+        // A crash from last time waits here for the player's answer; never on top of demo data or another dialog.
+        if (games.demo == null) root.postDelayed(() -> {
+            if (!isFinishing() && !dimmed && tour == null && dialogs.getChildCount() == 0
+                    && Prefs.get(this).getBoolean(Prefs.TOUR_DONE, false)) {
+                // Once: performance reports are on by default, so the player is told what is sent and where to turn
+                // it off before anything goes (the first summary is made only after a session ends).
+                if (!Prefs.get(this).getBoolean(Prefs.PERF_NOTICE, false)) {
+                    Prefs.get(this).edit().putBoolean(Prefs.PERF_NOTICE, true).apply();
+                    Screens.info(this, T.t("Performance reports"), T.t("After you play, Emergence Native sends a short performance summary to the project: frame rates, slow moments and their causes, which map you were on, shaders that were missing, and your device's chip. No account, no saves, no names. It helps us fix slowdowns in later updates. You can turn it off in Settings, under Privacy."));
+                } else Screens.offerCrash(this);
+            }
+        }, 1800);
+    }
+
+    private final Runnable leanLater = this::lean;
+
+    /** Redraws the screen if a game was in play when it was last drawn and its process has gone since. */
+    private boolean shownRunning;
+    private final Runnable recheckGone = () -> {
+        if (isFinishing() || !started) return;
+        boolean running = false;
+        for (Games.Game g : Games.ALL) if (Games.hostedRunning(this, g)) { running = true; break; }
+        if (shownRunning && !running && dialogs.getChildCount() == 0) refresh();
+        shownRunning = running;
+    };
+
+    @Override protected void onStart() { super.onStart(); started = true; root.removeCallbacks(leanLater); reports.start(); if (!dimmed && opening == null) music.want(true); }
+    @Override protected void onStop() {
+        started = false;
+        if (opening != null) opening.skip();   // covered or left mid-opening: it does not play on unseen
+        reports.stop();
+        music.want(false);
+        // Something else took the upper screen without going through Play now (a game started from another
+        // launcher or a tool, the folder picker, Android settings). The lower screen must not sit there fully
+        // lit beside it: it goes down to the dimmed mark all the same, and comes back with the launcher.
+        if (dual && !dimmed && !isFinishing() && !isChangingConfigurations() && games.demo == null) {
+            Journal.note("covered", "something else is in front; lower screen dims");
+            lightsDown(null);
+        }
+        // Still covered after twenty seconds: that is a game (a picker or a settings page is gone sooner), so
+        // the launcher gives its memory up for it, however the game was started.
+        root.removeCallbacks(leanLater);
+        if (games.demo == null && !isFinishing()) root.postDelayed(leanLater, 20000);
+        super.onStop();
+    }
+
+    @Override public void onLowMemory() {
+        super.onLowMemory();
+        Journal.note("memory warning", "the whole device is out of memory. " + Journal.memory());
+        lean();
+    }
+
+    @Override protected void onDestroy() {
+        Journal.note("activity closed", isFinishing() ? "finishing" : "by the system");
+        music.release();
+        if (deck != null) deck.dismiss();
+        if (hostNews != null) try { unregisterReceiver(hostNews); } catch (RuntimeException ignored) {}
+        super.onDestroy();
+    }
+
+    // ---- News from a game running inside this app (its own process): an unlock, a finished save ----
+
+    private android.content.BroadcastReceiver hostNews;
+
+    private void listenToHost() {
+        hostNews = new android.content.BroadcastReceiver() {
+            @Override public void onReceive(android.content.Context c, Intent in) {
+                String id = in.getStringExtra("game");
+                if (id == null) return;
+                Games.Game g = null;
+                for (Games.Game x : Games.ALL) if (x.id.equals(id)) g = x;
+                if (g == null) return;
+                if ("org.emergencenative.host.UNLOCKED".equals(in.getAction())) { if (in.getIntExtra("achievement", 0) == -1) UnlockCard.sample(getApplicationContext(), g); else UnlockCard.arrived(getApplicationContext(), g); }
+                else Saves.changed(getApplicationContext(), g);
+            }
+        };
+        android.content.IntentFilter f = new android.content.IntentFilter("org.emergencenative.host.UNLOCKED");
+        f.addAction("org.emergencenative.host.SAVED");
+        if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(hostNews, f, android.content.Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(hostNews, f);
+    }
+
+    // ---- The walkthrough ----
+
+    private Tour tour;
+
+    /** The first-run walkthrough (also from Settings): the real screens, one thing lit at a time. */
+    void startTour() {
+        if (tour != null || dimmed || isFinishing()) return;
+        while (dialogs.getChildCount() > 0) dialogs.removeViewAt(0);
+        tab(0);
+        tour = new Tour(this, shell, () -> {
+            tour = null;
+            host.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            nav.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            tab(0);
+        });
+        // "Fresh Meat", opened from Settings > Help > Quick start: six short cards, one idea each. It tells the player
+        // what Emergence Native expects from them (their own game files and the title update each game expects),
+        // how setup goes, and sets the brightness permission now so nobody has to leave a game for it later.
+        // Everything else is explained where it lives. Wording rule: title updates and extra content are things the
+        // player provides themselves; nothing says or hints where they come from.
+        // No "!" in the welcome title: the title face has no such mark.
+        // Release additions (owner, 2026-12-05): the walkthrough also says this is a work in progress and why reports
+        // matter, what the chip check thinks of this device, how the two screens work, saves and backups, and updates.
+        // The performance-report card replaces the separate notice, so the player is not told twice.
+        Prefs.get(this).edit().putBoolean(Prefs.PERF_NOTICE, true).apply();
+        Device.Info chip = Device.info(this);
+        tour.add(new Tour.Step(T.t("Welcome to the squad, fresh meat"),
+                        T.t("Your Gears games, together in one place. Let's get you set up.\n\nA: next.  B: back.  Skip any time."))
+                        .at(0).offer(T.t("Language"), () -> Screens.languageDialog(this)))
+                .add(new Tour.Step(T.t("Early days"),
+                        T.t("Emergence Native is a work in progress. Updates arrive as fixes land.\n\nAfter you play, a short performance summary goes to the project: frame rates, slow moments, missing shaders, the map you were on and your device's chip. No account, no saves, no names. It shows us what to fix on devices we don't own.\n\nTurn it off any time in Settings, under Privacy."))
+                        .at(0))
+                .add(new Tour.Step(T.t("Your device"),
+                        Device.title(chip) + "\n\n" + Device.about(chip) + "\n\n"
+                                + T.t("Emergence Native is tested on the AYN Thor. Other Snapdragon devices with Adreno graphics should work, some at lower settings."))
+                        .at(0));
+        if (dual) tour.add(new Tour.Step(T.t("Two screens"),
+                        T.t("The top screen is the stage: the game you've picked and, once you play, the game itself. This screen has the controls.\n\nWhile you play, this screen dims to the game's emblem. Touch it to see your controls."))
+                        .at(0));
+        tour.add(new Tour.Step(T.t("Pick your fight"),
+                        T.t("Each card is one game. Add only the ones you want, in any order. You can add the rest later."))
+                        .at(0).light("tour:card"))
+                .add(new Tour.Step(T.t("What you'll need"),
+                        T.t("Each game needs two things you provide yourself:\n\u2022  the game's files\n\u2022  its title update, the game's final official patch\n\nEach game expects this one:")
+                                + "\n" + T.t("Gears of War: Title Update 5") + "\n" + T.t("Gears of War 2: Title Update 6") + "\n"
+                                + T.t("Gears of War 3: Title Update 6") + "\n" + T.t("Gears of War: Judgment: Title Update 4")
+                                + "\n\n" + T.t("RAAM's Shadow for Gears of War 3 is optional."))
+                        .at(0))
+                .add(new Tour.Step(T.t("Gear up"),
+                        T.t("Press the game's main button. Choose your game folder, then your title update file.\n\nNo title update yet? Install the game now and add it later. The game tells you which one it needs.\n\nEverything is checked first. Your files are never changed."))
+                        .at(0).light("tour:primary"))
+                .add(new Tour.Step(T.t("Keep your saves safe"),
+                        T.t("Storage holds your saves for every game. Choose a backup folder and your saves are copied there by themselves; your profile and achievement progress are kept beside them.\n\nSaves also move in and out, to and from other Xbox 360 emulators."))
+                        .at(2).offer(T.t("Choose backup folder"), () -> pickTree(tree -> {
+                            Prefs.get(this).edit().putString(Prefs.BACKUP_TREE, tree.toString()).apply();
+                            Saves.backupAll(this, n -> {});
+                        })).done(() -> Saves.tree(this) != null))
+                .add(new Tour.Step(T.t("Updates"),
+                        T.t("Games, the engine and the graphics driver update inside this app, under Settings > Updates. One button brings everything up to date, and any part can go back to the version before.\n\nEvery download is checked against Emergence Native's own signature first."))
+                        .at(3))
+                .add(new Tour.Step(T.t("Screen brightness"),
+                        T.t("Change brightness from inside a game, without leaving it. Android asks once: press below, switch it on for Emergence Native, then come back. You can skip this and still play.")
+                                + "\n\n" + T.t("In a game, hold Select: right stick for brightness, bumpers for volume."))
+                        .at(0).offer(T.t("Allow brightness control"), () -> {
+                            try { startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                                    android.net.Uri.parse("package:" + getPackageName()))); } catch (RuntimeException ignored) {}
+                        }).done(() -> android.provider.Settings.System.canWrite(this)))
+                .add(new Tour.Step(T.t("Control, this is Delta."),
+                        T.t("Squad's ready to move. Choose a game to set up or play, and open Details for its options. In a game, press Guide or Back for your controls.\n\nReplay this from Settings > Help > Quick start."))
+                        .at(0));
+        shell.addView(tour, shell.indexOfChild(dialogs), Kit.fill());
+        host.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        nav.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        tour.start();
+    }
+
+    /** The cursor's home: the walkthrough while it is up, otherwise the open screen's main action. */
+    private void home() {
+        if (tour != null) tour.focus();
+        else if (!stack.isEmpty()) stack.get(stack.size() - 1).focus();
+    }
+
+    // ---- Dialog layer ----
+
+    void dialog(View panel, View focus) {
+        FrameLayout scrim = new FrameLayout(ui);
+        scrim.setBackgroundColor(0xC7000000);
+        scrim.setClickable(true);
+        scrim.setOnClickListener(v -> closeDialog());
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Math.min(Ui.dp(520),
+                ui.getResources().getDisplayMetrics().widthPixels - Ui.dp(32)), -2, Gravity.CENTER);
+        panel.setClickable(true);
+        scrim.addView(panel, lp);
+        dialogs.addView(scrim, Kit.fill());
+        UiFeedback.dialog(this);
+        host.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        nav.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        if (!Ui.still()) {
+            scrim.setAlpha(0); scrim.animate().alpha(1).setDuration(180).start();
+            panel.setScaleX(0.94f); panel.setScaleY(0.94f); panel.setTranslationY(Ui.dp(14));
+            panel.animate().scaleX(1).scaleY(1).translationY(0).setDuration(320).setInterpolator(Ui.OUT).start();
+        }
+        if (focus != null) focus.post(focus::requestFocus);
+    }
+
+    void closeDialog() {
+        if (dialogs.getChildCount() == 0) return;
+        final View scrim = dialogs.getChildAt(dialogs.getChildCount() - 1);
+        UiFeedback.dismissed(this);
+        keyboard(scrim, false);   // a dialog with a text box must not leave the keyboard behind
+        if (tour == null) {
+            host.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            nav.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        }
+        scrim.animate().alpha(0).setDuration(Ui.ms(140)).withEndAction(() -> dialogs.removeView(scrim)).start();
+        home();
+    }
+
+    // ---- Controller: A selects, B goes back, LB/RB change section ----
+
+    private View uiFocus() { return dual ? deck.getCurrentFocus() : getCurrentFocus(); }
+
+    /** When an arrow was last pressed and on which controller: a focus change soon after it is a cursor move. */
+    private long arrowAt;
+    private int arrowDevice = -1;
+
+    /** Sound and rumble for a press the screen will act on (UiFeedback). */
+    private void feedback(KeyEvent e) {
+        if (e.getAction() != KeyEvent.ACTION_DOWN || e.getRepeatCount() != 0 || dimmed) return;
+        int code = e.getKeyCode();
+        if (code >= KeyEvent.KEYCODE_DPAD_UP && code <= KeyEvent.KEYCODE_DPAD_RIGHT) {
+            arrowAt = android.os.SystemClock.uptimeMillis(); arrowDevice = e.getDeviceId();
+        } else if (code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
+                || code == KeyEvent.KEYCODE_BUTTON_X || code == KeyEvent.KEYCODE_BUTTON_Y || code == KeyEvent.KEYCODE_BUTTON_START) {
+            if (uiFocus() != null || tour != null || code != KeyEvent.KEYCODE_BUTTON_A) UiFeedback.selected(this, e.getDeviceId());
+        } else if (code == KeyEvent.KEYCODE_BUTTON_L1 || code == KeyEvent.KEYCODE_BUTTON_R1) {
+            arrowAt = android.os.SystemClock.uptimeMillis(); arrowDevice = e.getDeviceId();
+        }
+    }
+
+    /** Shell shortcuts. Returns null when the press was used up, otherwise the event the controls should see. */
+    private KeyEvent route(KeyEvent e) {
+        int code = e.getKeyCode();
+        if (dimmed) return code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN ? e : null;
+        feedback(e);
+        if (tour != null && dialogs.getChildCount() == 0) {
+            if (code == KeyEvent.KEYCODE_BUTTON_L1 || code == KeyEvent.KEYCODE_BUTTON_R1) return null;
+            // A before the cursor is anywhere (a fresh start, or after touching the screen) already means Next.
+            if ((code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) && !tour.hasFocus()) {
+                if (e.getAction() == KeyEvent.ACTION_UP) { tour.advance(); tour.focus(); }
+                return null;
+            }
+        }
+        if (code == KeyEvent.KEYCODE_BUTTON_B || code == KeyEvent.KEYCODE_ESCAPE) {
+            if (e.getAction() == KeyEvent.ACTION_UP && back()) { UiFeedback.wentBack(this, e.getDeviceId()); return null; }
+            if (e.getAction() == KeyEvent.ACTION_DOWN) return null;
+        }
+        if (code == KeyEvent.KEYCODE_BUTTON_Y) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) toggleMusic();
+            return null;
+        }
+        // X and Start belong to the screen in front (in the library: details, and play).
+        if ((code == KeyEvent.KEYCODE_BUTTON_X || code == KeyEvent.KEYCODE_BUTTON_START) && tour == null
+                && dialogs.getChildCount() == 0 && !stack.isEmpty()) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) stack.get(stack.size() - 1).key(code);
+            return null;
+        }
+        if (code == KeyEvent.KEYCODE_BUTTON_A)
+            return new KeyEvent(e.getDownTime(), e.getEventTime(), e.getAction(), KeyEvent.KEYCODE_DPAD_CENTER,
+                    e.getRepeatCount(), e.getMetaState(), e.getDeviceId(), e.getScanCode(), e.getFlags(), e.getSource());
+        // First controller press after touch: put the cursor on the screen's main action, not the top-left corner.
+        if (e.getAction() == KeyEvent.ACTION_DOWN && uiFocus() == null && dialogs.getChildCount() == 0
+                && !stack.isEmpty() && code >= KeyEvent.KEYCODE_DPAD_UP && code <= KeyEvent.KEYCODE_DPAD_CENTER) {
+            home();
+            if (uiFocus() != null && (tour == null || code != KeyEvent.KEYCODE_DPAD_CENTER)) return null;
+        }
+        if (e.getAction() == KeyEvent.ACTION_DOWN && dialogs.getChildCount() == 0 && stack.size() == 1) {
+            if (code == KeyEvent.KEYCODE_BUTTON_R1 && tab < tabs.length - 1) { tab(tab + 1); return null; }
+            if (code == KeyEvent.KEYCODE_BUTTON_L1 && tab > 0) { tab(tab - 1); return null; }
+        }
+        return e;
+    }
+
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) { Ui.lastInput = android.os.SystemClock.uptimeMillis(); return super.dispatchTouchEvent(e); }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        Ui.lastInput = android.os.SystemClock.uptimeMillis();
+        if (breach != null) breach.invalidate();   // wake the background at once if it was resting
+        DeckBackdrop.wake();
+        // Any key ends the opening; that press does nothing else.
+        if (opening != null) { if (e.getAction() == KeyEvent.ACTION_DOWN) opening.skip(); return true; }
+        KeyEvent r = route(e);
+        if (r == null) return true;
+        // In dual mode the controls live on the deck whichever screen was touched last.
+        return dual ? deck.pass(r) : super.dispatchKeyEvent(r);
+    }
+
+    @Override public void onBackPressed() { if (!dimmed && !back()) super.onBackPressed(); }
+
+    @Override public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        if (has) Ui.immersive(getWindow());
+    }
+
+    /** The lower screen as the launcher's control deck. Lives only while this activity is in front. */
+    private final class Deck extends Presentation {
+        Deck(Display display) { super(MainActivity.this, display); }
+        /**
+         * Controller presses arrive at the upper window (the system gives keys to the screen in front), so this
+         * window never sees them itself: it has to leave touch mode and move the cursor by its own hand.
+         */
+        boolean pass(KeyEvent e) {
+            int code = e.getKeyCode();
+            boolean arrow = code >= KeyEvent.KEYCODE_DPAD_UP && code <= KeyEvent.KEYCODE_DPAD_RIGHT;
+            boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+            View decor = getWindow().getDecorView();
+            if (down && (arrow || code == KeyEvent.KEYCODE_DPAD_CENTER) && (decor.isInTouchMode() || decor.findFocus() == null)) {
+                // Only to leave touch mode: nothing may take the cursor here, or a library card would select itself.
+                shell.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+                decor.requestFocusFromTouch();
+                shell.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+                if (dialogs.getChildCount() > 0) dialogs.getChildAt(dialogs.getChildCount() - 1).requestFocus();
+                else home();
+                // In the walkthrough the very first A already means Next; elsewhere the first press only finds the cursor.
+                if (tour == null || dialogs.getChildCount() > 0 || code != KeyEvent.KEYCODE_DPAD_CENTER) return true;
+            }
+            if (super.dispatchKeyEvent(e)) return true;
+            if (!arrow || !down) return false;
+            int dir = code == KeyEvent.KEYCODE_DPAD_UP ? View.FOCUS_UP : code == KeyEvent.KEYCODE_DPAD_DOWN ? View.FOCUS_DOWN
+                    : code == KeyEvent.KEYCODE_DPAD_LEFT ? View.FOCUS_LEFT : View.FOCUS_RIGHT;
+            View from = decor.findFocus();
+            View next = from == null ? null : from.focusSearch(dir);
+            if (next != null && next != from) next.requestFocus(dir);   // the tick comes from the focus listener
+            return true;
+        }
+        @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+            Ui.lastInput = android.os.SystemClock.uptimeMillis();
+            if (breach != null) breach.invalidate();
+            return super.dispatchTouchEvent(e);
+        }
+        @Override public boolean dispatchKeyEvent(KeyEvent e) {
+            Ui.lastInput = android.os.SystemClock.uptimeMillis();
+            KeyEvent r = route(e);
+            return r == null || super.dispatchKeyEvent(r);
+        }
+        @Override public void onBackPressed() { if (!dimmed && !back()) MainActivity.this.finish(); }
+    }
+}

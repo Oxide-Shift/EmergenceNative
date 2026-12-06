@@ -1,0 +1,451 @@
+Subject: Occlusion results by object, matched to their query by fence stamp
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-30. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Patches 0032/0033 answered an occlusion query the title could not wait for with the
+ last real result of the same record (the memory the GPU writes the sample count to). Titles
+ reuse their query objects, and so their records, for other objects from frame to frame, so
+ that result was usually another object's: in Gears of War 3 lights showed through bodies
+ (headlights, elevator lights, floor glare). New rex::perf::OcclusionQuery* calls let the
+ title's own wait hook ask for an object's last real result instead: the title registers each
+ query it reads under a tag naming the object, with the query's fence stamp; the command
+ processor reports every query it ends (with the title's completed fence at that moment, read
+ from the address the title gave in OcclusionFenceSource) and resolves; a use is matched to the
+ end whose fence is just below its stamp, so reusing a query object before the GPU reached its
+ previous use no longer shifts results onto the wrong object. The log adds "OCCLUSION by
+ object" and "uses matched to their end" lines every five seconds. Nothing changes until a
+ title registers a query.
+
+diff --git a/include/rex/perf/frame_events.h b/include/rex/perf/frame_events.h
+index b3940a2..d200641 100644
+--- a/include/rex/perf/frame_events.h
++++ b/include/rex/perf/frame_events.h
+@@ -73,6 +73,45 @@ struct FrameEvents {
+  */
+ REX_API std::atomic<bool>& QueryResultsOverdue();
+ 
++/**
++ * Occlusion results by object. A title reuses its query objects (and with them the memory the
++ * GPU writes a result to, the "record") for different objects from frame to frame, so the last
++ * result of a record says little about the object a later query on it is for. A title that
++ * cannot wait for its queries asks for an object's last real result instead: when it reads a
++ * query, it registers the query's records under a tag of its own that names the object (for
++ * example the address of the slot the object keeps its pending query in), and the result is
++ * stored under that tag when the GPU produces it. The command processor reports every query it
++ * ends and resolves. Records are physical addresses, compared on their low 29 bits.
++ */
++/** Command processor: a guest query on this record ended as host query host_index. */
++REX_API void OcclusionQueryEnded(u32 record, u32 host_index);
++/** Command processor: the real result of that host query. */
++REX_API void OcclusionQueryResolved(u32 record, u32 host_index, u32 samples);
++/**
++ * Title: where its completed GPU fence lives (host pointer to a big-endian u32 in guest memory).
++ * With it, each use of a record is matched to its end by fence stamp (see Register); without
++ * it, uses are matched to ends in order.
++ */
++REX_API void OcclusionFenceSource(const u32* completed_big_endian);
++/**
++ * Title: the query being read for the object tag writes these records. stamp: the fence the
++ * title will write after the query's end (the use's end is the one ended while the completed
++ * fence was stamp - 1); reached: that fence has been written, so the end has happened. Returns
++ * true when the result of this very query is complete already (it is then what
++ * OcclusionQueryLookup returns).
++ */
++REX_API bool OcclusionQueryRegister(u64 tag, const u32* records, u32 count, u32 stamp, bool reached);
++/** Title: the newest complete real result for the object, if there is one. */
++REX_API bool OcclusionQueryLookup(u64 tag, u32* samples);
++/** True once a title has registered a query (until then the command processor skips the calls). */
++REX_API bool OcclusionTagsInUse();
++/** Title: count one read by how it was answered (0 its own result, 1 an earlier one, 2 unknown). */
++REX_API void OcclusionTagCountRead(int how);
++/** For the log: reads since the last call, split as OcclusionTagCountRead counted them. */
++REX_API void OcclusionTagCounts(u32* reads, u32* fresh, u32* earlier, u32* unknown);
++/** For the log: uses matched to their end when read, when ended, by guess, and lost. */
++REX_API void OcclusionMatchCounts(u32* at_read, u32* at_end, u32* guessed, u32* lost);
++
+ /** The one set of counts of the process (it lives in the base library). */
+ REX_API FrameEvents& GetFrameEvents();
+ 
+diff --git a/src/base/frame_events.cpp b/src/base/frame_events.cpp
+index 776c45e..6000810 100644
+--- a/src/base/frame_events.cpp
++++ b/src/base/frame_events.cpp
+@@ -8,6 +8,10 @@
+ 
+ #include <rex/perf/frame_events.h>
+ 
++#include <deque>
++#include <mutex>
++#include <unordered_map>
++
+ namespace rex::perf {
+ 
+ std::atomic<bool>& QueryResultsOverdue() {
+@@ -20,4 +24,297 @@ FrameEvents& GetFrameEvents() {
+   return events;
+ }
+ 
++namespace {
++
++// A query read by the title: how many of its records are still owed, and their results so far.
++struct Generation {
++  u64 tag = 0;
++  u32 remaining = 0;
++  u32 sum = 0;
++};
++
++// One guest query the command processor ended on a record.
++struct End {
++  u32 host = 0;      // host query, UINT32_MAX for none (its result never comes)
++  u32 fence = 0;     // the title's completed fence when it ended
++  bool resolved = false;
++  u32 samples = 0;
++  u64 gen = 0;       // the read it belongs to, 0 while unclaimed
++};
++
++// A read registered before the command processor ended its query.
++struct Pending {
++  u64 gen = 0;
++  u32 stamp = 0;
++};
++
++// What is known of one record. The title reads a query without waiting and may reuse the
++// query object (and its records) for another object while the first use is still on its way,
++// so a record can have several uses in flight. Each use is matched to its end by the fence
++// stamp the title gave it: the use stamped S ends after fence S-1 was written and before fence
++// S, so the end with completed fence S-1 is that use's.
++struct Record {
++  std::deque<End> ends;          // recent ends, oldest first
++  std::deque<Pending> pending;   // reads still waiting for their end, oldest first
++};
++
++struct TagState {
++  u64 newest_gen = 0;
++  u32 samples = 0;
++};
++
++struct Registry {
++  std::mutex mutex;
++  std::unordered_map<u32, Record> records;
++  std::unordered_map<u64, Generation> generations;
++  std::unordered_map<u64, TagState> tags;
++  u64 next_gen = 1;
++  u32 reads = 0, fresh = 0, earlier = 0, unknown = 0;
++  u32 matched_at_read = 0, matched_at_end = 0, guessed = 0, lost = 0;
++
++  void AddPart(u64 gen_id, u32 samples) {
++    auto it = generations.find(gen_id);
++    if (it == generations.end()) {
++      return;
++    }
++    Generation& gen = it->second;
++    gen.sum += samples;
++    if (--gen.remaining) {
++      return;
++    }
++    TagState& tag = tags[gen.tag];
++    if (gen_id > tag.newest_gen) {
++      tag.newest_gen = gen_id;
++      tag.samples = gen.sum;
++    }
++    generations.erase(it);
++  }
++
++  // A read and an end belong together.
++  void Claim(End& end, u64 gen_id) {
++    end.gen = gen_id;
++    if (end.resolved) {
++      AddPart(gen_id, end.samples);
++    } else if (end.host == UINT32_MAX) {
++      generations.erase(gen_id);  // no host query, no result: the read stays unanswered
++      ++lost;
++    }
++  }
++
++  void Trim() {
++    // Reads whose queries never resolve (disabled queries, a lost device) must not pile up.
++    if (generations.size() > 65536) {
++      generations.clear();
++      for (auto& record : records) {
++        record.second.pending.clear();
++      }
++    }
++    if (tags.size() > 262144) {
++      tags.clear();
++    }
++    if (records.size() > 262144) {
++      records.clear();
++    }
++  }
++};
++
++Registry& GetRegistry() {
++  static Registry registry;
++  return registry;
++}
++
++std::atomic<bool> g_tags_in_use{false};
++std::atomic<const u32*> g_fence{nullptr};
++
++constexpr u32 kRecordMask = 0x1FFFFFFF;
++constexpr size_t kEndsKept = 16;
++constexpr size_t kPendingKept = 64;
++
++// The use stamped S ends while the completed fence is just below S (Gears 3: S - 2, its fences
++// going up by two); a fence of S or more means the use has ended already.
++bool StampMatches(u32 fence_at_end, u32 stamp) {
++  const u32 below = stamp - fence_at_end;
++  return below >= 1 && below <= 2;
++}
++
++u32 ReadFence() {
++  const u32* fence = g_fence.load(std::memory_order_relaxed);
++  if (!fence) {
++    return 0;
++  }
++  const u32 value = reinterpret_cast<const std::atomic<u32>*>(fence)->load(std::memory_order_acquire);
++  return (value >> 24) | ((value >> 8) & 0xFF00) | ((value << 8) & 0xFF0000) | (value << 24);
++}
++
++}  // namespace
++
++void OcclusionFenceSource(const u32* completed_big_endian) {
++  g_fence.store(completed_big_endian, std::memory_order_relaxed);
++}
++
++void OcclusionQueryEnded(u32 record, u32 host_index) {
++  const bool by_fence = g_fence.load(std::memory_order_relaxed) != nullptr;
++  const u32 fence = ReadFence();
++  Registry& r = GetRegistry();
++  std::lock_guard lock(r.mutex);
++  Record& e = r.records[record & kRecordMask];
++  End end;
++  end.host = host_index;
++  end.fence = fence;
++  // Reads still waiting: the one whose use this is, by stamp. Reads whose fence has been passed
++  // already missed their end (it came before they were read and was not recognised): drop them.
++  for (auto it = e.pending.begin(); it != e.pending.end();) {
++    if (!by_fence) {
++      r.Claim(end, it->gen);  // no fence known: in order
++      e.pending.erase(it);
++      ++r.matched_at_end;
++      break;
++    }
++    if (StampMatches(fence, it->stamp)) {
++      r.Claim(end, it->gen);
++      e.pending.erase(it);
++      ++r.matched_at_end;
++      break;
++    }
++    if (static_cast<int32_t>(fence - it->stamp) >= 0) {
++      r.generations.erase(it->gen);
++      it = e.pending.erase(it);
++      ++r.lost;
++      continue;
++    }
++    ++it;
++  }
++  e.ends.push_back(end);
++  if (e.ends.size() > kEndsKept) {
++    e.ends.pop_front();
++  }
++}
++
++void OcclusionQueryResolved(u32 record, u32 host_index, u32 samples) {
++  Registry& r = GetRegistry();
++  std::lock_guard lock(r.mutex);
++  auto it = r.records.find(record & kRecordMask);
++  if (it == r.records.end()) {
++    return;
++  }
++  for (End& end : it->second.ends) {
++    if (end.host == host_index && !end.resolved) {
++      end.resolved = true;
++      end.samples = samples;
++      if (end.gen) {
++        r.AddPart(end.gen, samples);
++      }
++      return;
++    }
++  }
++}
++
++bool OcclusionQueryRegister(u64 tag, const u32* records, u32 count, u32 stamp, bool reached) {
++  if (!count) {
++    return false;
++  }
++  g_tags_in_use.store(true, std::memory_order_relaxed);
++  const bool by_fence = g_fence.load(std::memory_order_relaxed) != nullptr;
++  Registry& r = GetRegistry();
++  std::lock_guard lock(r.mutex);
++  r.Trim();
++  const u64 gen_id = r.next_gen++;
++  Generation& gen = r.generations[gen_id];
++  gen.tag = tag;
++  gen.remaining = count;
++  for (u32 i = 0; i < count; ++i) {
++    Record& e = r.records[records[i] & kRecordMask];
++    End* match = nullptr;
++    if (by_fence && stamp) {
++      for (End& end : e.ends) {
++        if (!end.gen && StampMatches(end.fence, stamp)) {
++          match = &end;
++          break;
++        }
++      }
++    }
++    if (!match && (reached || !stamp || !by_fence)) {
++      // Ended already (or no way to tell): the newest unclaimed end on the record.
++      for (auto it = e.ends.rbegin(); it != e.ends.rend(); ++it) {
++        if (!it->gen) {
++          match = &*it;
++          break;
++        }
++      }
++      if (match) {
++        ++r.guessed;
++      }
++    } else if (match) {
++      ++r.matched_at_read;
++    }
++    if (match) {
++      r.Claim(*match, gen_id);
++      if (r.generations.find(gen_id) == r.generations.end()) {
++        break;  // complete, or lost
++      }
++    } else if (!reached) {
++      e.pending.push_back({gen_id, stamp});
++      if (e.pending.size() > kPendingKept) {
++        r.generations.erase(e.pending.front().gen);
++        e.pending.pop_front();
++        ++r.lost;
++      }
++    } else {
++      r.generations.erase(gen_id);  // its end is gone from what is kept
++      ++r.lost;
++      break;
++    }
++  }
++  return r.generations.find(gen_id) == r.generations.end() && r.tags.count(tag) &&
++         r.tags[tag].newest_gen == gen_id;
++}
++
++bool OcclusionQueryLookup(u64 tag, u32* samples) {
++  Registry& r = GetRegistry();
++  std::lock_guard lock(r.mutex);
++  auto it = r.tags.find(tag);
++  if (it == r.tags.end()) {
++    return false;
++  }
++  *samples = it->second.samples;
++  return true;
++}
++
++bool OcclusionTagsInUse() {
++  return g_tags_in_use.load(std::memory_order_relaxed);
++}
++
++void OcclusionTagCountRead(int how) {
++  Registry& r = GetRegistry();
++  std::lock_guard lock(r.mutex);
++  ++r.reads;
++  if (how == 0) {
++    ++r.fresh;
++  } else if (how == 1) {
++    ++r.earlier;
++  } else {
++    ++r.unknown;
++  }
++}
++
++void OcclusionTagCounts(u32* reads, u32* fresh, u32* earlier, u32* unknown) {
++  Registry& r = GetRegistry();
++  std::lock_guard lock(r.mutex);
++  *reads = r.reads;
++  *fresh = r.fresh;
++  *earlier = r.earlier;
++  *unknown = r.unknown;
++  r.reads = r.fresh = r.earlier = r.unknown = 0;
++}
++
++void OcclusionMatchCounts(u32* at_read, u32* at_end, u32* guessed, u32* lost) {
++  Registry& r = GetRegistry();
++  std::lock_guard lock(r.mutex);
++  *at_read = r.matched_at_read;
++  *at_end = r.matched_at_end;
++  *guessed = r.guessed;
++  *lost = r.lost;
++  r.matched_at_read = r.matched_at_end = r.guessed = r.lost = 0;
++}
++
+ }  // namespace rex::perf
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index bf42836..04f10e9 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -629,15 +629,19 @@ bool VulkanCommandProcessor::ExecutePacketType3_EVENT_WRITE_ZPD(memory::RingBuff
+     return true;
+   }
+ 
+-  auto write_fallback_result = [this, sample_counts]() -> bool {
+-    auto fake_sample_count = GetXenosSettings().query_occlusion_fake_sample_count.Get();
+-    if (fake_sample_count < 0) {
+-      return true;
+-    }
++  auto write_fallback_result = [this, sample_counts, sample_count_addr]() -> bool {
+     bool is_end_via_z_pass =
+         sample_counts->ZPass_A == kQueryFinished || sample_counts->ZPass_B == kQueryFinished;
+     bool is_end_via_z_fail =
+         sample_counts->ZFail_A == kQueryFinished || sample_counts->ZFail_B == kQueryFinished;
++    if ((is_end_via_z_pass || is_end_via_z_fail) && rex::perf::OcclusionTagsInUse()) {
++      // An end without a host query still uses up the read the title registered for it.
++      rex::perf::OcclusionQueryEnded(sample_count_addr, UINT32_MAX);
++    }
++    auto fake_sample_count = GetXenosSettings().query_occlusion_fake_sample_count.Get();
++    if (fake_sample_count < 0) {
++      return true;
++    }
+     WriteSampleCounts(*sample_counts, is_end_via_z_pass || is_end_via_z_fail
+                                           ? static_cast<u32>(fake_sample_count)
+                                           : 0);
+@@ -4826,6 +4830,9 @@ bool VulkanCommandProcessor::EndGuestOcclusionQuery(u32 sample_count_address) {
+   pending_occlusion_queries_.back().indices = query_indices;
+   occlusion_query_latest_[sample_count_address] = host_index;
+   occlusion_queries_ended_in_submission_ = true;
++  if (rex::perf::OcclusionTagsInUse()) {
++    rex::perf::OcclusionQueryEnded(sample_count_address, host_index);
++  }
+   return true;
+ }
+ 
+@@ -4939,6 +4946,11 @@ void VulkanCommandProcessor::ResolveOcclusionQueries() {
+     const u64 real_samples = NormalizeOcclusionSamples(results[query.host_index]);
+     occlusion_last_result_[query.sample_count_address] =
+         real_samples > UINT32_MAX ? UINT32_MAX : static_cast<u32>(real_samples);
++    if (rex::perf::OcclusionTagsInUse()) {
++      rex::perf::OcclusionQueryResolved(
++          query.sample_count_address, query.host_index,
++          real_samples > UINT32_MAX ? UINT32_MAX : static_cast<u32>(real_samples));
++    }
+     ++occlusion_resolved_total_;
+     {
+       auto& shape = occlusion_shapes_[(std::min<u32>(query.draws, 0xFFF) << 20) |
+@@ -4981,6 +4993,18 @@ void VulkanCommandProcessor::LogOcclusionEarlyAnswers() {
+                 occlusion_resolved_total_, occlusion_early_total_, occlusion_early_known_hidden_,
+                 occlusion_early_wrongly_hidden_);
+   }
++  if (rex::perf::OcclusionTagsInUse()) {
++    u32 reads = 0, fresh = 0, earlier = 0, unknown = 0;
++    rex::perf::OcclusionTagCounts(&reads, &fresh, &earlier, &unknown);
++    REXGPU_INFO("OCCLUSION by object 5 s: {} reads, {} with their own result, {} with the "
++                "object's earlier result, {} unknown (answered visible)",
++                reads, fresh, earlier, unknown);
++    u32 at_read = 0, at_end = 0, guessed = 0, lost = 0;
++    rex::perf::OcclusionMatchCounts(&at_read, &at_end, &guessed, &lost);
++    REXGPU_INFO("OCCLUSION uses matched to their end 5 s: {} when read, {} when ended, {} "
++                "guessed, {} lost",
++                at_read, at_end, guessed, lost);
++  }
+   {
+     // The commonest shapes of query, to tell bounding boxes from light sprites and the like.
+     std::vector<std::pair<u32, std::pair<u32, u32>>> shapes(occlusion_shapes_.begin(), occlusion_shapes_.end());

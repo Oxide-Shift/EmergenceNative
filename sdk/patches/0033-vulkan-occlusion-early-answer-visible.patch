@@ -1,0 +1,138 @@
+Subject: Vulkan occlusion queries: an early answer never says "hidden"; early answers are counted
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-29. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Owner, 2026-11-29, Gears of War 3 Act I chapter 1 on the Thor: walls and other parts of
+ the picture cut in and out in black during play, less so on the PC. Patch 0032 answers a query
+ the title will not wait for with the last real result of the same result record. Measured on
+ the PC in that chapter (new log line below): nearly every result is answered early, because the
+ title polls throughout the frame and its wait hook counts that as one long wait, and of the
+ early answers whose record was last known hidden, 100 to 900 in every five seconds were
+ visible according to the GPU's real result. Each of those was an object left out of the
+ picture. An early answer of zero is now one sample: visible to the title's visibility test,
+ while a light's glare, which scales with the count, stays dark (the Act III chapter 1 headlight
+ case of patch 0030). The cost is that of the fake results used before patch 0029: hidden
+ objects are drawn. gpu.vulkan.occlusion_query_overdue_keeps_hidden=true gives the old answer
+ for comparison. With gpu.vulkan.hitch_log_ms set, one line every five seconds: "OCCLUSION 5 s:
+ N results, N answered early, N of them last known hidden, N of those really visible".
+ Open: make the title's wait detectable so that timely real results are used again.
+
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_settings.h b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+index f013f59..6e39135 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_settings.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+@@ -33,6 +33,10 @@ class VulkanSettings : public SettingOwner {
+               "With real occlusion queries, end the submission at the first draw after a batch of "
+               "queries so their results are ready sooner. Splits the frame's work, which a tiled "
+               "GPU pays for");
++  REX_SETTING(bool, occlusion_query_overdue_keeps_hidden, false,
++              "When a title stops waiting for an occlusion result, answer \"hidden\" if that was "
++              "the last real result of the record (the behaviour before 2026-11-29: objects drop "
++              "out of the picture). For comparison only");
+   REX_SETTING(i32, hitch_log_ms, 0,
+               "Log what the engine did in every presented frame that took at least this many "
+               "milliseconds (pipelines created, shaders translated, textures loaded, files read, "
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 74fea64..b3063d2 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -4834,9 +4834,18 @@ void VulkanCommandProcessor::AnswerOverdueOcclusionQueries() {
+     }
+     occlusion_query_latest_.erase(latest);
+     query.answered_early = true;
++    // Never "hidden" from old knowledge: a record is not the same object in every frame, and an
++    // object that was hidden one frame ago may be in view now. A wrong "hidden" removes a wall
++    // from the picture for a frame or more; a wrong "visible" only draws something that is
++    // covered anyway. One sample says visible while keeping anything that scales with the count
++    // (a light's glare) as good as dark.
+     const auto known = occlusion_last_result_.find(query.sample_count_address);
+-    WriteGuestOcclusionResult(query.sample_count_address,
+-                              known != occlusion_last_result_.end() ? known->second : visible);
++    u32 answer = known != occlusion_last_result_.end() ? known->second : visible;
++    query.early_known_hidden = answer == 0;
++    if (answer == 0 && !GetVulkanSettings().occlusion_query_overdue_keeps_hidden.Get()) {
++      answer = 1;
++    }
++    WriteGuestOcclusionResult(query.sample_count_address, answer);
+   }
+ }
+ 
+@@ -4870,7 +4879,13 @@ void VulkanCommandProcessor::ResolveOcclusionQueries() {
+     const u64 real_samples = NormalizeOcclusionSamples(results[query.host_index]);
+     occlusion_last_result_[query.sample_count_address] =
+         real_samples > UINT32_MAX ? UINT32_MAX : static_cast<u32>(real_samples);
++    ++occlusion_resolved_total_;
+     if (query.answered_early) {
++      ++occlusion_early_total_;
++      if (query.early_known_hidden) {
++        ++occlusion_early_known_hidden_;
++        occlusion_early_wrongly_hidden_ += real_samples != 0;
++      }
+       continue;  // the title has its answer; this one only refreshed what is known
+     }
+     // A record the title has reused since for a newer query gets that query's result only.
+@@ -4882,6 +4897,26 @@ void VulkanCommandProcessor::ResolveOcclusionQueries() {
+     WriteGuestOcclusionResult(query.sample_count_address,
+                               NormalizeOcclusionSamples(results[query.host_index]));
+   }
++  LogOcclusionEarlyAnswers();
++}
++
++void VulkanCommandProcessor::LogOcclusionEarlyAnswers() {
++  if (GetVulkanSettings().hitch_log_ms.Get() <= 0) {
++    return;
++  }
++  const auto now = std::chrono::steady_clock::now();
++  if (now - occlusion_early_logged_ < std::chrono::seconds(5)) {
++    return;
++  }
++  occlusion_early_logged_ = now;
++  if (occlusion_resolved_total_ != 0) {
++    REXGPU_INFO("OCCLUSION 5 s: {} results, {} answered early, {} of them last known hidden, {} of "
++                "those really visible",
++                occlusion_resolved_total_, occlusion_early_total_, occlusion_early_known_hidden_,
++                occlusion_early_wrongly_hidden_);
++  }
++  occlusion_resolved_total_ = occlusion_early_total_ = occlusion_early_known_hidden_ =
++      occlusion_early_wrongly_hidden_ = 0;
+ }
+ 
+ u64 VulkanCommandProcessor::NormalizeOcclusionSamples(u64 samples) const {
+diff --git a/src/gpu/xenos/vulkan/command_processor.h b/src/gpu/xenos/vulkan/command_processor.h
+index 0b5e1f6..f6d44da 100644
+--- a/src/gpu/xenos/vulkan/command_processor.h
++++ b/src/gpu/xenos/vulkan/command_processor.h
+@@ -12,6 +12,7 @@
+ #pragma once
+ 
+ #include <array>
++#include <chrono>
+ #include <climits>
+ #include <cstdint>
+ #include <deque>
+@@ -732,7 +733,17 @@ class VulkanCommandProcessor : public CommandProcessor {
+     u32 host_index = UINT32_MAX;
+     /** The title was given an earlier result because it could not wait for this one. */
+     bool answered_early = false;
++    /** With answered_early: the last real result of the record at that moment was "hidden". */
++    bool early_known_hidden = false;
+   };
++  /** Early answers since the last log line: all, those whose record was last known hidden, and of
++      those the ones the GPU then reported visible (what answering "hidden" would have removed
++      from the picture). Logged every five seconds with hitch_log_ms. */
++  u32 occlusion_early_total_ = 0;
++  u32 occlusion_early_known_hidden_ = 0;
++  u32 occlusion_early_wrongly_hidden_ = 0;
++  u32 occlusion_resolved_total_ = 0;
++  std::chrono::steady_clock::time_point occlusion_early_logged_{};
+   std::deque<PendingOcclusionQuery> pending_occlusion_queries_;
+   /** The open submission holds ended queries and nothing has been drawn after them yet. */
+   bool occlusion_queries_ended_in_submission_ = false;
+@@ -745,6 +756,7 @@ class VulkanCommandProcessor : public CommandProcessor {
+   std::unordered_map<u32, u32> occlusion_last_result_;
+   /** Answers the pending queries from the last known results when the title says it cannot wait. */
+   void AnswerOverdueOcclusionQueries();
++  void LogOcclusionEarlyAnswers();
+   std::unordered_map<u64, ReadbackBuffer> readback_buffers_;
+   std::unordered_map<u64, ReadbackBuffer> memexport_readback_buffers_;
+ 

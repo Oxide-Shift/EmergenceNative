@@ -1,0 +1,148 @@
+Subject: Android fibers: end-of-stack unwind marker, guard page, FPCR per fiber
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-27, to the file added by patch 0002
+ (adapted from MCLA e27ed2f under its BSD-3-Clause file notice) and to rex/platform/thread.h.
+License: BSD-3-Clause, as the files it edits.
+Evidence: first run of tests/runtime on the AYN Thor (Android 13, API 33). The fiber group
+ crashed with SIGSEGV (null dereference) inside libunwind when _Unwind_Backtrace ran on a fiber:
+ the unwinder walked past Fiber::Trampoline into a bogus "Fiber::Create+172" frame, because a
+ new fiber was entered by `ret` into Trampoline with the link register still pointing at it.
+Changes:
+ - New fibers start in RexFiberEntry, an assembly thunk whose unwind information marks the
+   return address undefined and which zeroes x29/x30 before calling Fiber::Trampoline. Unwinders
+   (crash reports, uncaught exceptions) now stop at the fiber's outermost frame.
+ - Fiber stacks are their own mmap with an inaccessible page below, instead of a heap vector.
+ - The switch saves and restores FPCR, as the ucontext switch on the other POSIX platforms does;
+   a new fiber starts with the FPCR in effect when it was created.
+Validation: tests/runtime `fiber` group on the Thor; see docs/BUILD_LOG_ANDROID.md.
+
+diff --git a/include/rex/platform/thread.h b/include/rex/platform/thread.h
+index 4895253..c5cc1f6 100644
+--- a/include/rex/platform/thread.h
++++ b/include/rex/platform/thread.h
+@@ -340,8 +340,10 @@ struct REX_API Fiber {
+   void* handle_ = nullptr;
+   bool is_thread_fiber_ = false;
+ #elif REX_PLATFORM_ANDROID
+-  struct Context { uint64_t registers[21]{}; } context_;
+-  std::vector<u8> stack_;
++  /** x19-x28, x29, x30, d8-d15, SP, FPCR: the state a switch must carry on AArch64. */
++  struct Context { uint64_t registers[22]{}; } context_;
++  void* stack_mapping_ = nullptr; /**< mmap of the guard page plus the stack. */
++  size_t stack_mapping_size_ = 0;
+   void (*entry_)(void*) = nullptr;
+   void* arg_ = nullptr;
+   bool is_thread_fiber_ = false;
+diff --git a/src/base/fiber_android.cpp b/src/base/fiber_android.cpp
+index 5df9ef3..2b0da70 100644
+--- a/src/base/fiber_android.cpp
++++ b/src/base/fiber_android.cpp
+@@ -16,10 +16,16 @@
+ #include <cassert>
+ #include <exception>
+ 
++#include <sys/mman.h>
++#include <unistd.h>
++
+ namespace rex::platform {
+ 
+ namespace { thread_local Fiber* g_current_fiber = nullptr; }
+ 
++// Context layout (8 byte slots): x19-x28 at 0, x29/x30 at 80, d8-d15 at 96, SP at 160, FPCR at 168.
++// FPCR (rounding mode, exception traps) is saved and restored like the ucontext based switch of
++// the other POSIX platforms does, so a fiber keeps the floating-point mode it was running with.
+ extern "C" __attribute__((naked)) void RexFiberSwitch(void*, const void*) {
+   __asm__ volatile(
+       "stp x19, x20, [x0, #0]\n"
+@@ -33,7 +39,8 @@ extern "C" __attribute__((naked)) void RexFiberSwitch(void*, const void*) {
+       "stp d12, d13, [x0, #128]\n"
+       "stp d14, d15, [x0, #144]\n"
+       "mov x2, sp\n"
+-      "str x2, [x0, #160]\n"
++      "mrs x3, fpcr\n"
++      "stp x2, x3, [x0, #160]\n"
+       "ldp x19, x20, [x1, #0]\n"
+       "ldp x21, x22, [x1, #16]\n"
+       "ldp x23, x24, [x1, #32]\n"
+@@ -44,11 +51,33 @@ extern "C" __attribute__((naked)) void RexFiberSwitch(void*, const void*) {
+       "ldp d10, d11, [x1, #112]\n"
+       "ldp d12, d13, [x1, #128]\n"
+       "ldp d14, d15, [x1, #144]\n"
+-      "ldr x2, [x1, #160]\n"
++      "ldp x2, x3, [x1, #160]\n"
++      "msr fpcr, x3\n"
+       "mov sp, x2\n"
+       "ret\n");
+ }
+ 
++// First code a new fiber runs. It is the outermost frame of the fiber stack: the unwind
++// information marks the return address as undefined and the frame chain is ended with zeros, so
++// backtraces, crash reports and exception unwinding stop here instead of reading past the stack.
++extern "C" void RexFiberEntry();
++__asm__(
++    ".text\n"
++    ".p2align 2\n"
++    ".hidden RexFiberEntry\n"
++    ".globl RexFiberEntry\n"
++    ".type RexFiberEntry, %function\n"
++    "RexFiberEntry:\n"
++    ".cfi_startproc\n"
++    ".cfi_undefined x30\n"
++    ".cfi_undefined x29\n"
++    "  mov x29, #0\n"
++    "  mov x30, #0\n"
++    "  bl _ZN3rex8platform5Fiber10TrampolineEv\n"
++    "  brk #1\n"
++    ".cfi_endproc\n"
++    ".size RexFiberEntry, .-RexFiberEntry\n");
++
+ Fiber* Fiber::ConvertCurrentThread() {
+   auto* fiber = new Fiber();
+   fiber->is_thread_fiber_ = true;
+@@ -62,14 +91,32 @@ Fiber* Fiber::GetCurrent() {
+ }
+ 
+ Fiber* Fiber::Create(size_t stack_size, void (*entry)(void*), void* arg) {
++  // The stack is its own mapping with an inaccessible page below it, so an overflow faults
++  // instead of silently overwriting whatever the heap placed next to it.
++  const size_t page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
++  const size_t stack_bytes = (stack_size + page - 1) & ~(page - 1);
++  const size_t mapping_size = stack_bytes + page;
++  void* mapping =
++      mmap(nullptr, mapping_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++  if (mapping == MAP_FAILED) {
++    return nullptr;
++  }
++  if (mprotect(mapping, page, PROT_NONE) != 0) {
++    munmap(mapping, mapping_size);
++    return nullptr;
++  }
+   auto* fiber = new Fiber();
+   fiber->entry_ = entry;
+   fiber->arg_ = arg;
+-  fiber->stack_.resize(stack_size);
+-  uintptr_t stack_top = reinterpret_cast<uintptr_t>(fiber->stack_.data() + fiber->stack_.size());
++  fiber->stack_mapping_ = mapping;
++  fiber->stack_mapping_size_ = mapping_size;
++  uintptr_t stack_top = reinterpret_cast<uintptr_t>(mapping) + mapping_size;
+   stack_top &= ~uintptr_t(15);
+-  fiber->context_.registers[11] = reinterpret_cast<uintptr_t>(&Fiber::Trampoline);  // x30
+-  fiber->context_.registers[20] = stack_top;  // SP
++  uint64_t fpcr = 0;
++  __asm__ volatile("mrs %0, fpcr" : "=r"(fpcr));
++  fiber->context_.registers[11] = reinterpret_cast<uintptr_t>(&RexFiberEntry);  // x30
++  fiber->context_.registers[20] = stack_top;                                    // SP
++  fiber->context_.registers[21] = fpcr;  // starts with the creator's floating-point mode
+   return fiber;
+ }
+ 
+@@ -93,6 +140,9 @@ void Fiber::Destroy() {
+   } else {
+     assert(this != g_current_fiber && "Destroy called on the currently running fiber");
+   }
++  if (stack_mapping_) {
++    munmap(stack_mapping_, stack_mapping_size_);
++  }
+   delete this;
+ }
+ 

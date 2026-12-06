@@ -1,0 +1,546 @@
+Subject: Occlusion queries: answers measured and judged, tools for a title to hide objects carefully
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-02 and 2026-12-03. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The owner's pop-in in Gears 3 ("everything I look at has a split second of pop in", "pop in
+ like wildfire" when walking through new rooms). Gears 3 reads its occlusion queries in the frame
+ it issues them; on the Thor the GPU's result comes 16 to 33 ms after that read (the GPU is a
+ frame behind), so a title that does not wait answers from older results, and one that waits
+ loses the frame rate (and, in Gears 3, the fix for lights seen through bodies).
+ - Log (with hitch_log_ms): how long after the title's read each result was complete and how
+   long after the query's end the host's result came; every answer a title reports
+   (OcclusionNoteAnswer) judged against the real result, with the wrong ones counted by the age
+   of what they were answered from; frames with hiding on (OcclusionNoteHiding) and the mean
+   frame time (NoteFramePresented, FrameTimeUs).
+ - rex::perf::OcclusionQueryLookupTimely (REX_PERF_OCCLUSION_TIMELY): a lookup with a bounded
+   wait for the object's own result, an age limit on an earlier result, "seen a moment ago"
+   (OcclusionHoldVisible) and "came back after a gap" (OcclusionReturnGap) reported as unknown.
+   OcclusionQueryLookup no longer reports a result for a tag that has none yet.
+ - gpu.vulkan.submit_split_ms (0 = off): a draw outside a render pass, or to other targets than
+   the last draw's, submits the open submission when it is older than this. Measured on the
+   Thor: it does not bring results sooner (kept as a switch, off).
+ Everything is off unless a title or a setting asks for it.
+diff --git a/include/rex/perf/frame_events.h b/include/rex/perf/frame_events.h
+index 08a14e4..2c9b94f 100644
+--- a/include/rex/perf/frame_events.h
++++ b/include/rex/perf/frame_events.h
+@@ -113,6 +113,56 @@ REX_API void OcclusionTagCountRead(int how);
+ REX_API void OcclusionTagCounts(u32* reads, u32* fresh, u32* earlier, u32* unknown);
+ /** For the log: uses matched to their end when read, when ended, by guess, and lost. */
+ REX_API void OcclusionMatchCounts(u32* at_read, u32* at_end, u32* guessed, u32* lost);
++/** For the log: eight counts each (under 1, 2, 4, 8, 16, 33, 66 ms, longer) of how long after
++ *  the title's read a query's result was complete, and how long after its end the host's result
++ *  came. */
++REX_API void OcclusionLateness(u32* read_to_result, u32* end_to_result);
++/**
++ * Title: as OcclusionQueryLookup, but (a) waits up to wait_us for the result of the object's
++ * newest registered read when it is not in yet, and (b) with max_age_us, an older result that
++ * was produced longer ago than that counts as unknown (returns false: the title answers
++ * visible), so an object is never hidden by what was true long ago. waited_us receives the
++ * time spent.
++ */
++REX_API bool OcclusionQueryLookupTimely(u64 tag, u32* samples, i64 wait_us, i64 max_age_us,
++                                        i64* waited_us);
++/** For the log: reads answered unknown for age, and reads whose own result a wait brought. */
++REX_API void OcclusionTimelyCounts(u32* aged_out, u32* waited_fresh, u32* returned);
++/**
++ * Title: an object whose queries were not read for longer than this has come back into view;
++ * OcclusionQueryLookupTimely then reports it unknown (visible) until a result from after its
++ * return is in. Its last result before the gap says how it left the view (as it slides off the
++ * screen its box counts fewer and fewer samples, so that result is usually "hidden"). 0 = off.
++ */
++REX_API void OcclusionReturnGap(i64 gap_us);
++/**
++ * Title: an object whose earlier result says hidden, but which had a visible result less than
++ * this long ago, is reported unknown (visible) by OcclusionQueryLookupTimely while its own
++ * result is not in: hiding waits for a second opinion, showing does not. 0 = off.
++ */
++REX_API void OcclusionHoldVisible(i64 hold_us);
++/** Graphics side: a frame was presented. FrameTimeUs: the mean time of the last eight or so. */
++REX_API void NoteFramePresented();
++REX_API u32 FrameTimeUs();
++/** Title: whether it lets occlusion results hide objects at the moment (a title may only do so
++ *  while the frame rate needs it). OcclusionHidingCounts, for the log: frames presented, those
++ *  with hiding on, and changes, since the last call. */
++REX_API void OcclusionNoteHiding(bool hiding);
++REX_API void OcclusionHidingCounts(u32* frames, u32* frames_hiding, u32* switches);
++/** Title: an object was answered hidden for one or two reads between visible answers (what the
++ *  player sees as a blink). OcclusionBlinks: the count since the last call, for the log. */
++/**
++ * Title: what it answered the object's newest read with (known: from an earlier result; false:
++ * nothing known, answered visible). When the read's real result is in, the answer is judged:
++ * OcclusionAnswerCounts gives the reads judged and, in seven counts each by the age of what was
++ * answered from (under 40, 80, 150, 300, 1000 ms, older, unknown), those answered hidden that
++ * were visible (an object missing from the picture) and visible that were hidden (drawn for
++ * nothing).
++ */
++REX_API void OcclusionNoteAnswer(u64 tag, u32 samples, bool known);
++REX_API void OcclusionAnswerCounts(u32* judged, u32* wrongly_hidden, u32* wrongly_visible);
++REX_API void OcclusionCountBlink();
++REX_API u32 OcclusionBlinks();
+ /** Diagnosis: collect a line of text per claim, per object's result and per read (tags, host
+  *  queries, samples), taken away with OcclusionDebugTake. */
+ REX_API void OcclusionDebug(bool on);
+@@ -165,6 +215,8 @@ REX_API bool EarlyPixelShaderWaiting(const u32* dwords_host_order, u32 dword_cou
+  * cutscene seen for the first time holds for a moment at most and never shows missing pieces
+  * (gpu.vulkan.async_cinematic_wait_ms bounds the wait for one draw). */
+ #define REX_PERF_CINEMATIC 1
++/** OcclusionQueryLookupTimely is there. */
++#define REX_PERF_OCCLUSION_TIMELY 1
+ REX_API void SetCinematic(bool playing);
+ REX_API bool Cinematic();
+ 
+diff --git a/src/base/frame_events.cpp b/src/base/frame_events.cpp
+index 8ab798b..cae8d30 100644
+--- a/src/base/frame_events.cpp
++++ b/src/base/frame_events.cpp
+@@ -8,10 +8,12 @@
+ 
+ #include <rex/perf/frame_events.h>
+ 
++#include <chrono>
+ #include <cstdio>
+ #include <deque>
+ #include <mutex>
+ #include <string>
++#include <thread>
+ #include <vector>
+ #include <unordered_map>
+ 
+@@ -155,6 +157,11 @@ struct Generation {
+   u64 tag = 0;
+   u32 remaining = 0;
+   u32 sum = 0;
++  std::chrono::steady_clock::time_point read_at{};
++  // What the title answered this read with, to be judged when the real result is in.
++  bool answered = false;
++  u32 answer = 0;
++  u8 answer_age = 0;  // bucket of how old the result behind the answer was (6 = unknown)
+ };
+ 
+ // One guest query the command processor ended on a record.
+@@ -164,6 +171,7 @@ struct End {
+   bool resolved = false;
+   u32 samples = 0;
+   u64 gen = 0;       // the read it belongs to, 0 while unclaimed
++  std::chrono::steady_clock::time_point ended_at{};
+ };
+ 
+ // A read registered before the command processor ended its query.
+@@ -183,8 +191,16 @@ struct Record {
+ };
+ 
+ struct TagState {
+-  u64 newest_gen = 0;
++  u64 newest_gen = 0;      // the newest read whose result is in
+   u32 samples = 0;
++  u64 registered_gen = 0;  // the newest read registered for the object
++  std::chrono::steady_clock::time_point resolved_at{};
++  std::chrono::steady_clock::time_point registered_at{};
++  std::chrono::steady_clock::time_point visible_at{};  // the last result that was not zero
++  // The read with which the object came back after not being read for a while (OcclusionReturnGap).
++  // What is known from before that says how the object left the view, usually "hidden", and
++  // must not answer for it now.
++  u64 return_gen = 0;
+ };
+ 
+ struct Registry {
+@@ -195,6 +211,24 @@ struct Registry {
+   u64 next_gen = 1;
+   u32 reads = 0, fresh = 0, earlier = 0, unknown = 0;
+   u32 matched_at_read = 0, matched_at_end = 0, guessed = 0, lost = 0;
++  // For the log: how long after the title read a query its result was complete, and how long
++  // after the command processor ended a query the host's result came (under 1, 2, 4, 8, 16, 33,
++  // 66 ms, longer).
++  u32 read_to_result[8] = {}, end_to_result[8] = {};
++  u32 aged_out = 0, waited_fresh = 0, returned = 0;  // OcclusionQueryLookupTimely, OcclusionReturnGap
++  u32 held_visible = 0;                               // OcclusionHoldVisible
++  // OcclusionNoteAnswer: answers judged against the real result, and the wrong ones by the age
++  // of what was answered from (under 40, 80, 150, 300, 1000 ms, older, unknown).
++  u32 judged = 0, wrongly_hidden[7] = {}, wrongly_visible[7] = {};
++  static u32 Bucket(std::chrono::steady_clock::duration d) {
++    const auto ms = std::chrono::duration_cast<std::chrono::microseconds>(d).count() / 1000.0;
++    static constexpr double kEdges[7] = {1, 2, 4, 8, 16, 33, 66};
++    u32 b = 0;
++    while (b < 7 && ms >= kEdges[b]) {
++      ++b;
++    }
++    return b;
++  }
+   bool debug = false;                    // OcclusionDebug: what follows is collected as text
+   std::vector<std::string> debug_lines;
+ 
+@@ -208,10 +242,23 @@ struct Registry {
+     if (--gen.remaining) {
+       return;
+     }
++    ++read_to_result[Bucket(std::chrono::steady_clock::now() - gen.read_at)];
++    if (gen.answered) {
++      ++judged;
++      if (gen.answer == 0 && gen.sum != 0) {
++        ++wrongly_hidden[gen.answer_age];
++      } else if (gen.answer != 0 && gen.sum == 0) {
++        ++wrongly_visible[gen.answer_age];
++      }
++    }
+     TagState& tag = tags[gen.tag];
+     if (gen_id > tag.newest_gen) {
+       tag.newest_gen = gen_id;
+       tag.samples = gen.sum;
++      tag.resolved_at = std::chrono::steady_clock::now();
++      if (gen.sum) {
++        tag.visible_at = tag.resolved_at;
++      }
+     }
+     if (debug) {
+       char text[96];
+@@ -265,6 +312,9 @@ Registry& GetRegistry() {
+ }
+ 
+ std::atomic<bool> g_tags_in_use{false};
++std::atomic<i64> g_return_gap_us{0};
++std::atomic<u32> g_blinks{0};
++std::atomic<i64> g_hold_visible_us{0};
+ std::atomic<const u32*> g_fence{nullptr};
+ 
+ constexpr u32 kRecordMask = 0x1FFFFFFF;
+@@ -302,6 +352,7 @@ void OcclusionQueryEnded(u32 record, u32 host_index) {
+   End end;
+   end.host = host_index;
+   end.fence = fence;
++  end.ended_at = std::chrono::steady_clock::now();
+   // Reads still waiting: the one whose use this is, by stamp. Reads whose fence has been passed
+   // already missed their end (it came before they were read and was not recognised): drop them.
+   for (auto it = e.pending.begin(); it != e.pending.end();) {
+@@ -342,6 +393,7 @@ void OcclusionQueryResolved(u32 record, u32 host_index, u32 samples) {
+     if (end.host == host_index && !end.resolved) {
+       end.resolved = true;
+       end.samples = samples;
++      ++r.end_to_result[Registry::Bucket(std::chrono::steady_clock::now() - end.ended_at)];
+       if (end.gen) {
+         r.AddPart(end.gen, samples);
+       }
+@@ -363,6 +415,18 @@ bool OcclusionQueryRegister(u64 tag, const u32* records, u32 count, u32 stamp, b
+   Generation& gen = r.generations[gen_id];
+   gen.tag = tag;
+   gen.remaining = count;
++  gen.read_at = std::chrono::steady_clock::now();
++  {
++    TagState& state = r.tags[tag];
++    const i64 gap_us = g_return_gap_us.load(std::memory_order_relaxed);
++    if (gap_us > 0 && state.registered_gen &&
++        gen.read_at - state.registered_at > std::chrono::microseconds(gap_us)) {
++      state.return_gen = gen_id;
++      ++r.returned;
++    }
++    state.registered_at = gen.read_at;
++    state.registered_gen = gen_id;
++  }
+   for (u32 i = 0; i < count; ++i) {
+     Record& e = r.records[records[i] & kRecordMask];
+     End* match = nullptr;
+@@ -421,13 +485,59 @@ bool OcclusionQueryLookup(u64 tag, u32* samples) {
+                   it != r.tags.end() ? it->second.samples : 0);
+     r.debug_lines.emplace_back(text);
+   }
+-  if (it == r.tags.end()) {
+-    return false;
++  if (it == r.tags.end() || !it->second.newest_gen) {
++    return false;  // no result yet (a tag exists from its first read on)
+   }
+   *samples = it->second.samples;
+   return true;
+ }
+ 
++bool OcclusionQueryLookupTimely(u64 tag, u32* samples, i64 wait_us, i64 max_age_us, i64* waited_us) {
++  Registry& r = GetRegistry();
++  const auto start = std::chrono::steady_clock::now();
++  const auto deadline = start + std::chrono::microseconds(wait_us > 0 ? wait_us : 0);
++  *waited_us = 0;
++  std::unique_lock lock(r.mutex);
++  for (;;) {
++    auto it = r.tags.find(tag);
++    if (it == r.tags.end()) {
++      return false;
++    }
++    const TagState& state = it->second;
++    const auto now = std::chrono::steady_clock::now();
++    const bool own = state.newest_gen && state.newest_gen >= state.registered_gen;
++    if (own || now >= deadline) {
++      *waited_us = std::chrono::duration_cast<std::chrono::microseconds>(now - start).count();
++      if (!state.newest_gen) {
++        return false;
++      }
++      if (state.newest_gen < state.return_gen) {
++        ++r.aged_out;
++        return false;  // nothing known since the object came back
++      }
++      if (!own && max_age_us > 0 && now - state.resolved_at > std::chrono::microseconds(max_age_us)) {
++        ++r.aged_out;
++        return false;  // what is known is too old to hide the object by
++      }
++      const i64 hold_us = g_hold_visible_us.load(std::memory_order_relaxed);
++      if (!own && hold_us > 0 && state.samples == 0 &&
++          state.visible_at.time_since_epoch().count() != 0 &&
++          now - state.visible_at < std::chrono::microseconds(hold_us)) {
++        ++r.held_visible;
++        return false;  // seen a moment ago: not hidden on the word of a late result
++      }
++      if (own && wait_us > 0 && now != start) {
++        ++r.waited_fresh;
++      }
++      *samples = state.samples;
++      return true;
++    }
++    lock.unlock();
++    std::this_thread::sleep_for(std::chrono::microseconds(50));
++    lock.lock();
++  }
++}
++
+ void OcclusionDebug(bool on) {
+   Registry& r = GetRegistry();
+   std::lock_guard lock(r.mutex);
+@@ -480,4 +590,117 @@ void OcclusionMatchCounts(u32* at_read, u32* at_end, u32* guessed, u32* lost) {
+   r.matched_at_read = r.matched_at_end = r.guessed = r.lost = 0;
+ }
+ 
++void OcclusionLateness(u32* read_to_result, u32* end_to_result) {
++  Registry& r = GetRegistry();
++  std::lock_guard lock(r.mutex);
++  for (u32 i = 0; i < 8; ++i) {
++    read_to_result[i] = r.read_to_result[i];
++    end_to_result[i] = r.end_to_result[i];
++    r.read_to_result[i] = r.end_to_result[i] = 0;
++  }
++}
++
++void OcclusionTimelyCounts(u32* aged_out, u32* waited_fresh, u32* returned) {
++  Registry& r = GetRegistry();
++  std::lock_guard lock(r.mutex);
++  *aged_out = r.aged_out;
++  *waited_fresh = r.waited_fresh;
++  *returned = r.returned + r.held_visible * 0;
++  *aged_out += r.held_visible;
++  r.aged_out = r.waited_fresh = r.returned = r.held_visible = 0;
++}
++
++void OcclusionNoteAnswer(u64 tag, u32 samples, bool known) {
++  Registry& r = GetRegistry();
++  std::lock_guard lock(r.mutex);
++  auto it = r.tags.find(tag);
++  if (it == r.tags.end()) {
++    return;
++  }
++  auto gen = r.generations.find(it->second.registered_gen);
++  if (gen == r.generations.end() || gen->second.answered) {
++    return;  // its result is in already (the answer was its own), or noted before
++  }
++  gen->second.answered = true;
++  gen->second.answer = samples;
++  u8 bucket = 6;
++  if (known && it->second.newest_gen) {
++    const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(
++                         std::chrono::steady_clock::now() - it->second.resolved_at)
++                         .count();
++    static constexpr i64 kEdges[5] = {40, 80, 150, 300, 1000};
++    bucket = 0;
++    while (bucket < 5 && age >= kEdges[bucket]) {
++      ++bucket;
++    }
++  }
++  gen->second.answer_age = bucket;
++}
++
++void OcclusionAnswerCounts(u32* judged, u32* wrongly_hidden, u32* wrongly_visible) {
++  Registry& r = GetRegistry();
++  std::lock_guard lock(r.mutex);
++  *judged = r.judged;
++  r.judged = 0;
++  for (u32 i = 0; i < 7; ++i) {
++    wrongly_hidden[i] = r.wrongly_hidden[i];
++    wrongly_visible[i] = r.wrongly_visible[i];
++    r.wrongly_hidden[i] = r.wrongly_visible[i] = 0;
++  }
++}
++
++void OcclusionCountBlink() {
++  g_blinks.fetch_add(1, std::memory_order_relaxed);
++}
++
++u32 OcclusionBlinks() {
++  return g_blinks.exchange(0, std::memory_order_relaxed);
++}
++
++namespace {
++std::atomic<u32> g_frame_us{0};
++std::atomic<bool> g_occlusion_hiding{false};
++std::atomic<u32> g_frames_total{0}, g_frames_hiding{0}, g_hiding_switches{0};
++}  // namespace
++
++void NoteFramePresented() {
++  static std::chrono::steady_clock::time_point last{};
++  const auto now = std::chrono::steady_clock::now();
++  const i64 us = std::chrono::duration_cast<std::chrono::microseconds>(now - last).count();
++  last = now;
++  if (us > 0 && us < 500000) {
++    // A running mean over about eight frames.
++    const i64 mean = g_frame_us.load(std::memory_order_relaxed);
++    g_frame_us.store(static_cast<u32>(mean ? mean + (us - mean) / 8 : us), std::memory_order_relaxed);
++  }
++  g_frames_total.fetch_add(1, std::memory_order_relaxed);
++  if (g_occlusion_hiding.load(std::memory_order_relaxed)) {
++    g_frames_hiding.fetch_add(1, std::memory_order_relaxed);
++  }
++}
++
++u32 FrameTimeUs() {
++  return g_frame_us.load(std::memory_order_relaxed);
++}
++
++void OcclusionNoteHiding(bool hiding) {
++  if (g_occlusion_hiding.exchange(hiding, std::memory_order_relaxed) != hiding) {
++    g_hiding_switches.fetch_add(1, std::memory_order_relaxed);
++  }
++}
++
++void OcclusionHidingCounts(u32* frames, u32* frames_hiding, u32* switches) {
++  *frames = g_frames_total.exchange(0, std::memory_order_relaxed);
++  *frames_hiding = g_frames_hiding.exchange(0, std::memory_order_relaxed);
++  *switches = g_hiding_switches.exchange(0, std::memory_order_relaxed);
++}
++
++void OcclusionHoldVisible(i64 hold_us) {
++  g_hold_visible_us.store(hold_us, std::memory_order_relaxed);
++}
++
++void OcclusionReturnGap(i64 gap_us) {
++  g_return_gap_us.store(gap_us, std::memory_order_relaxed);
++}
++
+ }  // namespace rex::perf
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_settings.h b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+index 85507aa..46f3f33 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_settings.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+@@ -33,6 +33,12 @@ class VulkanSettings : public SettingOwner {
+               "With real occlusion queries, end the submission at the first draw after a batch of "
+               "queries so their results are ready sooner. Splits the frame's work, which a tiled "
+               "GPU pays for");
++  REX_SETTING(i32, submit_split_ms, 0,
++              "Hand the frame's work to the GPU in parts: when a draw starts outside a render pass "
++              "(a boundary that is there anyway) and the open submission is older than this many "
++              "milliseconds, it is submitted. The GPU then draws while the rest of the frame is "
++              "still being translated, so it finishes the frame sooner and results a title waits "
++              "for (occlusion queries) come back sooner. 0 = one submission a frame, as before");
+   REX_SETTING(bool, occlusion_query_overdue_keeps_hidden, false,
+               "When a title stops waiting for an occlusion result, answer \"hidden\" if that was "
+               "the last real result of the record (the behaviour before 2026-11-29: objects drop "
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index a1f3664..b5d8282 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -2251,6 +2251,7 @@ void VulkanCommandProcessor::EnCountMissing(const EnMissing& missing) {
+ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32 frontbuffer_width,
+                                        u32 frontbuffer_height) {
+   REX_PROFILE_SCOPE("gpu");
++  rex::perf::NoteFramePresented();
+   rex::perf::EventTimer swap_timer(rex::perf::GetFrameEvents().swap_us,
+                                    rex::perf::GetFrameEvents().swaps);
+   vertex_buffers_in_sync_[0] = 0;
+@@ -3702,6 +3703,31 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+       GetVulkanSettings().occlusion_query_submit_early.Get() && CanEndSubmissionImmediately()) {
+     EndSubmission(false);
+   }
++  // gpu.vulkan.submit_split_ms: see the setting. Only where no render pass is open, so no pass
++  // is cut in two (a tiled GPU would pay for that with a store and a load of the targets).
++  // A draw to other targets than the last one's ends the open pass anyway, so that is such a
++  // boundary too (most of a frame's passes end this way, not by a copy).
++  bool en_targets_changed = false;
++  {
++    const xenos::RegisterFile& split_regs = *register_file_;
++    u64 targets = split_regs.values[std::to_underlying(xenos::Register::RB_SURFACE_INFO)];
++    for (xenos::Register reg : {xenos::Register::RB_COLOR_INFO, xenos::Register::RB_COLOR1_INFO,
++                                xenos::Register::RB_COLOR2_INFO, xenos::Register::RB_COLOR3_INFO,
++                                xenos::Register::RB_DEPTH_INFO}) {
++      targets = targets * 0x9E3779B97F4A7C15ull + split_regs.values[std::to_underlying(reg)];
++    }
++    en_targets_changed = targets != en_split_targets_;
++    en_split_targets_ = targets;
++  }
++  if (submission_open_ && (!in_render_pass_ || en_targets_changed) && !active_occlusion_query_.valid) {
++    static const i64 split_ms = GetVulkanSettings().submit_split_ms.Get();
++    if (split_ms > 0 &&
++        std::chrono::steady_clock::now() - submission_opened_at_ >= std::chrono::milliseconds(split_ms) &&
++        CanEndSubmissionImmediately()) {
++      ++en_submit_splits_;
++      EndSubmission(false);
++    }
++  }
+ #if REXGPU_FINE_GRAINED_DRAW_SCOPES
+   REX_PROFILE_SCOPE("gpu");
+ #endif  // REXGPU_FINE_GRAINED_DRAW_SCOPES
+@@ -5474,6 +5500,40 @@ void VulkanCommandProcessor::LogOcclusionEarlyAnswers() {
+     REXGPU_INFO("OCCLUSION uses matched to their end 5 s: {} when read, {} when ended, {} "
+                 "guessed, {} lost",
+                 at_read, at_end, guessed, lost);
++    u32 after_read[8], after_end[8];
++    rex::perf::OcclusionLateness(after_read, after_end);
++    REXGPU_INFO("OCCLUSION result after the read, under 1/2/4/8/16/33/66 ms/longer: {} {} {} {} {} {} {} {} | "
++                "host result after the query's end: {} {} {} {} {} {} {} {}",
++                after_read[0], after_read[1], after_read[2], after_read[3], after_read[4],
++                after_read[5], after_read[6], after_read[7], after_end[0], after_end[1], after_end[2],
++                after_end[3], after_end[4], after_end[5], after_end[6], after_end[7]);
++    if (en_submit_splits_) {
++      REXGPU_INFO("EN submit split 5 s: {} submissions ended early at a render pass boundary", en_submit_splits_);
++      en_submit_splits_ = 0;
++    }
++    u32 frames = 0, frames_hiding = 0, hiding_switches = 0;
++    rex::perf::OcclusionHidingCounts(&frames, &frames_hiding, &hiding_switches);
++    REXGPU_INFO("OCCLUSION hiding 5 s: on in {} of {} frames, {} changes, frame time {} us", frames_hiding,
++                frames, hiding_switches, rex::perf::FrameTimeUs());
++    u32 judged = 0, wrong_hidden[7], wrong_visible[7];
++    rex::perf::OcclusionAnswerCounts(&judged, wrong_hidden, wrong_visible);
++    REXGPU_INFO("OCCLUSION answers judged 5 s: {} | hidden but really visible, by the age of what was "
++                "answered from (under 40/80/150/300/1000 ms/older/unknown): {} {} {} {} {} {} {} | "
++                "visible but really hidden: {} {} {} {} {} {} {}",
++                judged, wrong_hidden[0], wrong_hidden[1], wrong_hidden[2], wrong_hidden[3],
++                wrong_hidden[4], wrong_hidden[5], wrong_hidden[6], wrong_visible[0], wrong_visible[1],
++                wrong_visible[2], wrong_visible[3], wrong_visible[4], wrong_visible[5],
++                wrong_visible[6]);
++    REXGPU_INFO("OCCLUSION blinks 5 s: {} objects were hidden for one or two reads between visible ones",
++                rex::perf::OcclusionBlinks());
++    u32 aged_out = 0, waited_fresh = 0, returned = 0;
++    rex::perf::OcclusionTimelyCounts(&aged_out, &waited_fresh, &returned);
++    if (aged_out | waited_fresh | returned) {
++      REXGPU_INFO("OCCLUSION timely 5 s: {} reads got their own result by waiting, {} answered "
++                  "visible because the object's last result was too old or from before it came "
++                  "back, {} objects came back after a gap",
++                  waited_fresh, aged_out, returned);
++    }
+   }
+   {
+     // The commonest shapes of query, to tell bounding boxes from light sprites and the like.
+@@ -5714,6 +5774,7 @@ bool VulkanCommandProcessor::BeginSubmission(bool is_guest_command) {
+ 
+   if (!submission_open_) {
+     submission_open_ = true;
++    submission_opened_at_ = std::chrono::steady_clock::now();
+ 
+     // The deferred command buffer submits to the real one at the end, after async pipelines finish.
+     deferred_command_buffer_.Reset();
+diff --git a/src/gpu/xenos/vulkan/command_processor.h b/src/gpu/xenos/vulkan/command_processor.h
+index 240db18..694945c 100644
+--- a/src/gpu/xenos/vulkan/command_processor.h
++++ b/src/gpu/xenos/vulkan/command_processor.h
+@@ -786,6 +786,10 @@ class VulkanCommandProcessor : public CommandProcessor {
+   u32 occlusion_resolved_total_ = 0;
+   std::chrono::steady_clock::time_point occlusion_early_logged_{};
+   std::deque<PendingOcclusionQuery> pending_occlusion_queries_;
++  /** gpu.vulkan.submit_split_ms: when the open submission was begun, and splits for the log. */
++  std::chrono::steady_clock::time_point submission_opened_at_{};
++  u32 en_submit_splits_ = 0;
++  u64 en_split_targets_ = 0;
+   /** The open submission holds ended queries and nothing has been drawn after them yet. */
+   bool occlusion_queries_ended_in_submission_ = false;
+   u32 occlusion_poll_counter_ = 0;

@@ -1,0 +1,33 @@
+Subject: UI: the built-in achievement toast can be turned off (EN_ACHIEVEMENT_TOAST=0)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-30. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The owner wants the Emergence app's own unlock card over the game instead of the SDK's
+ toast. With the environment variable EN_ACHIEVEMENT_TOAST=0 (the app passes it per game with
+ --en.env) the toast dialog is not created; unlocks are still recorded and the unlock file is
+ still rewritten at once, which is what the app watches.
+diff --git a/src/ui/ui_event.cpp b/src/ui/ui_event.cpp
+index 710d014..02c02ba 100644
+--- a/src/ui/ui_event.cpp
++++ b/src/ui/ui_event.cpp
+@@ -1,5 +1,6 @@
+ #include <algorithm>
+ #include <chrono>
++#include <cstdlib>
+ 
+ #include <rex/logging/log_category.h>
+ #include <rex/apu/audio_system.h>
+@@ -295,6 +296,13 @@ void UISystem::State::CreateToast() {
+   if (!achievements || !imgui || !overlay_context) {
+     return;
+   }
++  // EN_ACHIEVEMENT_TOAST=0: no built-in toast; the host application shows its own card for an
++  // unlock (it watches the unlock file the achievement manager rewrites at once).
++  if (const char* toast_env = std::getenv("EN_ACHIEVEMENT_TOAST");
++      toast_env && toast_env[0] == '0') {
++    REXSYS_INFO("Achievement toast: off (EN_ACHIEVEMENT_TOAST=0)");
++    return;
++  }
+   std::lock_guard lock(toast_mutex);
+   if (toast) {
+     return;

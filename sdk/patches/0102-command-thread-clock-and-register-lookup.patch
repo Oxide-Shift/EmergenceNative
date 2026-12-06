@@ -1,0 +1,110 @@
+Subject: Command thread: no clock reads for scope timers in play, register known-ness looked up once
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04, from the Judgment session's profile. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: simpleperf on the Thor, Judgment's Convoy plaza (3,822 draws a frame, 26 fps, the command
+ thread the limit): steady_clock::now was 5.65% of the command thread, from rex::perf::EventTimer
+ on every draw, game-requested wait, copy, upload and texture load (about 10,000 reads a frame),
+ running whether or not the hitch log that uses the times was on; RegisterFile::GetRegisterInfo
+ was 3.2% self, called on every register write only to warn about unknown registers.
+ - FrameEvents::timing (set each presented frame from gpu.vulkan.hitch_log_ms > 0): the timers
+   read the clock only while it is set; the counts are always kept.
+ - CommandProcessor::WriteRegister looks a register up once and remembers the answer.
+Reference build, Gears 3: the hitch log reports times as before when on; with it off the game
+ runs as before. The gain has to be read on the device (expected about 8% of the command thread).
+diff --git a/include/rex/perf/frame_events.h b/include/rex/perf/frame_events.h
+index 2c9b94f..77f7e50 100644
+--- a/include/rex/perf/frame_events.h
++++ b/include/rex/perf/frame_events.h
+@@ -25,6 +25,10 @@
+ namespace rex::perf {
+ 
+ struct FrameEvents {
++  // EN: the scope timers below read the clock twice each, about 10,000 times a frame in a busy
++  // scene (5.6% of the command thread on the Thor, Judgment's Convoy plaza). Only the hitch log
++  // uses the times, so they are taken only while it is on; the counts are always kept.
++  std::atomic<bool> timing{false};
+   std::atomic<u32> pipelines_created{0};
+   std::atomic<u64> pipeline_us{0};
+   std::atomic<u32> pipelines_queued{0};
+@@ -226,12 +230,20 @@ REX_API FrameEvents& GetFrameEvents();
+ class EventTimer {
+  public:
+   EventTimer(std::atomic<u64>& total_us, std::atomic<u32>& count)
+-      : total_us_(total_us), count_(count), start_(std::chrono::steady_clock::now()) {}
++      : total_us_(total_us),
++        count_(count),
++        timed_(GetFrameEvents().timing.load(std::memory_order_relaxed)) {
++    if (timed_) {
++      start_ = std::chrono::steady_clock::now();
++    }
++  }
+   ~EventTimer() {
+-    total_us_.fetch_add(static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(
+-                                             std::chrono::steady_clock::now() - start_)
+-                                             .count()),
+-                        std::memory_order_relaxed);
++    if (timed_) {
++      total_us_.fetch_add(static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(
++                                               std::chrono::steady_clock::now() - start_)
++                                               .count()),
++                          std::memory_order_relaxed);
++    }
+     count_.fetch_add(1, std::memory_order_relaxed);
+   }
+   EventTimer(const EventTimer&) = delete;
+@@ -240,6 +252,7 @@ class EventTimer {
+  private:
+   std::atomic<u64>& total_us_;
+   std::atomic<u32>& count_;
++  bool timed_;
+   std::chrono::steady_clock::time_point start_;
+ };
+ 
+diff --git a/src/gpu/xenos/command_processor.cpp b/src/gpu/xenos/command_processor.cpp
+index 0c1c055..1f9e70b 100644
+--- a/src/gpu/xenos/command_processor.cpp
++++ b/src/gpu/xenos/command_processor.cpp
+@@ -11,6 +11,7 @@
+ 
+ #include <bit>
+ #include <algorithm>
++#include <array>
+ #include <chrono>
+ #include <cinttypes>
+ #include <cmath>
+@@ -657,9 +658,19 @@ void CommandProcessor::WriteRegister(u32 index, u32 value) {
+ 
+   // Volatile for the WAIT_REG_MEM loop.
+   const_cast<volatile u32&>(regs.values[index]) = value;
+-  if (!regs.GetRegisterInfo(index)) {
+-    REXGPU_WARN_ONCE(unknown_write_once_, index, "GPU: Write to unknown register ({:04X} = {:08X})",
+-                     index, value);
++  // EN: whether a register is known is looked up once per register, not on every write (the
++  // lookup alone was 3% of the command thread on the Thor, Judgment's Convoy plaza: thousands
++  // of register writes a frame). 0 = not looked up yet, 1 = known, 2 = unknown.
++  static std::array<u8, xenos::RegisterFile::kRegisterCount> en_register_known{};
++  u8& known = en_register_known[index];
++  if (known != 1) {
++    if (known == 0) {
++      known = regs.GetRegisterInfo(index) ? 1 : 2;
++    }
++    if (known == 2) {
++      REXGPU_WARN_ONCE(unknown_write_once_, index,
++                       "GPU: Write to unknown register ({:04X} = {:08X})", index, value);
++    }
+   }
+ 
+   if (index >= std::to_underlying(xenos::Register::SCRATCH_REG0) &&
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 853329e..6115293 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -2356,6 +2356,7 @@ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32
+     events.gpu_waits.exchange(0);
+     const u64 gpu_wait_us = events.gpu_wait_us.exchange(0);
+     const i32 threshold = GetVulkanSettings().hitch_log_ms.Get();
++    events.timing.store(threshold > 0, std::memory_order_relaxed);
+     if (threshold > 0 && last_present != std::chrono::steady_clock::time_point{}) {
+       const auto frame_ms =
+           std::chrono::duration_cast<std::chrono::milliseconds>(now - last_present).count();

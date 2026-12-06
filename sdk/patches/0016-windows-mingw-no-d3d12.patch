@@ -1,0 +1,24 @@
+Subject: MinGW host build: no Direct3D 12 backend
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-27. No third-party source.
+License: edits to the upstream file stay under its BSD-3-Clause terms.
+Reason: the D3D12 backend includes DXProgrammableCapture.h (PIX), which exists only in the
+ Windows SDK. Building every SDK module with llvm-mingw (needed for the Windows reference build
+ of a title, tools/build_title.py --target host) failed on it 18 times. Under MinGW the build now
+ has the Vulkan and null backends only. MSVC-ABI builds are unchanged.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 1f22bf2..e5ba96e 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -55,7 +55,9 @@ option(REXGLUE_ENABLE_TRACY "Enable Tracy profiler integration" ON)
+ option(REXGLUE_ENABLE_PERF_COUNTERS "Enable lightweight perf counter registry and overlay" ON)
+ option(REXGLUE_VERIFY_HEADERS "Create the CMake targets that compile each public header alone" OFF)
+ 
+-if (WIN32)
++# The Direct3D 12 backend includes DXProgrammableCapture.h (PIX), which only the Windows SDK has.
++# A MinGW build therefore has the Vulkan backend only.
++if (WIN32 AND NOT MINGW)
+   set(REXGLUE_GPU_D3D12 ON)
+ else ()
+   set(REXGLUE_GPU_D3D12 OFF)

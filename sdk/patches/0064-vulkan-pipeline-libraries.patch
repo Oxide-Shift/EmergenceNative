@@ -1,0 +1,715 @@
+Subject: Vulkan: pipelines linked from per-shader pipeline libraries
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-01. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: A pipeline was compiled as one unit, so a new combination of shaders the cache already
+ knew cost a whole compile (Turnip: 10 to 80 ms) and its draws were left out meanwhile: pop-in
+ in every room not played before. With gpu.vulkan.pipeline_libraries (off by default; needs
+ VK_EXT_graphics_pipeline_library and dynamic rendering, host render targets) each vertex and
+ pixel shader variant is compiled once as a pipeline library and a pipeline is a link of four
+ parts (vertex input, pre-rasterization, fragment shader, fragment output), each kept by the
+ state it depends on. When both shader parts exist, the pipeline is linked in the draw that
+ first needs it (Turnip: 2 to 12 us; NVIDIA: 16 us) and the draw is not left out. Otherwise
+ the creation threads make the parts and link (pipeline_libraries_parts_first, default: Turnip
+ compiles the two parts in the time of the whole pipeline) or compile the pipeline whole and
+ make the parts afterwards. pipeline_libraries_optimize builds the link-time optimized pipeline
+ in the background and swaps it in. Background library work runs on creation thread 0 only, so
+ the other threads stay free for pipelines a draw waits for. Guest pipeline layouts get
+ independent sets, and each shader part is built against a layout with only its own stage's
+ texture set, so it does not depend on the other shader's texture count. Pipelines without a
+ pixel shader and with rasterizer discard are still compiled whole. Every 5 s the log has
+ "EN pipeline libraries 5 s" with links at the draw, parts made and parts held.
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_settings.h b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+index 400a066..1728115 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_settings.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+@@ -76,6 +76,20 @@ class VulkanSettings : public SettingOwner {
+               "pipelines still being created before leaving their draws out. Pipelines that "
+               "finish within it are drawn in the frame they were first needed in; 0: never wait",
+               Range{0, 33000});
++  REX_SETTING(bool, pipeline_libraries, false,
++              "With VK_EXT_graphics_pipeline_library and dynamic rendering: every vertex and "
++              "pixel shader is compiled once as a pipeline library, and a pipeline is a fast "
++              "link of its parts. A new combination of shaders already compiled is linked in "
++              "the draw that first needs it instead of being compiled; the optimized pipeline "
++              "is built in the background and replaces the linked one");
++  REX_SETTING(bool, pipeline_libraries_optimize, true,
++              "With pipeline_libraries: build the link-time optimized pipeline in the "
++              "background after the fast link. Off: keep drawing with the fast-linked one");
++  REX_SETTING(bool, pipeline_libraries_parts_first, true,
++              "With pipeline_libraries, for a pipeline whose shaders are not compiled as "
++              "libraries yet. On: compile the two libraries and link (Turnip: costs the same "
++              "as the whole pipeline). Off: compile the pipeline whole first, then the "
++              "libraries in the background (NVIDIA: parts are slower than the whole)");
+   REX_SETTING(bool, async_wait_offscreen, true,
+               "With async_skip_draws: a pipeline met for the first time in a draw into a render "
+               "target narrower than the widest one seen (an off-screen pass: a blurred backdrop, "
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 15b48e5..41bb445 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -1981,6 +1981,12 @@ void VulkanCommandProcessor::ShutdownContext() {
+     dfn.vkDestroyPipelineLayout(device, pipeline_layout_pair.second.GetPipelineLayout(), nullptr);
+   }
+   pipeline_layouts_.clear();
++  for (auto& half_layouts : library_half_layouts_) {
++    for (const auto& half_layout_pair : half_layouts) {
++      dfn.vkDestroyPipelineLayout(device, half_layout_pair.second, nullptr);
++    }
++    half_layouts.clear();
++  }
+   for (const auto& descriptor_set_layout_pair : descriptor_set_layouts_textures_) {
+     dfn.vkDestroyDescriptorSetLayout(device, descriptor_set_layout_pair.second, nullptr);
+   }
+@@ -3418,7 +3424,12 @@ const VulkanPipelineCache::IPipelineLayoutProvider* VulkanCommandProcessor::GetP
+   VkPipelineLayoutCreateInfo pipeline_layout_create_info;
+   pipeline_layout_create_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+   pipeline_layout_create_info.pNext = nullptr;
+-  pipeline_layout_create_info.flags = 0;
++  // gpu.vulkan.pipeline_libraries: all guest layouts get independent sets, so libraries built
++  // against a half layout link into pipelines with the full one.
++  const bool library_layouts = GetVulkanSettings().pipeline_libraries.Get() &&
++                               vulkan_device->GetProperties().graphicsPipelineLibrary;
++  pipeline_layout_create_info.flags =
++      library_layouts ? VK_PIPELINE_LAYOUT_CREATE_INDEPENDENT_SETS_BIT_EXT : 0;
+   pipeline_layout_create_info.setLayoutCount =
+       static_cast<u32>(rex::CountOf(descriptor_set_layouts));
+   pipeline_layout_create_info.pSetLayouts = descriptor_set_layouts;
+@@ -3432,10 +3443,37 @@ const VulkanPipelineCache::IPipelineLayoutProvider* VulkanCommandProcessor::GetP
+                 "pixel shader and {} vertex shader textures",
+                 texture_count_pixel, texture_count_vertex);
+   }
++  VkPipelineLayout half_layouts[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
++  if (library_layouts) {
++    for (u32 half = 0; half < 2; ++half) {
++      const VkDescriptorSetLayout own_set =
++          half ? descriptor_set_layout_textures_pixel : descriptor_set_layout_textures_vertex;
++      auto half_it = library_half_layouts_[half].find(own_set);
++      if (half_it != library_half_layouts_[half].end()) {
++        half_layouts[half] = half_it->second;
++        continue;
++      }
++      VkDescriptorSetLayout half_sets[SPIRVShaderTranslator::kDescriptorSetCount];
++      std::memcpy(half_sets, descriptor_set_layouts, sizeof(half_sets));
++      half_sets[half ? SPIRVShaderTranslator::kDescriptorSetTexturesVertex
++                     : SPIRVShaderTranslator::kDescriptorSetTexturesPixel] = VK_NULL_HANDLE;
++      VkPipelineLayoutCreateInfo half_create_info = pipeline_layout_create_info;
++      half_create_info.pSetLayouts = half_sets;
++      if (dfn.vkCreatePipelineLayout(device, &half_create_info, nullptr, &half_layouts[half]) !=
++          VK_SUCCESS) {
++        half_layouts[half] = VK_NULL_HANDLE;
++        continue;
++      }
++      library_half_layouts_[half].emplace(own_set, half_layouts[half]);
++    }
++  }
+   auto emplaced_pair = pipeline_layouts_.emplace(
+       std::piecewise_construct, std::forward_as_tuple(pipeline_layout_key),
+       std::forward_as_tuple(pipeline_layout, descriptor_set_layout_textures_vertex,
+                             descriptor_set_layout_textures_pixel));
++  if (half_layouts[0] != VK_NULL_HANDLE && half_layouts[1] != VK_NULL_HANDLE) {
++    emplaced_pair.first->second.SetLibraryLayouts(half_layouts[0], half_layouts[1]);
++  }
+   // unordered_map insertion doesn't invalidate element references.
+   return &emplaced_pair.first->second;
+ }
+diff --git a/src/gpu/xenos/vulkan/command_processor.h b/src/gpu/xenos/vulkan/command_processor.h
+index 85823c5..9f55272 100644
+--- a/src/gpu/xenos/vulkan/command_processor.h
++++ b/src/gpu/xenos/vulkan/command_processor.h
+@@ -368,6 +368,12 @@ class VulkanCommandProcessor : public CommandProcessor {
+           descriptor_set_layout_textures_vertex_ref_(descriptor_set_layout_textures_vertex_ref),
+           descriptor_set_layout_textures_pixel_ref_(descriptor_set_layout_textures_pixel_ref) {}
+     VkPipelineLayout GetPipelineLayout() const override { return pipeline_layout_; }
++    VkPipelineLayout GetPreRasterizationLayout() const override { return pre_raster_layout_; }
++    VkPipelineLayout GetFragmentLayout() const override { return fragment_layout_; }
++    void SetLibraryLayouts(VkPipelineLayout pre_raster_layout, VkPipelineLayout fragment_layout) {
++      pre_raster_layout_ = pre_raster_layout;
++      fragment_layout_ = fragment_layout;
++    }
+     VkDescriptorSetLayout GetDescriptorSetLayoutTexturesVertexRef() const {
+       return descriptor_set_layout_textures_vertex_ref_;
+     }
+@@ -377,6 +383,9 @@ class VulkanCommandProcessor : public CommandProcessor {
+ 
+    private:
+     VkPipelineLayout pipeline_layout_;
++    /** gpu.vulkan.pipeline_libraries: owned by library_half_layouts_. */
++    VkPipelineLayout pre_raster_layout_ = VK_NULL_HANDLE;
++    VkPipelineLayout fragment_layout_ = VK_NULL_HANDLE;
+     VkDescriptorSetLayout descriptor_set_layout_textures_vertex_ref_;
+     VkDescriptorSetLayout descriptor_set_layout_textures_pixel_ref_;
+   };
+@@ -590,6 +599,10 @@ class VulkanCommandProcessor : public CommandProcessor {
+   /** Referenced by VulkanPipelineCache. */
+   std::unordered_map<PipelineLayoutKey, PipelineLayout, PipelineLayoutKey::Hasher>
+       pipeline_layouts_;
++  /** gpu.vulkan.pipeline_libraries: layouts holding one stage's texture set only (independent
++   * sets), by that set's layout; [0] vertex, [1] pixel. A shader's library is built against
++   * its half, so it does not depend on the other shader's texture count. */
++  std::unordered_map<VkDescriptorSetLayout, VkPipelineLayout> library_half_layouts_[2];
+ 
+   static constexpr u32 kLinkedTypeDescriptorPoolSetCount = 32768;
+   static const VkDescriptorPoolSize kDescriptorPoolSizeUniformBuffer;
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index 4225e81..5660292 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -106,6 +106,23 @@ bool VulkanPipelineCache::Initialize() {
+   REXGPU_INFO("VulkanPipelineCache: cull, front face and depth/stencil state {}",
+               dynamic_draw_state_ ? "set at draw time" : "in each pipeline");
+ 
++  // gpu.vulkan.pipeline_libraries: needs the extension, dynamic rendering (the shader parts
++  // then need no render pass) and host render targets.
++  pipeline_libraries_ =
++      command_processor_.GetVulkanSettings().pipeline_libraries.Get() &&
++      vulkan_device->GetProperties().graphicsPipelineLibrary &&
++      command_processor_.GetVulkanSettings().dynamic_rendering.Get() &&
++      vulkan_device->GetProperties().dynamicRendering && !edram_fragment_shader_interlock;
++  pipeline_libraries_optimize_ =
++      pipeline_libraries_ && command_processor_.GetVulkanSettings().pipeline_libraries_optimize.Get();
++  library_log_since_ = std::chrono::steady_clock::now();
++  if (command_processor_.GetVulkanSettings().pipeline_libraries.Get()) {
++    REXGPU_INFO("VulkanPipelineCache: pipeline libraries {} (fast linking {}, optimized link {})",
++                pipeline_libraries_ ? "on" : "not available",
++                vulkan_device->GetProperties().graphicsPipelineLibraryFastLinking ? "yes" : "no",
++                pipeline_libraries_optimize_ ? "in the background" : "off");
++  }
++
+   shader_translator_ = std::make_unique<SPIRVShaderTranslator>(
+       SPIRVShaderTranslator::Features(vulkan_device),
+       render_target_cache_.IsMSAA2xAttachmentsSupported(),
+@@ -687,6 +704,9 @@ void VulkanPipelineCache::EndSubmission() {
+     storage_.shader_file_flush_needed = false;
+     storage_.pipeline_file_flush_needed = false;
+   }
++  if (pipeline_libraries_) {
++    LogLibraryCounts();
++  }
+ 
+   if (!creation_threads_.empty()) {
+     bool startup_loading = false;
+@@ -742,6 +762,7 @@ void VulkanPipelineCache::Shutdown() {
+     while (!creation_queue_.empty()) {
+       creation_queue_.pop();
+     }
++    library_queue_.clear();
+     creation_threads_busy_ = 0;
+     startup_loading_ = false;
+     creation_completion_set_event_ = false;
+@@ -758,6 +779,7 @@ void VulkanPipelineCache::Shutdown() {
+   const VkDevice device = vulkan_device->GetDevice();
+ 
+   ProcessDeferredPipelineDestructions(true);
++  DestroyLibraryParts();
+ 
+   last_pipeline_ = nullptr;
+   for (const auto& pipeline_pair : pipelines_) {
+@@ -1181,7 +1203,28 @@ bool VulkanPipelineCache::ConfigurePipeline(
+   }
+ 
+   bool queued_async_creation = false;
+-  if (use_async && skip_draws) {
++  // gpu.vulkan.pipeline_libraries: when both shaders are compiled as libraries already, the
++  // pipeline is a fast link, done here so the draw is not left out at all.
++  bool linked_now = false;
++  if (pipeline_libraries_ && use_async && skip_draws) {
++    const auto link_start = std::chrono::steady_clock::now();
++    creation_arguments_real.library_mode = PipelineCreationArguments::LibraryMode::kLinkIfReady;
++    linked_now = CreatePipeline(creation_arguments_real);
++    creation_arguments_real.library_mode = PipelineCreationArguments::LibraryMode::kNormal;
++    if (linked_now) {
++      library_links_at_draw_.fetch_add(1, std::memory_order_relaxed);
++      library_links_at_draw_us_.fetch_add(
++          static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(
++                               std::chrono::steady_clock::now() - link_start)
++                               .count()),
++          std::memory_order_relaxed);
++    } else {
++      library_links_queued_.fetch_add(1, std::memory_order_relaxed);
++    }
++  }
++  if (linked_now) {
++    // Nothing to queue.
++  } else if (use_async && skip_draws) {
+     // No pipeline object until a creation thread has made the real one: "placeholder" with no
+     // pipeline means "not ready", and the draw is left out.
+     creation_arguments_real.priority = async_priority;
+@@ -1213,7 +1256,7 @@ bool VulkanPipelineCache::ConfigurePipeline(
+     }
+   }
+ 
+-  if (!queued_async_creation && !CreatePipeline(creation_arguments_real)) {
++  if (!queued_async_creation && !linked_now && !CreatePipeline(creation_arguments_real)) {
+     pipelines_.erase(description);
+     return false;
+   }
+@@ -2944,7 +2987,17 @@ bool VulkanPipelineCache::CreatePipeline(const PipelineCreationArguments& creati
+   bool is_placeholder =
+       creation_arguments.pipeline->second.is_placeholder.load(std::memory_order_acquire);
+   bool creating_placeholder = fragment_shader_override != VK_NULL_HANDLE;
+-  if (existing_pipeline != VK_NULL_HANDLE) {
++  using LibraryMode = PipelineCreationArguments::LibraryMode;
++  const bool library_optimizing = creation_arguments.library_mode == LibraryMode::kOptimize;
++  const bool library_link_if_ready = creation_arguments.library_mode == LibraryMode::kLinkIfReady;
++  const bool library_building_parts = creation_arguments.library_mode == LibraryMode::kBuildParts;
++  if (library_building_parts) {
++    // Only the shader libraries are made; the pipeline is not touched.
++  } else if (library_optimizing) {
++    if (existing_pipeline == VK_NULL_HANDLE || is_placeholder) {
++      return true;
++    }
++  } else if (existing_pipeline != VK_NULL_HANDLE) {
+     if (!is_placeholder || creating_placeholder) {
+       return true;
+     }
+@@ -3408,11 +3461,52 @@ bool VulkanPipelineCache::CreatePipeline(const PipelineCreationArguments& creati
+ 
+   const gpu::vulkan::VulkanDevice::Functions& dfn = vulkan_device->GetFunctions();
+   const VkDevice device = vulkan_device->GetDevice();
+-  VkPipeline pipeline;
+-  VkResult create_result = dfn.vkCreateGraphicsPipelines(device, driver_pipeline_cache_, 1,
+-                                                         &pipeline_create_info, nullptr, &pipeline);
+-  if (create_result == VK_SUCCESS && !creating_placeholder) {
+-    BenchPipelineLibrary(pipeline_create_info);
++  VkPipeline pipeline = VK_NULL_HANDLE;
++  VkResult create_result = VK_ERROR_UNKNOWN;
++  bool from_libraries = false;
++  bool library_parts_missing = false;
++  if (library_building_parts) {
++    if (pipeline_libraries_ && use_dynamic_rendering) {
++      // Fails for pipelines that stay whole (no pixel shader); nothing is lost then.
++      VkPipeline unused = VK_NULL_HANDLE;
++      if (LinkPipelineFromLibraries(pipeline_create_info, *creation_arguments.pipeline_layout,
++                                    false, false, unused, true) == LibraryLinkResult::kLinked &&
++          unused != VK_NULL_HANDLE) {
++        dfn.vkDestroyPipeline(device, unused, nullptr);
++      }
++    }
++    return true;
++  }
++  if (pipeline_libraries_ && !creating_placeholder && use_dynamic_rendering) {
++    // A pipeline whose shader libraries are not there yet: with pipeline_libraries_parts_first
++    // the libraries are compiled here and linked (Turnip: the two parts cost what the whole
++    // pipeline costs). Without it the pipeline is compiled whole, as without libraries, and
++    // the parts are made afterwards for later combinations (NVIDIA: parts first left more
++    // draws out from an empty cache).
++    static const bool parts_first =
++        command_processor_.GetVulkanSettings().pipeline_libraries_parts_first.Get();
++    LibraryLinkResult link_result = LinkPipelineFromLibraries(
++        pipeline_create_info, *creation_arguments.pipeline_layout,
++        library_link_if_ready || (!library_optimizing && !parts_first), library_optimizing,
++        pipeline);
++    if (link_result == LibraryLinkResult::kLinked) {
++      create_result = VK_SUCCESS;
++      from_libraries = true;
++    } else if (library_optimizing) {
++      return true;  // the fast-linked pipeline stays
++    } else if (link_result == LibraryLinkResult::kNotReady) {
++      library_parts_missing = true;
++    }
++  }
++  if (!from_libraries) {
++    if (library_link_if_ready || library_optimizing) {
++      return library_optimizing;
++    }
++    create_result = dfn.vkCreateGraphicsPipelines(device, driver_pipeline_cache_, 1,
++                                                  &pipeline_create_info, nullptr, &pipeline);
++    if (create_result == VK_SUCCESS && !creating_placeholder) {
++      BenchPipelineLibrary(pipeline_create_info);
++    }
+   }
+   if (create_result != VK_SUCCESS) {
+     u64 ps_hash = creation_arguments.pixel_shader
+@@ -3459,21 +3553,309 @@ bool VulkanPipelineCache::CreatePipeline(const PipelineCreationArguments& creati
+     creation_arguments.pipeline->second.is_placeholder.store(true, std::memory_order_release);
+   } else {
+     creation_arguments.pipeline->second.is_placeholder.store(false, std::memory_order_release);
+-    if (was_placeholder && old_pipeline != VK_NULL_HANDLE) {
++    if ((was_placeholder || library_optimizing) && old_pipeline != VK_NULL_HANDLE) {
+       std::lock_guard<std::mutex> lock(deferred_destroy_lock_);
+       deferred_destroy_pipelines_.emplace_back(command_processor_.GetCurrentSubmission(),
+                                                old_pipeline);
+     }
+   }
++  if (library_optimizing) {
++    library_links_optimized_.fetch_add(1, std::memory_order_relaxed);
++  } else if (from_libraries && pipeline_libraries_optimize_ && !creation_threads_.empty()) {
++    // The optimized pipeline, when the creation threads have nothing more urgent.
++    PipelineCreationArguments optimize_arguments = creation_arguments;
++    optimize_arguments.library_mode = LibraryMode::kOptimize;
++    optimize_arguments.priority = pipeline_priority::kPriorityLowest;
++    {
++      std::lock_guard<std::mutex> lock(creation_request_lock_);
++      library_queue_.push_back(optimize_arguments);
++    }
++    creation_request_cond_.notify_all();
++  } else if (library_parts_missing && create_result == VK_SUCCESS && !creation_threads_.empty()) {
++    PipelineCreationArguments parts_arguments = creation_arguments;
++    parts_arguments.library_mode = LibraryMode::kBuildParts;
++    parts_arguments.priority = pipeline_priority::kPriorityLowest;
++    {
++      std::lock_guard<std::mutex> lock(creation_request_lock_);
++      library_queue_.push_back(parts_arguments);
++    }
++    creation_request_cond_.notify_all();
++  }
+ 
+   return true;
+ }
+ 
++VulkanPipelineCache::LibraryLinkResult VulkanPipelineCache::LinkPipelineFromLibraries(
++    const VkGraphicsPipelineCreateInfo& create_info, const IPipelineLayoutProvider& layout_provider,
++    bool only_if_ready, bool optimized, VkPipeline& pipeline_out, bool parts_only) {
++  pipeline_out = VK_NULL_HANDLE;
++  const VkPipelineLayout pre_raster_layout = layout_provider.GetPreRasterizationLayout();
++  const VkPipelineLayout fragment_layout = layout_provider.GetFragmentLayout();
++  bool has_fragment_stage = false;
++  for (u32 s = 0; s < create_info.stageCount; ++s) {
++    has_fragment_stage |= create_info.pStages[s].stage == VK_SHADER_STAGE_FRAGMENT_BIT;
++  }
++  // Pipelines without a pixel shader (depth only) and with rasterizer discard stay whole for
++  // now: their fragment part would have no stage.
++  if (pre_raster_layout == VK_NULL_HANDLE || fragment_layout == VK_NULL_HANDLE ||
++      !has_fragment_stage || create_info.pRasterizationState->rasterizerDiscardEnable) {
++    return LibraryLinkResult::kFailed;
++  }
++  VkPipeline parts[4] = {};
++  if (only_if_ready) {
++    parts[1] = GetLibraryPart(1, create_info, pre_raster_layout, false);
++    parts[2] = GetLibraryPart(2, create_info, fragment_layout, false);
++    if (parts[1] == VK_NULL_HANDLE || parts[2] == VK_NULL_HANDLE) {
++      return LibraryLinkResult::kNotReady;
++    }
++  } else {
++    parts[1] = GetLibraryPart(1, create_info, pre_raster_layout, true);
++    parts[2] = GetLibraryPart(2, create_info, fragment_layout, true);
++  }
++  if (parts_only) {
++    return parts[1] != VK_NULL_HANDLE && parts[2] != VK_NULL_HANDLE ? LibraryLinkResult::kLinked
++                                                                    : LibraryLinkResult::kFailed;
++  }
++  parts[0] = GetLibraryPart(0, create_info, create_info.layout, true);
++  parts[3] = GetLibraryPart(3, create_info, create_info.layout, true);
++  for (VkPipeline part : parts) {
++    if (part == VK_NULL_HANDLE) {
++      library_links_failed_.fetch_add(1, std::memory_order_relaxed);
++      return LibraryLinkResult::kFailed;
++    }
++  }
++  const gpu::vulkan::VulkanDevice* const vulkan_device = command_processor_.GetVulkanDevice();
++  const gpu::vulkan::VulkanDevice::Functions& dfn = vulkan_device->GetFunctions();
++  VkPipelineLibraryCreateInfoKHR libraries = {};
++  libraries.sType = VK_STRUCTURE_TYPE_PIPELINE_LIBRARY_CREATE_INFO_KHR;
++  libraries.libraryCount = 4;
++  libraries.pLibraries = parts;
++  VkGraphicsPipelineCreateInfo link = {};
++  link.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
++  link.pNext = &libraries;
++  link.flags = optimized ? VK_PIPELINE_CREATE_LINK_TIME_OPTIMIZATION_BIT_EXT : 0;
++  link.layout = create_info.layout;
++  link.basePipelineIndex = -1;
++  if (dfn.vkCreateGraphicsPipelines(vulkan_device->GetDevice(), driver_pipeline_cache_, 1, &link,
++                                    nullptr, &pipeline_out) != VK_SUCCESS) {
++    pipeline_out = VK_NULL_HANDLE;
++    library_links_failed_.fetch_add(1, std::memory_order_relaxed);
++    return LibraryLinkResult::kFailed;
++  }
++  return LibraryLinkResult::kLinked;
++}
++
++VkPipeline VulkanPipelineCache::GetLibraryPart(u32 part,
++                                               const VkGraphicsPipelineCreateInfo& create_info,
++                                               VkPipelineLayout part_layout,
++                                               bool create_if_missing) {
++  // The key: the bytes of everything this part's state consists of.
++  std::string key;
++  auto add = [&key](const auto& value) {
++    key.append(reinterpret_cast<const char*>(&value), sizeof(value));
++  };
++  const VkPipelineMultisampleStateCreateInfo& multisample = *create_info.pMultisampleState;
++  const VkSampleMask sample_mask = multisample.pSampleMask ? *multisample.pSampleMask : UINT32_MAX;
++  switch (part) {
++    case 0:
++      add(create_info.pInputAssemblyState->topology);
++      add(create_info.pInputAssemblyState->primitiveRestartEnable);
++      break;
++    case 1: {
++      for (u32 s = 0; s < create_info.stageCount; ++s) {
++        if (create_info.pStages[s].stage != VK_SHADER_STAGE_FRAGMENT_BIT) {
++          add(create_info.pStages[s].stage);
++          add(create_info.pStages[s].module);
++        }
++      }
++      const u32 patch_control_points =
++          create_info.pTessellationState ? create_info.pTessellationState->patchControlPoints : 0;
++      add(patch_control_points);
++      const VkPipelineRasterizationStateCreateInfo& raster = *create_info.pRasterizationState;
++      add(raster.depthClampEnable);
++      add(raster.rasterizerDiscardEnable);
++      add(raster.polygonMode);
++      add(raster.cullMode);
++      add(raster.frontFace);
++      add(raster.depthBiasEnable);
++      add(part_layout);
++    } break;
++    case 2: {
++      for (u32 s = 0; s < create_info.stageCount; ++s) {
++        if (create_info.pStages[s].stage == VK_SHADER_STAGE_FRAGMENT_BIT) {
++          add(create_info.pStages[s].module);
++        }
++      }
++      add(multisample.rasterizationSamples);
++      add(multisample.sampleShadingEnable);
++      add(sample_mask);
++      const VkPipelineDepthStencilStateCreateInfo& ds = *create_info.pDepthStencilState;
++      add(ds.depthTestEnable);
++      add(ds.depthWriteEnable);
++      add(ds.depthCompareOp);
++      add(ds.stencilTestEnable);
++      for (const VkStencilOpState* face : {&ds.front, &ds.back}) {
++        add(face->failOp);
++        add(face->passOp);
++        add(face->depthFailOp);
++        add(face->compareOp);
++      }
++      add(part_layout);
++    } break;
++    default: {
++      const auto* rendering = static_cast<const VkPipelineRenderingCreateInfo*>(create_info.pNext);
++      add(rendering->colorAttachmentCount);
++      for (u32 i = 0; i < rendering->colorAttachmentCount; ++i) {
++        add(rendering->pColorAttachmentFormats[i]);
++      }
++      add(rendering->depthAttachmentFormat);
++      add(rendering->stencilAttachmentFormat);
++      const VkPipelineColorBlendStateCreateInfo& blend = *create_info.pColorBlendState;
++      add(blend.attachmentCount);
++      for (u32 i = 0; i < blend.attachmentCount; ++i) {
++        const VkPipelineColorBlendAttachmentState& attachment = blend.pAttachments[i];
++        add(attachment.blendEnable);
++        add(attachment.srcColorBlendFactor);
++        add(attachment.dstColorBlendFactor);
++        add(attachment.colorBlendOp);
++        add(attachment.srcAlphaBlendFactor);
++        add(attachment.dstAlphaBlendFactor);
++        add(attachment.alphaBlendOp);
++        add(attachment.colorWriteMask);
++      }
++      add(multisample.rasterizationSamples);
++      add(multisample.sampleShadingEnable);
++      add(sample_mask);
++    } break;
++  }
++  {
++    std::lock_guard<std::mutex> lock(library_parts_lock_);
++    auto it = library_parts_[part].find(key);
++    if (it != library_parts_[part].end()) {
++      return it->second;
++    }
++  }
++  if (!create_if_missing) {
++    return VK_NULL_HANDLE;
++  }
++
++  static constexpr VkGraphicsPipelineLibraryFlagsEXT kParts[4] = {
++      VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT,
++      VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT,
++      VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT,
++      VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT};
++  std::array<VkPipelineShaderStageCreateInfo, 5> stages;
++  u32 stage_count = 0;
++  for (u32 s = 0; s < create_info.stageCount; ++s) {
++    const bool fragment = create_info.pStages[s].stage == VK_SHADER_STAGE_FRAGMENT_BIT;
++    if ((part == 1 && !fragment) || (part == 2 && fragment)) {
++      stages[stage_count++] = create_info.pStages[s];
++    }
++  }
++  VkGraphicsPipelineLibraryCreateInfoEXT library_info = {};
++  library_info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT;
++  library_info.pNext = create_info.pNext;  // dynamic rendering formats
++  library_info.flags = kParts[part];
++  VkGraphicsPipelineCreateInfo part_info = create_info;
++  part_info.pNext = &library_info;
++  part_info.flags = VK_PIPELINE_CREATE_LIBRARY_BIT_KHR;
++  if (pipeline_libraries_optimize_) {
++    part_info.flags |= VK_PIPELINE_CREATE_RETAIN_LINK_TIME_OPTIMIZATION_INFO_BIT_EXT;
++  }
++  part_info.stageCount = stage_count;
++  part_info.pStages = stage_count ? stages.data() : nullptr;
++  part_info.layout = part_layout;
++  const gpu::vulkan::VulkanDevice* const vulkan_device = command_processor_.GetVulkanDevice();
++  const gpu::vulkan::VulkanDevice::Functions& dfn = vulkan_device->GetFunctions();
++  const VkDevice device = vulkan_device->GetDevice();
++  const auto create_start = std::chrono::steady_clock::now();
++  VkPipeline library = VK_NULL_HANDLE;
++  if (dfn.vkCreateGraphicsPipelines(device, driver_pipeline_cache_, 1, &part_info, nullptr,
++                                    &library) != VK_SUCCESS) {
++    return VK_NULL_HANDLE;
++  }
++  library_parts_created_[part].fetch_add(1, std::memory_order_relaxed);
++  library_part_us_[part].fetch_add(
++      static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(
++                           std::chrono::steady_clock::now() - create_start)
++                           .count()),
++      std::memory_order_relaxed);
++  {
++    std::lock_guard<std::mutex> lock(library_parts_lock_);
++    auto emplaced = library_parts_[part].emplace(std::move(key), library);
++    if (!emplaced.second) {
++      // Another thread made the same part meanwhile.
++      dfn.vkDestroyPipeline(device, library, nullptr);
++      library = emplaced.first->second;
++    }
++  }
++  return library;
++}
++
++void VulkanPipelineCache::DestroyLibraryParts() {
++  const gpu::vulkan::VulkanDevice* const vulkan_device = command_processor_.GetVulkanDevice();
++  const gpu::vulkan::VulkanDevice::Functions& dfn = vulkan_device->GetFunctions();
++  std::lock_guard<std::mutex> lock(library_parts_lock_);
++  for (auto& parts : library_parts_) {
++    for (const auto& part_pair : parts) {
++      dfn.vkDestroyPipeline(vulkan_device->GetDevice(), part_pair.second, nullptr);
++    }
++    parts.clear();
++  }
++}
++
++void VulkanPipelineCache::LogLibraryCounts() {
++  const auto now = std::chrono::steady_clock::now();
++  if (now - library_log_since_ < std::chrono::seconds(5)) {
++    return;
++  }
++  library_log_since_ = now;
++  const u64 at_draw = library_links_at_draw_.exchange(0, std::memory_order_relaxed);
++  const u64 at_draw_us = library_links_at_draw_us_.exchange(0, std::memory_order_relaxed);
++  const u64 queued = library_links_queued_.exchange(0, std::memory_order_relaxed);
++  const u64 optimized = library_links_optimized_.exchange(0, std::memory_order_relaxed);
++  const u64 failed = library_links_failed_.exchange(0, std::memory_order_relaxed);
++  u64 created[4], created_us[4];
++  for (u32 p = 0; p < 4; ++p) {
++    created[p] = library_parts_created_[p].exchange(0, std::memory_order_relaxed);
++    created_us[p] = library_part_us_[p].exchange(0, std::memory_order_relaxed);
++  }
++  if (!(at_draw | queued | optimized | failed | created[1] | created[2])) {
++    return;
++  }
++  size_t held[4];
++  {
++    std::lock_guard<std::mutex> lock(library_parts_lock_);
++    for (u32 p = 0; p < 4; ++p) {
++      held[p] = library_parts_[p].size();
++    }
++  }
++  REXGPU_INFO(
++      "EN pipeline libraries 5 s: {} linked at the draw ({} us in all), {} sent to the creation "
++      "threads, {} optimized, {} failed | new parts: {} vertex shader ({} ms), {} pixel shader "
++      "({} ms), {} input, {} output | held: {} vertex shader, {} pixel shader, {} input, {} output",
++      at_draw, at_draw_us, queued, optimized, failed, created[1], created_us[1] / 1000, created[2],
++      created_us[2] / 1000, created[0], created[3], held[1], held[2], held[0], held[3]);
++}
++
+ void VulkanPipelineCache::CreationThread(size_t thread_index) {
+   while (true) {
+     PipelineCreationArguments creation_arguments;
+     {
+       std::unique_lock<std::mutex> lock(creation_request_lock_);
++      // Background library work (shader parts for later, optimized links) is done by thread 0
++      // only, and only when nothing is waiting to be drawn, so the other threads stay free
++      // for pipelines a draw is waiting for.
++      const bool take_library_work =
++          thread_index == 0 && creation_queue_.empty() && !library_queue_.empty() &&
++          thread_index < creation_threads_shutdown_from_;
++      if (take_library_work) {
++        creation_arguments = library_queue_.front();
++        library_queue_.pop_front();
++        lock.unlock();
++        CreatePipeline(creation_arguments);
++        continue;
++      }
+       if (thread_index >= creation_threads_shutdown_from_ || creation_queue_.empty()) {
+         if (creation_completion_set_event_ && creation_threads_busy_ == 0) {
+           creation_completion_set_event_ = false;
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.h b/src/gpu/xenos/vulkan/pipeline_cache.h
+index 7b7cb96..827cef4 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.h
++++ b/src/gpu/xenos/vulkan/pipeline_cache.h
+@@ -17,7 +17,9 @@
+ #include <xxhash.h>
+ 
+ #include <atomic>
++#include <chrono>
+ #include <condition_variable>
++#include <string>
+ #include <cstddef>
+ #include <cstring>
+ #include <deque>
+@@ -63,6 +65,10 @@ class VulkanPipelineCache {
+     virtual ~IPipelineLayoutProvider() = default;
+ 
+     virtual VkPipelineLayout GetPipelineLayout() const = 0;
++    /** gpu.vulkan.pipeline_libraries: layouts with only the vertex or only the pixel texture
++     * set (independent sets), or VK_NULL_HANDLE when libraries are not in use. */
++    virtual VkPipelineLayout GetPreRasterizationLayout() const { return VK_NULL_HANDLE; }
++    virtual VkPipelineLayout GetFragmentLayout() const { return VK_NULL_HANDLE; }
+ 
+    protected:
+     IPipelineLayoutProvider() = default;
+@@ -302,6 +308,13 @@ class VulkanPipelineCache {
+     VkShaderModule geometry_shader = VK_NULL_HANDLE;
+     /** VK_NULL_HANDLE when dynamic rendering is used. */
+     VkRenderPass render_pass = VK_NULL_HANDLE;
++    /** gpu.vulkan.pipeline_libraries. kLinkIfReady: on the command processor's thread, only if
++     * both shader libraries exist already (a fast link, no compiling); otherwise nothing is
++     * done and false is returned. kOptimize: replace the fast-linked pipeline by the link-time
++     * optimized one. kBuildParts: compile the two shader libraries of a pipeline that was
++     * created whole, for later combinations; the pipeline itself is left alone. */
++    enum class LibraryMode : u8 { kNormal, kLinkIfReady, kOptimize, kBuildParts };
++    LibraryMode library_mode = LibraryMode::kNormal;
+   };
+   struct PipelineCreationArgumentsPriorityComparator {
+     bool operator()(const PipelineCreationArguments& a, const PipelineCreationArguments& b) const {
+@@ -393,6 +406,41 @@ class VulkanPipelineCache {
+   // EN_GPL_BENCH=<n>: for the first n pipelines created, also time making the same pipeline
+   // without the driver cache, as four library parts, and linked from them (fast and optimized).
+   void BenchPipelineLibrary(const VkGraphicsPipelineCreateInfo& create_info);
++
++  // gpu.vulkan.pipeline_libraries. The four parts of a pipeline, each kept by the state that
++  // belongs to it: [0] vertex input interface, [1] pre-rasterization shaders, [2] fragment
++  // shader, [3] fragment output interface.
++  enum class LibraryLinkResult { kLinked, kNotReady, kFailed };
++  /**
++   * Makes the pipeline for a complete create info out of library parts.
++   *
++   * @param only_if_ready Don't compile: kNotReady unless both shader parts exist already.
++   * @param optimized Link with link-time optimization (slow, for the creation threads).
++   */
++  LibraryLinkResult LinkPipelineFromLibraries(const VkGraphicsPipelineCreateInfo& create_info,
++                                              const IPipelineLayoutProvider& layout_provider,
++                                              bool only_if_ready, bool optimized,
++                                              VkPipeline& pipeline_out, bool parts_only = false);
++  VkPipeline GetLibraryPart(u32 part, const VkGraphicsPipelineCreateInfo& create_info,
++                            VkPipelineLayout part_layout, bool create_if_missing);
++  void DestroyLibraryParts();
++  void LogLibraryCounts();
++  bool pipeline_libraries_ = false;
++  bool pipeline_libraries_optimize_ = false;
++  std::mutex library_parts_lock_;
++  /** Keys are the bytes of the state a part depends on. */
++  std::unordered_map<std::string, VkPipeline> library_parts_[4];
++  std::atomic<u64> library_parts_created_[4] = {};
++  std::atomic<u64> library_part_us_[4] = {};
++  std::atomic<u64> library_links_at_draw_{0};
++  std::atomic<u64> library_links_at_draw_us_{0};
++  std::atomic<u64> library_links_queued_{0};
++  std::atomic<u64> library_links_optimized_{0};
++  std::atomic<u64> library_links_failed_{0};
++  std::chrono::steady_clock::time_point library_log_since_{};
++  /** Background library work for creation thread 0; under creation_request_lock_. */
++  std::deque<PipelineCreationArguments> library_queue_;
++
+   void CreationThread(size_t thread_index);
+   void CreateQueuedPipelinesOnProcessorThread();
+   void ProcessDeferredPipelineDestructions(bool force_all);

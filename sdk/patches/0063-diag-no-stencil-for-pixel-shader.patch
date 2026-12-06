@@ -1,0 +1,31 @@
+Subject: Diagnosis: stencil test off for one pixel shader (EN_DIAG_NO_STENCIL_PS)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-01. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 1's depth restore (pixel shader BC4A68564BF7D00C) runs with the stencil test on,
+ and the lit passes still test against a raw 2x sample where characters are. With
+ EN_DIAG_NO_STENCIL_PS=<hash, hex> the stencil test is off for draws with that pixel shader, so
+ the restore writes every pixel: if the faces and backs are clean then, the stencil the restore
+ tests is what differs from the console.
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index b71dc6d..4225e81 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -1562,7 +1562,16 @@ bool VulkanPipelineCache::GetCurrentStateDescription(
+       } else {
+         description_out.depth_compare_op = xenos::CompareFunction::kAlways;
+       }
+-      if (normalized_depth_control.stencil_enable) {
++      // EN_DIAG_NO_STENCIL_PS=<pixel shader hash, hex> (diagnosis): the stencil test is off for
++      // draws with that pixel shader, to see whether a depth restore skips pixels by stencil
++      // (Gears of War 1's restore BC4A68564BF7D00C).
++      static const u64 en_no_stencil_ps = [] {
++        const char* v = std::getenv("EN_DIAG_NO_STENCIL_PS");
++        return v ? static_cast<u64>(std::strtoull(v, nullptr, 16)) : u64(0);
++      }();
++      bool en_stencil_forced_off = en_no_stencil_ps && pixel_shader &&
++                                   pixel_shader->GetShader().GetUcodeDataHash() == en_no_stencil_ps;
++      if (normalized_depth_control.stencil_enable && !en_stencil_forced_off) {
+         description_out.stencil_test_enable = 1;
+         description_out.stencil_front_fail_op = normalized_depth_control.stencilfail;
+         description_out.stencil_front_pass_op = normalized_depth_control.stencilzpass;

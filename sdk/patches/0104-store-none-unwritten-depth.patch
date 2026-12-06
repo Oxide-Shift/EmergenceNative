@@ -1,0 +1,213 @@
+Subject: Depth and stencil are not stored at the end of a pass in which nothing wrote them
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series, incl. 0101)
+Provenance: Original Emergence Native change, 2026-12-04 (Gears 2 session, for review by Gears 3). No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: every pass ends with STORE on its depth/stencil attachment, also passes whose draws only test
+ depth, so a tile-based GPU writes the depth buffer back to memory for each of them. With 0101 on, the
+ Thor's Sinkhole is still GPU-bound (93-100% busy in its first minutes). gpu.vulkan.store_unwritten_depth_none
+ (default off; dynamic-rendering path only; Vulkan 1.3 or it stays STORE): a pass ends with storeOp
+ NONE on depth and stencil when no draw recorded in it could write them. Each draw counts as writing
+ unless IssueDraw declared just before it that it does not (z test and z write on, or stencil on,
+ counts as writing); transfer quads, vkCmdClearAttachments and anything else undeclared count as
+ writing. NONE keeps the contents as they were, so a later pass or transfer reads the same depth.
+ Logged every 5 s while on: passes left unstored and passes stored.
+Review (Gears 3): properties.apiVersion is the version in use (clamped at device creation), so the
+ 1.3 test is the right gate; dynamic rendering is the default path. Reference build, Gears 3
+ "Anchored" with it on: 611 passes a 5 s left depth and stencil unstored, 4,333 stored, picture
+ unchanged (NVIDIA, not a tiler, so no speed to read). NOT YET MEASURED on the Thor.
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_settings.h b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+index 93043fc..3159c9d 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_settings.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+@@ -46,6 +46,10 @@ class VulkanSettings : public SettingOwner {
+   REX_SETTING(bool, hoist_memory_uploads, true,
+               "Run shared memory uploads to pages the open submission has not touched before "
+               "everything else of the submission, so they do not end the render pass");
++  REX_SETTING(bool, store_unwritten_depth_none, false,
++              "End a dynamic-rendering pass in which no draw wrote depth or stencil with storeOp NONE "
++              "on its depth and stencil attachments, so a tile-based GPU does not write the depth "
++              "buffer back to memory for it (needs Vulkan 1.3; STORE otherwise)");
+   REX_SETTING(bool, render_area_from_scissor, false,
+               "Begin every render pass with the union of the scissor rectangles of the draws "
+               "recorded in it as its render area instead of the whole framebuffer, so a tile-based "
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 39f6d2c..47b8432 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -4547,6 +4547,10 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     active_occlusion_query_.begun = true;
+   }
+ 
++  // SDK 0104: whether this draw can write depth or stencil (depth is written only with the test on).
++  deferred_command_buffer_.EnDeclareDepthStencilWrite(
++      (normalized_depth_control.z_enable && normalized_depth_control.z_write_enable) ||
++      normalized_depth_control.stencil_enable);
+   if (primitive_processing_result.index_buffer_type ==
+           PrimitiveProcessor::ProcessedIndexBufferType::kNone ||
+       shader_32bit_index_dma) {
+@@ -5823,6 +5827,25 @@ bool VulkanCommandProcessor::BeginSubmission(bool is_guest_command) {
+       // SDK 0101, gpu.vulkan.render_area_from_scissor.
+       const bool area_from_scissor = GetVulkanSettings().render_area_from_scissor.Get();
+       deferred_command_buffer_.EnSetRenderAreaFromScissor(area_from_scissor);
++      // SDK 0104, gpu.vulkan.store_unwritten_depth_none: storeOp NONE is core in Vulkan 1.3.
++      static const bool store_none_supported =
++          GetVulkanDevice()->GetProperties().apiVersion >= VK_MAKE_API_VERSION(0, 1, 3, 0);
++      const bool store_none = GetVulkanSettings().store_unwritten_depth_none.Get() && store_none_supported;
++      deferred_command_buffer_.EnSetStoreUnwrittenDepthNone(store_none);
++      static auto none_logged = std::chrono::steady_clock::now();
++      static u32 none_total = 0, stored_total = 0;
++      {
++        u32 none = 0, stored = 0;
++        deferred_command_buffer_.EnStoreNoneCounts(&none, &stored);
++        none_total += none;
++        stored_total += stored;
++      }
++      if (store_none && std::chrono::steady_clock::now() - none_logged > std::chrono::seconds(5)) {
++        REXGPU_INFO("EN depth store 5 s: {} passes left depth and stencil unstored (nothing wrote them), "
++                    "{} stored them", none_total, stored_total);
++        none_logged = std::chrono::steady_clock::now();
++        none_total = stored_total = 0;
++      }
+       static auto area_logged = std::chrono::steady_clock::now();
+       static u32 area_narrowed = 0, area_whole = 0, area_why[3] = {};
+       u32 narrowed = 0, whole = 0, why[3] = {};
+diff --git a/src/gpu/xenos/vulkan/deferred_command_buffer.cpp b/src/gpu/xenos/vulkan/deferred_command_buffer.cpp
+index 69f396d..7f37bb1 100644
+--- a/src/gpu/xenos/vulkan/deferred_command_buffer.cpp
++++ b/src/gpu/xenos/vulkan/deferred_command_buffer.cpp
+@@ -28,6 +28,9 @@ DeferredCommandBuffer::DeferredCommandBuffer(const VulkanCommandProcessor& comma
+ }
+ 
+ void DeferredCommandBuffer::Reset() {
++  // SDK 0104: no pass is open.
++  en_ds_offset_ = en_st_offset_ = SIZE_MAX;
++  en_ds_declared_ = false;
+   // SDK 0101: a new command buffer has no scissor set, and no pass is open.
+   en_scissor_known_ = false;
+   en_area_offset_ = SIZE_MAX;
+@@ -413,6 +416,12 @@ void DeferredCommandBuffer::CmdVkBeginRendering(const VkRenderingInfo* rendering
+   args.color_attachment_count = rendering_info->colorAttachmentCount;
+   args.has_depth_attachment = rendering_info->pDepthAttachment != nullptr;
+   args.has_stencil_attachment = rendering_info->pStencilAttachment != nullptr;
++  {
++    // SDK 0104: where the depth and stencil attachments sit, for EnDsEnd.
++    const size_t base = static_cast<size_t>(args_ptr - reinterpret_cast<const u8*>(command_stream_.Data()));
++    EnDsBegin(rendering_info->pDepthAttachment ? base + depth_attachment_offset : SIZE_MAX,
++              rendering_info->pStencilAttachment ? base + stencil_attachment_offset : SIZE_MAX);
++  }
+ 
+   if (rendering_info->colorAttachmentCount) {
+     std::memcpy(args_ptr + color_attachments_offset, rendering_info->pColorAttachments,
+diff --git a/src/gpu/xenos/vulkan/deferred_command_buffer.h b/src/gpu/xenos/vulkan/deferred_command_buffer.h
+index 84d658d..67cd25c 100644
+--- a/src/gpu/xenos/vulkan/deferred_command_buffer.h
++++ b/src/gpu/xenos/vulkan/deferred_command_buffer.h
+@@ -37,6 +37,7 @@ class DeferredCommandBuffer {
+   // render_pass_begin->pNext must be null.
+   void CmdVkBeginRenderPass(const VkRenderPassBeginInfo* render_pass_begin,
+                             VkSubpassContents contents) {
++    en_ds_offset_ = en_st_offset_ = SIZE_MAX;  // SDK 0104 acts on dynamic rendering only
+     REX_ASSERT(render_pass_begin->pNext == nullptr);
+     size_t arguments_size = sizeof(ArgsVkBeginRenderPass);
+     u32 clear_value_count = render_pass_begin->clearValueCount;
+@@ -241,6 +242,7 @@ class DeferredCommandBuffer {
+ 
+   void CmdVkDraw(u32 vertex_count, u32 instance_count, u32 first_vertex, u32 first_instance) {
+     EnAreaDraw();
++    EnDsDraw();
+     auto& args = *reinterpret_cast<ArgsVkDraw*>(WriteCommand(Command::kVkDraw, sizeof(ArgsVkDraw)));
+     args.vertex_count = vertex_count;
+     args.instance_count = instance_count;
+@@ -251,6 +253,7 @@ class DeferredCommandBuffer {
+   void CmdVkDrawIndexed(u32 index_count, u32 instance_count, u32 first_index, i32 vertex_offset,
+                         u32 first_instance) {
+     EnAreaDraw();
++    EnDsDraw();
+     auto& args = *reinterpret_cast<ArgsVkDrawIndexed*>(
+         WriteCommand(Command::kVkDrawIndexed, sizeof(ArgsVkDrawIndexed)));
+     args.index_count = index_count;
+@@ -275,6 +278,7 @@ class DeferredCommandBuffer {
+   // Requires VK_KHR_dynamic_rendering or Vulkan 1.3.
+   void CmdVkBeginRendering(const VkRenderingInfo* rendering_info);
+   void CmdVkEndRendering() {
++    EnDsEnd();
+     EnAreaEnd();
+     WriteCommand(Command::kVkEndRendering, 0);
+   }
+@@ -291,7 +295,28 @@ class DeferredCommandBuffer {
+   void EnSetRenderAreaFromScissor(bool enabled) { en_area_enabled_ = enabled; }
+   // For anything recorded inside a pass that writes attachments and is not a draw under the
+   // current scissor (vkCmdClearAttachments, executed secondary buffers).
+-  void EnAreaUntracked() { en_area_untracked_ = true; }
++  void EnAreaUntracked() {
++    en_area_untracked_ = true;
++    en_ds_written_ = true;  // SDK 0104: a clear of attachments may write depth or stencil
++  }
++  // gpu.vulkan.store_unwritten_depth_none (SDK 0104). Every pass stored its depth/stencil
++  // attachment at its end, also passes whose draws only test depth (transparent surfaces, post
++  // effects), so a tile-based GPU wrote the depth buffer back to memory for each of them. A
++  // dynamic-rendering pass in which no draw wrote depth or stencil now ends with storeOp NONE on
++  // those attachments: the contents stay as they were, nothing is written back. Every draw counts
++  // as writing unless the command processor said otherwise for that draw just before recording it
++  // (EnDeclareDepthStencilWrite), so transfer quads, clears and anything else stay STORE.
++  void EnSetStoreUnwrittenDepthNone(bool enabled) { en_ds_enabled_ = enabled; }
++  void EnDeclareDepthStencilWrite(bool writes) {
++    en_ds_declared_ = true;
++    en_ds_declared_writes_ = writes;
++  }
++  // Passes ended with storeOp NONE on depth/stencil, and with STORE, since the last call.
++  void EnStoreNoneCounts(u32* none, u32* stored) {
++    *none = en_ds_none_;
++    *stored = en_ds_stored_;
++    en_ds_none_ = en_ds_stored_ = 0;
++  }
+   // Passes narrowed and left at the whole framebuffer since the last call (for the frame log).
+   // why[0] no draw in the pass, why[1] a draw without a tracked scissor, a clear of attachments or
+   // an attachment not loaded, why[2] the union was the whole area (or empty).
+@@ -511,6 +536,46 @@ class DeferredCommandBuffer {
+   bool en_scissor_known_ = false;
+   VkRect2D en_scissor_{};
+   u32 en_area_narrowed_ = 0, en_area_full_ = 0;
++  // SDK 0104, see EnSetStoreUnwrittenDepthNone. Offsets of the open pass's depth and stencil
++  // VkRenderingAttachmentInfo in the stream (the stream moves when it grows).
++  void EnDsBegin(size_t depth_offset, size_t stencil_offset) {
++    en_ds_offset_ = depth_offset;
++    en_st_offset_ = stencil_offset;
++    en_ds_written_ = false;
++    en_ds_declared_ = false;
++  }
++  void EnDsDraw() {
++    en_ds_written_ = en_ds_written_ || !en_ds_declared_ || en_ds_declared_writes_;
++    en_ds_declared_ = false;
++  }
++  void EnDsEnd() {
++    const size_t offsets[2] = {en_ds_offset_, en_st_offset_};
++    en_ds_offset_ = en_st_offset_ = SIZE_MAX;
++    en_ds_declared_ = false;
++    if (offsets[0] == SIZE_MAX && offsets[1] == SIZE_MAX) {
++      return;  // no depth/stencil attachment, or a render pass object
++    }
++    if (!en_ds_enabled_ || en_ds_written_) {
++      ++en_ds_stored_;
++      return;
++    }
++    u8* data = reinterpret_cast<u8*>(const_cast<uintmax_t*>(command_stream_.Data()));
++    for (size_t offset : offsets) {
++      if (offset != SIZE_MAX) {
++        auto& attachment = *reinterpret_cast<VkRenderingAttachmentInfo*>(data + offset);
++        if (attachment.imageView != VK_NULL_HANDLE &&
++            attachment.storeOp == VK_ATTACHMENT_STORE_OP_STORE) {
++          attachment.storeOp = VK_ATTACHMENT_STORE_OP_NONE;
++        }
++      }
++    }
++    ++en_ds_none_;
++  }
++  bool en_ds_enabled_ = false;
++  size_t en_ds_offset_ = SIZE_MAX, en_st_offset_ = SIZE_MAX;
++  bool en_ds_written_ = false;
++  bool en_ds_declared_ = false, en_ds_declared_writes_ = true;
++  u32 en_ds_none_ = 0, en_ds_stored_ = 0;
+   u32 en_area_why_[3] = {};
+ 
+   using Stream = gpu::DeferredStream<Command>;

@@ -1,0 +1,112 @@
+Subject: Vulkan: a level's first frame waits for its pipelines (async_wait_load_frame_ms)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-01. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Judgment's Thor logs (set 1928 and 2125) show no backlog of early libraries when a
+ section loads; the draws still left out belong to the section's own burst, whose shaders are
+ handed over as its first frame is drawn. That frame takes a second or more whatever is done
+ (1.05 s with libraries, 2 s without), and it follows a cut.
+ - gpu.vulkan.async_wait_load_frame_ms (0 = off, the default): in a frame that has already
+   translated 8 or more new shaders, a draw whose pipeline is still being created waits for
+   it out of this budget, after the frame's async_wait_budget_us is used up.
+ - The "EN pipeline wait 5 s" line gains the time waited in such frames.
+ PC, Gears 3, empty cache, 3000 ms: without early shaders 314 -> 26 draws left out (1021 ms
+ waited, longest frame 850 ms); with them 2 -> 1 (116 ms waited, longest frame 234 ms).
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_settings.h b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+index 9c5e622..a8bd353 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_settings.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+@@ -83,6 +83,12 @@ class VulkanSettings : public SettingOwner {
+               "pipelines still being created before leaving their draws out. Pipelines that "
+               "finish within it are drawn in the frame they were first needed in; 0: never wait",
+               Range{0, 33000});
++  REX_SETTING(i32, async_wait_load_frame_ms, 0,
++              "With async_skip_draws: milliseconds a frame that has already translated 8 or more "
++              "new shaders (a level's or a section's first frame, a second long anyway) may wait "
++              "for pipelines still being created before leaving their draws out, on top of "
++              "async_wait_budget_us; 0: no extra wait",
++              Range{0, 10000});
+   REX_SETTING(i32, driver_cache_save_seconds, 60,
+               "The driver's pipeline cache file is also written during play, at most this "
+               "often and only when pipelines were made since, by a creation thread with "
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index ac9f031..c00c31b 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -4136,10 +4136,22 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+   // gpu.vulkan.async_wait_budget_us: before a draw is left out for a pipeline that is still
+   // being created, wait for it, but no longer than what is left of this frame's budget. Most
+   // pipelines that are almost done then make it into the frame they were first needed in.
++  // gpu.vulkan.async_wait_load_frame_ms: a frame that has already translated many new shaders
++  // is a level's or a section's first one and takes a second or more whatever is done; its
++  // draws wait for their pipelines out of a far larger budget, because a longer first frame
++  // behind a cut is not seen and its objects missing for the next frames are.
++  i64 load_frame_wait_us = 0;
++  if (en_load_wait_budget_left_us_ > 0 && pipeline_is_placeholder &&
++      rex::perf::GetFrameEvents().shaders_translated.load(std::memory_order_relaxed) >=
++          kEnLoadFrameShaders) {
++    load_frame_wait_us = en_load_wait_budget_left_us_;
++  }
+   if (GetXenosSettings().async_shader_compilation.Get() && pipeline_is_placeholder &&
+-      GetVulkanSettings().async_skip_draws.Get() && en_wait_budget_left_us_ > 0) {
++      GetVulkanSettings().async_skip_draws.Get() &&
++      (en_wait_budget_left_us_ > 0 || load_frame_wait_us > 0)) {
+     const auto wait_start = std::chrono::steady_clock::now();
+-    const auto wait_end = wait_start + std::chrono::microseconds(en_wait_budget_left_us_);
++    const auto wait_end =
++        wait_start + std::chrono::microseconds(en_wait_budget_left_us_ + load_frame_wait_us);
+     while (pipeline_is_placeholder && std::chrono::steady_clock::now() < wait_end) {
+       std::this_thread::sleep_for(std::chrono::microseconds(100));
+       pipeline_cache_->GetPipelineAndLayoutByHandle(pipeline_handle, pipeline,
+@@ -4149,7 +4161,14 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     const i64 waited_us = std::chrono::duration_cast<std::chrono::microseconds>(
+                               std::chrono::steady_clock::now() - wait_start)
+                               .count();
+-    en_wait_budget_left_us_ = std::max<i64>(0, en_wait_budget_left_us_ - waited_us);
++    // The frame's own budget is used up first.
++    const i64 from_frame_us = std::min(waited_us, en_wait_budget_left_us_);
++    en_wait_budget_left_us_ -= from_frame_us;
++    if (load_frame_wait_us > 0) {
++      en_load_wait_budget_left_us_ =
++          std::max<i64>(0, en_load_wait_budget_left_us_ - (waited_us - from_frame_us));
++      en_load_wait_us_ += static_cast<u64>(waited_us - from_frame_us);
++    }
+     if (pipeline_is_placeholder) {
+       ++en_wait_missed_;
+     } else {
+@@ -5655,13 +5674,16 @@ bool VulkanCommandProcessor::BeginSubmission(bool is_guest_command) {
+     frame_open_ = true;
+     frame_used_async_placeholder_pipeline_ = false;
+     en_wait_budget_left_us_ = GetVulkanSettings().async_wait_budget_us.Get();
++    en_load_wait_budget_left_us_ =
++        static_cast<i64>(GetVulkanSettings().async_wait_load_frame_ms.Get()) * 1000;
+     {
+       static auto last_wait_log = std::chrono::steady_clock::now();
+       const auto now = std::chrono::steady_clock::now();
+       if (now - last_wait_log >= std::chrono::seconds(5) && (en_wait_made_ || en_wait_missed_)) {
+-        REXGPU_INFO("EN pipeline wait 5 s: {} made it within the budget, {} left out",
+-                    en_wait_made_, en_wait_missed_);
+-        en_wait_made_ = en_wait_missed_ = 0;
++        REXGPU_INFO("EN pipeline wait 5 s: {} made it within the budget, {} left out; waited in "
++                    "load frames {} ms",
++                    en_wait_made_, en_wait_missed_, en_load_wait_us_ / 1000);
++        en_wait_made_ = en_wait_missed_ = en_load_wait_us_ = 0;
+         last_wait_log = now;
+       }
+     }
+diff --git a/src/gpu/xenos/vulkan/command_processor.h b/src/gpu/xenos/vulkan/command_processor.h
+index 21a9750..a811b95 100644
+--- a/src/gpu/xenos/vulkan/command_processor.h
++++ b/src/gpu/xenos/vulkan/command_processor.h
+@@ -827,6 +827,11 @@ class VulkanCommandProcessor : public CommandProcessor {
+   u32 en_widest_surface_pitch_ = 0;
+   /** gpu.vulkan.async_wait_budget_us: what is left of this frame's wait, and counts for the log. */
+   i64 en_wait_budget_left_us_ = 0;
++  /** gpu.vulkan.async_wait_load_frame_ms: the extra wait left in a frame that has translated at
++   * least kEnLoadFrameShaders new shaders, and what was used of it for the log. */
++  static constexpr u32 kEnLoadFrameShaders = 8;
++  i64 en_load_wait_budget_left_us_ = 0;
++  u64 en_load_wait_us_ = 0;
+   u64 en_wait_made_ = 0;
+   u64 en_wait_missed_ = 0;
+   bool dynamic_viewport_update_needed_;

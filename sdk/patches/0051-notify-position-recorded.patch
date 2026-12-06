@@ -1,0 +1,46 @@
+Subject: XAM: record the title's notification position (XNotifyPositionUI)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-30. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The Emergence app draws its own achievement card over the game (see 0050) and the owner
+ wants it where each game put its notifications on the 360. XNotifyPositionUI was an empty
+ stub; it now logs the value and writes it as a decimal number to
+ <user root>/notify_position.txt (XNOTIFYUI_POS_* bits: 1 top, 2 bottom, 4 left, 8 right;
+ neither of a pair means centred). A title may call it several times (Gears of War 3 at start:
+ 0xa, 0x6, 0x9), so the file holds the latest choice.
+diff --git a/src/xam/xam_notify.cpp b/src/xam/xam_notify.cpp
+index 1692270..625070b 100644
+--- a/src/xam/xam_notify.cpp
++++ b/src/xam/xam_notify.cpp
+@@ -22,6 +22,12 @@
+ #include <rex/kernel/object/object_table.h>
+ #include "xam/xam_bodies.h"
+ 
++#include <cstdio>
++#include <filesystem>
++
++#include <rex/path_settings.h>
++#include <rex/string/text.h>
++
+ namespace rex {
+ namespace xam {
+ 
+@@ -96,7 +102,17 @@ u32 XNotifyDelayUI_entry([[maybe_unused]] u32 delay_ms) {
+   return 0;
+ }
+ 
+-void XNotifyPositionUI_entry([[maybe_unused]] u32 position) {}
++// The title's choice of where system notifications appear (XNOTIFYUI_POS_* bits: 1 top, 2 bottom,
++// 4 left, 8 right; neither of a pair means centred) goes to <user root>/notify_position.txt as a
++// decimal number, so the host application can put its own unlock card there.
++void XNotifyPositionUI_entry(u32 position) {
++  REXXAM_INFO("XNotifyPositionUI({:#x})", position);
++  const std::filesystem::path path = REX_PATHS().user_root.Get() / "notify_position.txt";
++  if (std::FILE* file = std::fopen(rex::string::PathToUTF8(path).c_str(), "w")) {
++    std::fprintf(file, "%u\n", position);
++    std::fclose(file);
++  }
++}
+ 
+ }  // namespace xam
+ }  // namespace rex

@@ -1,0 +1,294 @@
+Subject: EN_RESOLVE_SUM: per-resolve byte sums of watched guest ranges
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-05. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 1's dark frames on Lt. Kim: per light the game resolves a shadow mask to one address
+ and draws the light pass from it, several lights a frame reusing the address, so a frame-end dump
+ sees only the last. With EN_RESOLVE_SUM=<hex address>,<bytes>[,...] (up to 4 ranges) every resolve
+ overlapping a watched range has the overlapping bytes copied on the GPU into a host-visible ring
+ (no wait; the game's timing is unchanged, readback_resolve not needed) and, when its submission has
+ completed, one "EN rsum" line: frame (swaps), copy index in the frame, destination, the bytes'
+ sum, nonzero dwords and mean. EN_RESOLVE_SUM_FRAMES=<first>,<count>, EN_RESOLVE_SUM_CINEMATIC=1 and
+ EN_RESOLVE_SUM_RING_MB=<n> (default 64) limit it. Off with resolution scaling. Diagnostic only.
+ PC, Gears 3: about 22 lines a frame with everything watched; one address resolved several times a
+ frame gives a different sum per copy.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 88809df..f1814a5 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -1074,6 +1074,113 @@ void VulkanCommandProcessor::InitializeShaderStorage(const std::filesystem::path
+   pipeline_cache_->InitializeShaderStorage(cache_root, title_id, blocking);
+ }
+ 
++// SDK 0155, EN_RESOLVE_SUM=<hex address>,<bytes>[,<hex address>,<bytes>...] (up to 4 ranges):
++// for every resolve whose destination overlaps a watched range, the overlapping bytes of its result
++// are copied on the GPU into a host-visible ring (no wait, the game's timing is unchanged) and,
++// when that submission has completed, one line is logged: "EN rsum frame F copy i dest A len L |
++// range R bytes +O..+E: sum S, nonzero dwords N of D, mean M". F counts swaps, i counts resolves
++// in the frame. EN_RESOLVE_SUM_FRAMES=<first>,<count> limits it to those frames;
++// EN_RESOLVE_SUM_CINEMATIC=1 to frames in a cinematic (rex::perf::Cinematic);
++// EN_RESOLVE_SUM_RING_MB=<n> (default 64) sizes the ring (copies that do not fit are counted as
++// dropped). Not with resolution scaling (logged once). Diagnostic only.
++namespace {
++struct EnResolveSumState {
++  bool on = false;
++  std::vector<std::pair<u32, u32>> ranges;
++  u64 frame_first = 0, frame_count = ~u64(0);
++  bool cinematic_only = false;
++  u32 ring_size = 64u << 20;
++  VkBuffer buffer = VK_NULL_HANDLE;
++  VkDeviceMemory memory = VK_NULL_HANDLE;
++  u8* mapped = nullptr;
++  bool failed = false, scaled_logged = false;
++  u32 head = 0;
++  struct Entry {
++    u64 submission;
++    u64 frame;
++    u32 copy, dest, length, range, range_offset, ring_offset, bytes;
++  };
++  std::deque<Entry> entries;
++  u64 frame = 0;
++  u32 copy = 0;
++  u64 dropped = 0;
++  EnResolveSumState() {
++    const char* v = std::getenv("EN_RESOLVE_SUM");
++    if (!v || !*v) {
++      return;
++    }
++    std::string text(v);
++    size_t pos = 0;
++    while (pos < text.size() && ranges.size() < 4) {
++      size_t comma = text.find(',', pos);
++      if (comma == std::string::npos) {
++        break;
++      }
++      const u32 address = static_cast<u32>(std::strtoul(text.substr(pos, comma - pos).c_str(), nullptr, 16));
++      size_t next = text.find(',', comma + 1);
++      const u32 bytes = static_cast<u32>(std::strtoul(
++          text.substr(comma + 1, next == std::string::npos ? std::string::npos : next - comma - 1).c_str(),
++          nullptr, 10));
++      if (bytes) {
++        ranges.emplace_back(address & 0x1FFFFFFF, bytes);
++      }
++      if (next == std::string::npos) {
++        break;
++      }
++      pos = next + 1;
++    }
++    on = !ranges.empty();
++    if (const char* f = std::getenv("EN_RESOLVE_SUM_FRAMES")) {
++      frame_first = std::strtoull(f, nullptr, 10);
++      if (const char* comma = std::strchr(f, ',')) {
++        frame_count = std::strtoull(comma + 1, nullptr, 10);
++      }
++    }
++    if (const char* f = std::getenv("EN_RESOLVE_SUM_CINEMATIC")) {
++      cinematic_only = f[0] == '1';
++    }
++    if (const char* f = std::getenv("EN_RESOLVE_SUM_RING_MB")) {
++      const int mb = std::atoi(f);
++      if (mb >= 4 && mb <= 512) {
++        ring_size = static_cast<u32>(mb) << 20;
++      }
++    }
++  }
++  // Where a copy of `length` bytes can go in the ring, or UINT32_MAX.
++  u32 Allocate(u32 length) {
++    if (length > ring_size) {
++      return UINT32_MAX;
++    }
++    if (entries.empty()) {
++      head = 0;
++    }
++    const u32 tail = entries.empty() ? 0 : entries.front().ring_offset;
++    if (entries.empty() || head > tail) {
++      if (head + length <= ring_size) {
++        u32 at = head;
++        head += length;
++        return at;
++      }
++      if (!entries.empty() && length <= tail) {
++        head = length;
++        return 0;
++      }
++      return entries.empty() ? 0 : UINT32_MAX;
++    }
++    if (head + length <= tail) {
++      u32 at = head;
++      head += length;
++      return at;
++    }
++    return UINT32_MAX;
++  }
++};
++EnResolveSumState& EnResolveSum() {
++  static EnResolveSumState state;
++  return state;
++}
++}  // namespace
++
+ // SDK 0152, EN_LOG_ZPD_COUNTS=1: per swap, the guest's occlusion (ZPD) events as the command
+ // processor saw them: "EN zpd" with begins, ends given a host query, ends answered by the fallback
+ // (no query open / the end failed), begins that fell back, begins that closed a query still open
+@@ -2771,6 +2878,10 @@ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32
+   if (EnSignature().on) {
+     EnSignature().Swap();
+   }
++  if (EnResolveSumState& rs = EnResolveSum(); rs.on) {
++    ++rs.frame;
++    rs.copy = 0;
++  }
+   if (EnZpdCounts& zpd = EnZpd(); zpd.on) {
+     REXGPU_INFO("EN zpd frame {}: begins {}, ends host {}, ends no query {}, ends failed {}, begins "
+                 "failed {}, begins over open {}, no memory {}, disabled {} | over open: our result "
+@@ -6428,6 +6539,9 @@ bool VulkanCommandProcessor::IssueCopy() {
+     u32 written_address, written_length;
+     copy_result = render_target_cache_->Resolve(physical_memory_, *shared_memory_, *texture_cache_,
+                                                 written_address, written_length);
++    if (copy_result) {
++      EnResolveSumCopy(written_address, written_length);
++    }
+   } else {
+     copy_result = IssueCopyReadbackResolvePath();
+   }
+@@ -6437,6 +6551,109 @@ bool VulkanCommandProcessor::IssueCopy() {
+   return copy_result;
+ }
+ 
++void VulkanCommandProcessor::EnResolveSumCopy(u32 written_address, u32 written_length) {
++  EnResolveSumState& rs = EnResolveSum();
++  const u32 copy = rs.copy++;
++  if (!rs.on || rs.failed || !written_length) {
++    return;
++  }
++  if (rs.frame < rs.frame_first || rs.frame - rs.frame_first >= rs.frame_count) {
++    return;
++  }
++  if (rs.cinematic_only && !rex::perf::Cinematic()) {
++    return;
++  }
++  written_address &= 0x1FFFFFFF;
++  for (u32 r = 0; r < rs.ranges.size(); ++r) {
++    const u32 start = std::max(written_address, rs.ranges[r].first);
++    const u64 end = std::min<u64>(u64(written_address) + written_length,
++                                  u64(rs.ranges[r].first) + rs.ranges[r].second);
++    if (end <= start) {
++      continue;
++    }
++    if (texture_cache_->IsDrawResolutionScaled()) {
++      if (!rs.scaled_logged) {
++        rs.scaled_logged = true;
++        REXGPU_INFO("EN rsum: off, the draw resolution is scaled");
++      }
++      return;
++    }
++    const gpu::vulkan::VulkanDevice* const vulkan_device = GetVulkanDevice();
++    const gpu::vulkan::VulkanDevice::Functions& dfn = vulkan_device->GetFunctions();
++    if (rs.buffer == VK_NULL_HANDLE) {
++      if (!gpu::vulkan::objects::CreateDedicatedAllocationBuffer(
++              vulkan_device, rs.ring_size, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
++              gpu::vulkan::objects::MemoryPurpose::kReadback, rs.buffer, rs.memory)) {
++        rs.failed = true;
++        REXGPU_INFO("EN rsum: could not create the {} MB ring", rs.ring_size >> 20);
++        return;
++      }
++      void* mapping = nullptr;
++      if (dfn.vkMapMemory(vulkan_device->GetDevice(), rs.memory, 0, VK_WHOLE_SIZE, 0, &mapping) !=
++          VK_SUCCESS) {
++        rs.failed = true;
++        REXGPU_INFO("EN rsum: could not map the ring");
++        return;
++      }
++      rs.mapped = static_cast<u8*>(mapping);
++      REXGPU_INFO("EN rsum: watching {} range(s), ring {} MB", rs.ranges.size(), rs.ring_size >> 20);
++    }
++    const u32 bytes = static_cast<u32>(end - start);
++    const u32 at = rs.Allocate(bytes);
++    if (at == UINT32_MAX) {
++      ++rs.dropped;
++      continue;
++    }
++    shared_memory_->Use(VulkanSharedMemory::Usage::kRead);
++    SubmitBarriers(true);
++    VkBufferCopy region = {};
++    region.srcOffset = start;
++    region.dstOffset = at;
++    region.size = bytes;
++    deferred_command_buffer_.CmdVkCopyBuffer(shared_memory_->GetBuffer(), rs.buffer, 1, &region);
++    PushBufferMemoryBarrier(rs.buffer, at, bytes, VK_PIPELINE_STAGE_TRANSFER_BIT,
++                            VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
++                            VK_ACCESS_HOST_READ_BIT);
++    rs.entries.push_back({GetCurrentSubmission(), rs.frame, copy, written_address, written_length, r,
++                          start - rs.ranges[r].first, at, bytes});
++  }
++}
++
++void VulkanCommandProcessor::EnResolveSumDrain() {
++  EnResolveSumState& rs = EnResolveSum();
++  if (!rs.on || rs.entries.empty() || rs.entries.front().submission > submission_completed_) {
++    return;
++  }
++  const gpu::vulkan::VulkanDevice* const vulkan_device = GetVulkanDevice();
++  VkMappedMemoryRange range = {};
++  range.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
++  range.memory = rs.memory;
++  range.offset = 0;
++  range.size = VK_WHOLE_SIZE;
++  vulkan_device->GetFunctions().vkInvalidateMappedMemoryRanges(vulkan_device->GetDevice(), 1, &range);
++  while (!rs.entries.empty() && rs.entries.front().submission <= submission_completed_) {
++    const EnResolveSumState::Entry e = rs.entries.front();
++    rs.entries.pop_front();
++    const u8* data = rs.mapped + e.ring_offset;
++    u64 sum = 0;
++    for (u32 i = 0; i < e.bytes; ++i) {
++      sum += data[i];
++    }
++    u32 nonzero = 0;
++    const u32 dwords = e.bytes / 4;
++    for (u32 i = 0; i < dwords; ++i) {
++      u32 w;
++      std::memcpy(&w, data + i * 4, 4);
++      nonzero += w != 0;
++    }
++    REXGPU_INFO("EN rsum frame {} copy {} dest {:08X} len {} | range {} bytes +{}..+{}: sum {}, "
++                "nonzero dwords {} of {}, mean {:.3f}{}",
++                e.frame, e.copy, e.dest, e.length, e.range, e.range_offset, e.range_offset + e.bytes,
++                sum, nonzero, dwords, e.bytes ? double(sum) / e.bytes : 0.0,
++                rs.dropped ? std::format(" (dropped so far {})", rs.dropped) : std::string());
++  }
++}
++
+ bool VulkanCommandProcessor::IssueCopyReadbackResolvePath() {
+   const gpu::vulkan::VulkanDevice* const vulkan_device = GetVulkanDevice();
+   const gpu::vulkan::VulkanDevice::Functions& dfn = vulkan_device->GetFunctions();
+@@ -6447,6 +6664,7 @@ bool VulkanCommandProcessor::IssueCopyReadbackResolvePath() {
+                                      written_address, written_length)) {
+     return false;
+   }
++  EnResolveSumCopy(written_address, written_length);
+ 
+   if (!written_length) {
+     return true;
+@@ -7332,6 +7550,7 @@ void VulkanCommandProcessor::CheckSubmissionFenceAndDeviceLoss(u64 await_submiss
+   texture_cache_->CompletedSubmissionUpdated(submission_completed_);
+ 
+   ResolveOcclusionQueries();
++  EnResolveSumDrain();
+ 
+   while (!destroy_framebuffers_.empty()) {
+     const auto& destroy_pair = destroy_framebuffers_.front();
+diff --git a/src/gpu/xenos/vulkan/command_processor.h b/src/gpu/xenos/vulkan/command_processor.h
+index e746e55..bca0b3b 100644
+--- a/src/gpu/xenos/vulkan/command_processor.h
++++ b/src/gpu/xenos/vulkan/command_processor.h
+@@ -483,6 +483,10 @@ class VulkanCommandProcessor : public CommandProcessor {
+ 
+   void ClearTransientDescriptorPools();
+   bool IssueCopyReadbackResolvePath();
++  // SDK 0155, EN_RESOLVE_SUM: copies the watched part of a resolve's result to a host ring and
++  // logs its byte sum when the submission has completed.
++  void EnResolveSumCopy(u32 written_address, u32 written_length);
++  void EnResolveSumDrain();
+   bool IssueDrawMemexportReadbackFullPath(u32 total_size);
+   bool IssueDrawMemexportReadbackFastPath(u32 total_size);
+ 

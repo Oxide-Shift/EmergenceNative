@@ -1,0 +1,128 @@
+Subject: EN_SKIP_NULL_DRAWS: draws that change nothing left out; direct resolve reasons by kind
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-04. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 2's frame trace (hospital cutscene) has 144-168 single-point draws a frame with
+ colour mask 0, no depth or stencil write and no pixel shader, one group of them alone in a
+ render pass. EN_SKIP_NULL_DRAWS=1 (default off; =count only counts) leaves out a draw that can
+ change nothing: no colour written (no pixel shader or colour mask 0), no depth write, stencil
+ off, no memexport, not inside an occlusion query. Log "EN null draws 5 s". PC, Gears 3 Abandon
+ Ship: about 216 such draws a frame (of 530-1020), picture right with them left out.
+ Also: the direct resolve log names, for each not-taken reason, the kind and size of the last
+ resolve under it ("EN direct resolve, the last not taken"), to settle which resolves Judgment's
+ plaza loses to "no texture" and to "several targets".
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 753e1d4..6bd8a12 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -4509,6 +4509,35 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+   }
+   xenos::reg::RB_DEPTHCONTROL normalized_depth_control =
+       draw_state::GetNormalizedDepthControl(regs);
++  {
++    // SDK 0128, EN_SKIP_NULL_DRAWS=1 (default off; =count only counts): a draw that can change
++    // nothing (no colour written, no depth write, no stencil, no memexport, not in an occlusion
++    // query) is left out. Gears 2 issues 144-168 a frame (single points, colour mask 0), one
++    // group of them alone in a render pass.
++    static const int en_null_mode = [] {
++      const char* v = std::getenv("EN_SKIP_NULL_DRAWS");
++      return !v ? 0 : v[0] == '1' ? 1 : v[0] == 'c' ? 2 : 0;
++    }();
++    if (en_null_mode && !active_occlusion_query_.valid && !memexport_used_vertex &&
++        !memexport_used_pixel &&
++        (!pixel_shader || !(regs.Get<u32>(xenos::Register::RB_COLOR_MASK) & 0xFFFF)) &&
++        !(normalized_depth_control.z_enable && normalized_depth_control.z_write_enable) &&
++        !normalized_depth_control.stencil_enable) {
++      static u64 en_null_draws = 0;
++      static auto en_null_logged = std::chrono::steady_clock::now();
++      ++en_null_draws;
++      const auto now = std::chrono::steady_clock::now();
++      if (now - en_null_logged >= std::chrono::seconds(5)) {
++        REXGPU_INFO("EN null draws 5 s: {} draws that change nothing{}", en_null_draws,
++                    en_null_mode == 1 ? ", left out" : " (counted only)");
++        en_null_draws = 0;
++        en_null_logged = now;
++      }
++      if (en_null_mode == 1) {
++        return true;
++      }
++    }
++  }
+   if (en_frame_trace_.on) {
+     auto depth_info = regs.Get<xenos::reg::RB_DEPTH_INFO>();
+     auto surface_info = regs.Get<xenos::reg::RB_SURFACE_INFO>();
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.cpp b/src/gpu/xenos/vulkan/render_target_cache.cpp
+index 2ffa021..59f11df 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.cpp
++++ b/src/gpu/xenos/vulkan/render_target_cache.cpp
+@@ -105,6 +105,17 @@ EnTransferLog en_transfer_log_;
+ // SDK 0127: prepared direct resolves the dump did not write: nothing to dump, several targets,
+ // a target not suited.
+ u64 en_direct_dump_miss[3] = {};
++// SDK 0128: the resolve at hand, and the last one seen under each not-taken reason (not a kind,
++// no texture, nothing to dump, several targets, target not suited).
++struct EnDirectKind {
++  u32 depth = 0, source = 0, dest = 0, width = 0, height = 0, samples = 0;
++};
++EnDirectKind en_direct_at_hand, en_direct_last[5];
++std::string EnDirectKindText(const EnDirectKind& k) {
++  return k.width ? std::format("{} {} -> {} msaa {} {}x{}", k.depth ? "depth" : "colour", k.source,
++                               k.dest, k.samples, k.width, k.height)
++                 : std::string("-");
++}
+ }  // namespace
+ 
+ const VulkanRenderTargetCache::ResolveCopyShaderCode
+@@ -1262,6 +1273,8 @@ bool VulkanRenderTargetCache::Resolve(IPhysicalMemory& memory, VulkanSharedMemor
+         const u32 width = static_cast<u32>(resolve_info.coordinate_info.width_div_8) * 8;
+         const u32 height = resolve_info.height_div_8 * 8;
+         ++en_direct_all;
++        en_direct_at_hand = {static_cast<u32>(depth), static_cast<u32>(source.format), dest_format,
++                             width, height, static_cast<u32>(source.msaa_samples)};
+         en_direct_all_pixels += u64(width) * height;
+         u32 texel = 0;
+         // What the texture must be for the texel written: the kinds copy bits, they do not convert.
+@@ -1314,9 +1327,11 @@ bool VulkanRenderTargetCache::Resolve(IPhysicalMemory& memory, VulkanSharedMemor
+             source.format_is_64bpp || resolve_info.copy_dest_info.copy_dest_array || !width ||
+             !height || width > 0xFFFF || height > 0xFFFF) {
+           ++en_direct_no_kind;
++          en_direct_last[0] = en_direct_at_hand;
+         } else if (!texture_cache.EnDirectResolvePrepare(resolve_info.copy_dest_base, dest_format,
+                                                          width, height, host_format)) {
+           ++en_direct_no_texture;
++          en_direct_last[1] = en_direct_at_hand;
+         } else {
+           const VkDeviceSize staging_size = (VkDeviceSize(width) * height + 1) * sizeof(u32);
+           en_staging = command_processor_.AcquireScratchGPUBuffer(
+@@ -1517,6 +1532,12 @@ bool VulkanRenderTargetCache::Resolve(IPhysicalMemory& memory, VulkanSharedMemor
+                           en_direct_no_kind, en_direct_no_texture, en_direct_dump_miss[0],
+                           en_direct_dump_miss[1], en_direct_dump_miss[2]);
+               en_direct_dump_miss[0] = en_direct_dump_miss[1] = en_direct_dump_miss[2] = 0;
++              REXGPU_INFO("EN direct resolve, the last not taken: not a kind [{}], no texture [{}], nothing "
++                          "to dump [{}], several targets [{}], target not suited [{}]",
++                          EnDirectKindText(en_direct_last[0]), EnDirectKindText(en_direct_last[1]),
++                          EnDirectKindText(en_direct_last[2]), EnDirectKindText(en_direct_last[3]),
++                          EnDirectKindText(en_direct_last[4]));
++              for (EnDirectKind& k : en_direct_last) k = {};
+               en_direct_done = en_direct_pixels = en_direct_all = en_direct_all_pixels = 0;
+               en_direct_no_kind = en_direct_no_texture = 0;
+             }
+@@ -6244,8 +6265,10 @@ bool VulkanRenderTargetCache::DumpRenderTargets(u32 dump_base, u32 dump_row_leng
+   if (en_direct_.texel) {
+     if (dump_rectangles_.empty()) {
+       ++en_direct_dump_miss[0];
++      en_direct_last[2] = en_direct_at_hand;
+     } else if (dump_rectangles_.size() != 1) {
+       ++en_direct_dump_miss[1];
++      en_direct_last[3] = en_direct_at_hand;
+     }
+   }
+   if (dump_rectangles_.empty()) {
+@@ -6288,6 +6311,7 @@ bool VulkanRenderTargetCache::DumpRenderTargets(u32 dump_base, u32 dump_row_leng
+       pipeline_key.en_sample = en_direct_.sample;
+     } else if (en_direct_.texel && dump_rectangles_.size() == 1) {
+       ++en_direct_dump_miss[2];
++      en_direct_last[4] = en_direct_at_hand;
+     }
+     dump_invocations_.emplace_back(rectangle, pipeline_key);
+   }

@@ -1,0 +1,475 @@
+Subject: Hitch log: what the engine did in every long frame (gpu.vulkan.hitch_log_ms)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-28. No third-party source.
+License: the new files and the edits are under the SDK's BSD-3-Clause terms.
+Reason: Stutter has several possible causes (pipelines compiled at first use, shader
+ translation, texture loads, the game reading files, frames withheld while placeholder
+ pipelines are in use) and a frame-time recorder cannot tell them apart. New process-wide
+ counts in the base library (rex/perf/frame_events.h) are fed by the Vulkan pipeline cache,
+ the Vulkan texture cache and NtReadFile. The Vulkan command processor takes and clears them
+ at every presented frame; with the new setting gpu.vulkan.hitch_log_ms above 0 it logs one
+ line for each frame that took at least that long. Off by default; the counting itself is a
+ handful of relaxed atomic adds.
+
+
+
+
+diff --git a/include/rex/perf/frame_events.h b/include/rex/perf/frame_events.h
+new file mode 100644
+index 0000000..19bd30f
+--- /dev/null
++++ b/include/rex/perf/frame_events.h
+@@ -0,0 +1,87 @@
++/**
++ * @file        perf/frame_events.h
++ * @brief       Counts of the expensive things that happen between two presented frames.
++ *
++ * @copyright   Emergence Native contributors, 2026.
++ * @license     BSD 3-Clause License
++ *              See LICENSE file in the project root for full license text.
++ *
++ * The modules that do the work add to these counts (pipelines created, shaders translated,
++ * textures loaded, files read); the graphics command processor takes and clears them at every
++ * presented frame and, when the frame was long, logs them. This answers "what was the engine
++ * doing during that hitch" without a profiler attached.
++ */
++
++#pragma once
++
++#include <atomic>
++#include <chrono>
++
++#include <rex/platform.h>
++#include <rex/types.h>
++
++namespace rex::perf {
++
++struct FrameEvents {
++  std::atomic<u32> pipelines_created{0};
++  std::atomic<u64> pipeline_us{0};
++  std::atomic<u32> pipelines_queued{0};
++  std::atomic<u32> shaders_translated{0};
++  std::atomic<u64> shader_us{0};
++  std::atomic<u32> textures_loaded{0};
++  std::atomic<u64> texture_us{0};
++  std::atomic<u32> file_reads{0};
++  std::atomic<u64> file_read_us{0};
++  std::atomic<u64> file_read_bytes{0};
++  std::atomic<u32> frames_skipped{0};
++  /** Guest memory copied to the GPU after the game changed it (vertex, index, texture data). */
++  std::atomic<u32> memory_uploads{0};
++  std::atomic<u64> memory_upload_us{0};
++  /** Waits the game asked the graphics thread to perform (WAIT_REG_MEM), and presenting. */
++  std::atomic<u32> guest_waits{0};
++  std::atomic<u64> guest_wait_us{0};
++  /** Drawing: draws issued, render-to-texture copies, and work handed to the GPU driver. */
++  std::atomic<u32> draws{0};
++  std::atomic<u64> draw_us{0};
++  std::atomic<u32> copies{0};
++  std::atomic<u64> copy_us{0};
++  std::atomic<u32> submissions{0};
++  std::atomic<u64> submission_us{0};
++  std::atomic<u32> gpu_waits{0};
++  std::atomic<u64> gpu_wait_us{0};
++  std::atomic<u32> swaps{0};
++  std::atomic<u64> swap_us{0};
++  /** Guest calls that reserve, commit or release memory (NtAllocate/NtFreeVirtualMemory). */
++  std::atomic<u32> memory_calls{0};
++  std::atomic<u64> memory_call_us{0};
++  std::atomic<u32> textures_created{0};
++  std::atomic<u64> texture_create_us{0};
++  /** Time the graphics command thread had nothing to do: the game sent no commands. */
++  std::atomic<u64> gpu_idle_us{0};
++};
++
++/** The one set of counts of the process (it lives in the base library). */
++REX_API FrameEvents& GetFrameEvents();
++
++/** Adds the time of its scope to a total, and one to a count. */
++class EventTimer {
++ public:
++  EventTimer(std::atomic<u64>& total_us, std::atomic<u32>& count)
++      : total_us_(total_us), count_(count), start_(std::chrono::steady_clock::now()) {}
++  ~EventTimer() {
++    total_us_.fetch_add(static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(
++                                             std::chrono::steady_clock::now() - start_)
++                                             .count()),
++                        std::memory_order_relaxed);
++    count_.fetch_add(1, std::memory_order_relaxed);
++  }
++  EventTimer(const EventTimer&) = delete;
++  EventTimer& operator=(const EventTimer&) = delete;
++
++ private:
++  std::atomic<u64>& total_us_;
++  std::atomic<u32>& count_;
++  std::chrono::steady_clock::time_point start_;
++};
++
++}  // namespace rex::perf
+diff --git a/src/base/CMakeLists.txt b/src/base/CMakeLists.txt
+index 136435d..7f2e895 100644
+--- a/src/base/CMakeLists.txt
++++ b/src/base/CMakeLists.txt
+@@ -13,6 +13,7 @@ target_sources(
+           clock.cpp
+           crash.cpp
+           exception_handler.cpp
++          frame_events.cpp
+           hash.cpp
+           init.cpp
+           input_source.cpp
+diff --git a/src/base/frame_events.cpp b/src/base/frame_events.cpp
+new file mode 100644
+index 0000000..3c8353d
+--- /dev/null
++++ b/src/base/frame_events.cpp
+@@ -0,0 +1,18 @@
++/**
++ * @file        base/frame_events.cpp
++ *
++ * @copyright   Emergence Native contributors, 2026.
++ * @license     BSD 3-Clause License
++ *              See LICENSE file in the project root for full license text.
++ */
++
++#include <rex/perf/frame_events.h>
++
++namespace rex::perf {
++
++FrameEvents& GetFrameEvents() {
++  static FrameEvents events;
++  return events;
++}
++
++}  // namespace rex::perf
+diff --git a/src/gpu/xenos/command_processor.cpp b/src/gpu/xenos/command_processor.cpp
+index 5e58c53..1e33607 100644
+--- a/src/gpu/xenos/command_processor.cpp
++++ b/src/gpu/xenos/command_processor.cpp
+@@ -19,6 +19,8 @@
+ 
+ #include <format>
+ 
++#include <chrono>
++#include <rex/perf/frame_events.h>
+ #include <rex/bit.h>
+ #include <rex/platform/perf.h>
+ #include <rex/logging/log_category.h>
+@@ -277,6 +279,7 @@ void CommandProcessor::WorkerThreadMain() {
+     if (write_ptr_index == 0xBAADF00D || read_ptr_index_ == write_ptr_index) {
+       REX_PROFILE_SCOPE_TEXT("gpu", "rex::gpu::CommandProcessor::Stall");
+       PrepareForWait();
++      const auto idle_begin = std::chrono::steady_clock::now();
+       do {
+         const int wait_time_ms = 5;
+         rex::platform::Wait(write_ptr_index_event_.get(), true,
+@@ -284,6 +287,11 @@ void CommandProcessor::WorkerThreadMain() {
+         write_ptr_index = write_ptr_index_.load();
+       } while (worker_running_ && !HasPendingFns() &&
+                (write_ptr_index == 0xBAADF00D || read_ptr_index_ == write_ptr_index));
++      rex::perf::GetFrameEvents().gpu_idle_us.fetch_add(
++          static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(
++                               std::chrono::steady_clock::now() - idle_begin)
++                               .count()),
++          std::memory_order_relaxed);
+       ReturnFromWait();
+       if (!worker_running_ || HasPendingFns()) {
+         continue;
+@@ -939,6 +947,8 @@ bool CommandProcessor::ExecutePacketType3_INDIRECT_BUFFER(memory::RingBuffer* re
+ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reader,
+                                                        [[maybe_unused]] u32 packet,
+                                                        [[maybe_unused]] u32 count) {
++  rex::perf::EventTimer event_timer(rex::perf::GetFrameEvents().guest_wait_us,
++                                    rex::perf::GetFrameEvents().guest_waits);
+   REX_PROFILE_SCOPE("gpu");
+ 
+   u32 wait_info = reader->ReadAndSwap<u32>();
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_settings.h b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+index 954aeb1..e544eff 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_settings.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+@@ -29,6 +29,11 @@ class VulkanSettings : public SettingOwner {
+   REX_SETTING(bool, readback_resolve, false, "Read render to texture results on the CPU");
+   REX_SETTING(bool, readback_memexport, false,
+               "Read data written by memory export in shaders on the CPU");
++  REX_SETTING(i32, hitch_log_ms, 0,
++              "Log what the engine did in every presented frame that took at least this many "
++              "milliseconds (pipelines created, shaders translated, textures loaded, files read, "
++              "frames skipped); 0 turns it off",
++              Range{0, 100000});
+   REX_SETTING(bool, async_skip_incomplete_frames, true,
+               "When async shader compilation is enabled, skip presenting frames that used "
+               "placeholder pipelines to avoid visible flashing");
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index af6f3c0..6c6e003 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -28,6 +28,8 @@
+ #include <glslang/build_info.h>
+ #include <rex/assert.h>
+ #include <rex/platform/perf.h>
++#include <rex/perf/frame_events.h>
++#include <chrono>
+ #include <rex/bit.h>
+ #include <rex/logging/log_category.h>
+ #include <rex/math.h>
+@@ -2134,6 +2136,8 @@ void VulkanCommandProcessor::OnGammaRampPWLValueWritten() {
+ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32 frontbuffer_width,
+                                        u32 frontbuffer_height) {
+   REX_PROFILE_SCOPE("gpu");
++  rex::perf::EventTimer swap_timer(rex::perf::GetFrameEvents().swap_us,
++                                   rex::perf::GetFrameEvents().swaps);
+   vertex_buffers_in_sync_[0] = 0;
+   vertex_buffers_in_sync_[1] = 0;
+ 
+@@ -2163,10 +2167,68 @@ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32
+           "Skipping Vulkan frame presentation due to async placeholder draw "
+           "usage in this frame");
+     }
++    rex::perf::GetFrameEvents().frames_skipped.fetch_add(1, std::memory_order_relaxed);
+     EndSubmission(true);
+     return;
+   }
+ 
++  {
++    // Hitch log: what happened since the last presented frame, when that was long ago.
++    static std::chrono::steady_clock::time_point last_present{};
++    const auto now = std::chrono::steady_clock::now();
++    rex::perf::FrameEvents& events = rex::perf::GetFrameEvents();
++    const u32 pipelines = events.pipelines_created.exchange(0);
++    const u64 pipeline_us = events.pipeline_us.exchange(0);
++    const u32 queued = events.pipelines_queued.exchange(0);
++    const u32 shaders = events.shaders_translated.exchange(0);
++    const u64 shader_us = events.shader_us.exchange(0);
++    const u32 textures = events.textures_loaded.exchange(0);
++    const u64 texture_us = events.texture_us.exchange(0);
++    const u32 reads = events.file_reads.exchange(0);
++    const u64 read_us = events.file_read_us.exchange(0);
++    const u64 read_bytes = events.file_read_bytes.exchange(0);
++    const u32 skipped = events.frames_skipped.exchange(0);
++    const u64 idle_us = events.gpu_idle_us.exchange(0);
++    const u32 uploads = events.memory_uploads.exchange(0);
++    const u64 upload_us = events.memory_upload_us.exchange(0);
++    const u32 created = events.textures_created.exchange(0);
++    const u64 create_us = events.texture_create_us.exchange(0);
++    const u32 guest_waits = events.guest_waits.exchange(0);
++    const u64 guest_wait_us = events.guest_wait_us.exchange(0);
++    events.swaps.exchange(0);
++    const u64 swap_us = events.swap_us.exchange(0);
++    const u32 memory_calls = events.memory_calls.exchange(0);
++    const u64 memory_call_us = events.memory_call_us.exchange(0);
++    const u32 draws = events.draws.exchange(0);
++    const u64 draw_us = events.draw_us.exchange(0);
++    const u32 copies = events.copies.exchange(0);
++    const u64 copy_us = events.copy_us.exchange(0);
++    const u32 submissions = events.submissions.exchange(0);
++    const u64 submission_us = events.submission_us.exchange(0);
++    events.gpu_waits.exchange(0);
++    const u64 gpu_wait_us = events.gpu_wait_us.exchange(0);
++    const i32 threshold = GetVulkanSettings().hitch_log_ms.Get();
++    if (threshold > 0 && last_present != std::chrono::steady_clock::time_point{}) {
++      const auto frame_ms =
++          std::chrono::duration_cast<std::chrono::milliseconds>(now - last_present).count();
++      if (frame_ms >= threshold) {
++        REXGPU_INFO(
++            "HITCH {} ms: pipelines {} ({} ms, {} queued), shaders {} ({} ms), textures {} ({} ms), "
++            "file reads {} ({} KiB, {} ms), frames skipped {}, command thread idle {} ms, "
++            "memory uploads {} ({} ms), textures created {} ({} ms), "
++            "game-requested waits {} ({} ms), presenting {} ms, "
++            "memory calls {} ({} ms), draws {} ({} ms), copies {} ({} ms), submissions {} ({} ms), "
++            "waiting for the GPU {} ms",
++            frame_ms, pipelines, pipeline_us / 1000, queued, shaders, shader_us / 1000, textures,
++            texture_us / 1000, reads, read_bytes / 1024, read_us / 1000, skipped, idle_us / 1000, uploads,
++            upload_us / 1000, created, create_us / 1000, guest_waits, guest_wait_us / 1000,
++            swap_us / 1000, memory_calls, memory_call_us / 1000, draws, draw_us / 1000, copies,
++            copy_us / 1000, submissions, submission_us / 1000, gpu_wait_us / 1000);
++      }
++    }
++    last_present = now;
++  }
++
+   SwapPostEffect swap_post_effect = GetActualSwapPostEffect();
+ 
+   u32 frontbuffer_width_scaled, frontbuffer_height_scaled;
+@@ -3404,6 +3466,7 @@ Shader* VulkanCommandProcessor::LoadShader(xenos::ShaderType shader_type,
+ 
+ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index_count,
+                                        IndexBuffer* index_buffer_info, bool major_mode_explicit) {
++  rex::perf::EventTimer draw_timer(rex::perf::GetFrameEvents().draw_us, rex::perf::GetFrameEvents().draws);
+ #if REXGPU_FINE_GRAINED_DRAW_SCOPES
+   REX_PROFILE_SCOPE("gpu");
+ #endif  // REXGPU_FINE_GRAINED_DRAW_SCOPES
+@@ -4206,6 +4269,7 @@ bool VulkanCommandProcessor::IssueDrawMemexportReadbackFastPath(u32 total_size)
+ }
+ 
+ bool VulkanCommandProcessor::IssueCopy() {
++  rex::perf::EventTimer copy_timer(rex::perf::GetFrameEvents().copy_us, rex::perf::GetFrameEvents().copies);
+ #if REXGPU_FINE_GRAINED_DRAW_SCOPES
+   REX_PROFILE_SCOPE("gpu");
+ #endif  // REXGPU_FINE_GRAINED_DRAW_SCOPES
+@@ -4753,6 +4817,7 @@ void VulkanCommandProcessor::WriteGuestOcclusionResult(u32 sample_count_address,
+ }
+ 
+ void VulkanCommandProcessor::CheckSubmissionFenceAndDeviceLoss(u64 await_submission) {
++  rex::perf::EventTimer gpu_wait_timer(rex::perf::GetFrameEvents().gpu_wait_us, rex::perf::GetFrameEvents().gpu_waits);
+   // Reported once, retrying a wait that cannot succeed is pointless.
+   if (device_lost_) {
+     return;
+@@ -5015,6 +5080,7 @@ bool VulkanCommandProcessor::BeginSubmission(bool is_guest_command) {
+ }
+ 
+ bool VulkanCommandProcessor::EndSubmission(bool is_swap) {
++  rex::perf::EventTimer submission_timer(rex::perf::GetFrameEvents().submission_us, rex::perf::GetFrameEvents().submissions);
+   const gpu::vulkan::VulkanDevice* const vulkan_device = GetVulkanDevice();
+   const gpu::vulkan::VulkanDevice::Functions& dfn = vulkan_device->GetFunctions();
+   const VkDevice device = vulkan_device->GetDevice();
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index 5b0b84b..393611a 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -35,6 +35,7 @@
+ 
+ #include <rex/assert.h>
+ #include <rex/platform/perf.h>
++#include <rex/perf/frame_events.h>
+ #include <rex/logging/log_category.h>
+ #include <rex/platform/file.h>
+ #include <rex/bit.h>
+@@ -1064,6 +1065,7 @@ bool VulkanPipelineCache::ConfigurePipeline(
+         }
+         creation_request_cond_.notify_one();
+         queued_async_creation = true;
++        rex::perf::GetFrameEvents().pipelines_queued.fetch_add(1, std::memory_order_relaxed);
+       } else {
+         pipeline.second.is_placeholder.store(false, std::memory_order_release);
+       }
+@@ -1128,6 +1130,8 @@ void VulkanPipelineCache::GetPipelineAndLayoutByHandle(
+ 
+ bool VulkanPipelineCache::TranslateAnalyzedShader(SPIRVShaderTranslator& translator,
+                                                   VulkanShader::VulkanTranslation& translation) {
++  rex::perf::EventTimer event_timer(rex::perf::GetFrameEvents().shader_us,
++                                    rex::perf::GetFrameEvents().shaders_translated);
+   VulkanShader& shader = static_cast<VulkanShader&>(translation.GetShader());
+ 
+   if (!translator.TranslateAnalyzedShader(translation)) {
+@@ -2770,6 +2774,8 @@ bool VulkanPipelineCache::TryGetPipelineCreationArgumentsForDescription(
+ 
+ bool VulkanPipelineCache::CreatePipeline(const PipelineCreationArguments& creation_arguments,
+                                          VkShaderModule fragment_shader_override) {
++  rex::perf::EventTimer event_timer(rex::perf::GetFrameEvents().pipeline_us,
++                                    rex::perf::GetFrameEvents().pipelines_created);
+   VkPipeline existing_pipeline =
+       creation_arguments.pipeline->second.pipeline.load(std::memory_order_acquire);
+   bool is_placeholder =
+diff --git a/src/gpu/xenos/vulkan/shared_memory.cpp b/src/gpu/xenos/vulkan/shared_memory.cpp
+index 7b91460..6e48df9 100644
+--- a/src/gpu/xenos/vulkan/shared_memory.cpp
++++ b/src/gpu/xenos/vulkan/shared_memory.cpp
+@@ -14,6 +14,7 @@
+ #include <utility>
+ #include <vector>
+ 
++#include <rex/perf/frame_events.h>
+ #include <rex/assert.h>
+ #include "gpu/xenos/vulkan/command_processor.h"
+ #include "gpu/xenos/vulkan/deferred_command_buffer.h"
+@@ -256,6 +257,8 @@ bool VulkanSharedMemory::UploadRanges(const std::vector<std::pair<u32, u32>>& up
+   if (upload_page_ranges.empty()) {
+     return true;
+   }
++  rex::perf::EventTimer event_timer(rex::perf::GetFrameEvents().memory_upload_us,
++                                    rex::perf::GetFrameEvents().memory_uploads);
+   // The ranges are sorted, so front and back bound the barrier.
+   Use(Usage::kTransferDestination,
+       std::make_pair(upload_page_ranges.front().first << GetPageSizeLog2(),
+diff --git a/src/gpu/xenos/vulkan/texture_cache.cpp b/src/gpu/xenos/vulkan/texture_cache.cpp
+index c1c61d1..bb309fc 100644
+--- a/src/gpu/xenos/vulkan/texture_cache.cpp
++++ b/src/gpu/xenos/vulkan/texture_cache.cpp
+@@ -15,6 +15,7 @@
+ #include <cstring>
+ #include <utility>
+ 
++#include <rex/perf/frame_events.h>
+ #include <rex/assert.h>
+ #include <rex/bit.h>
+ #include <rex/logging/log_category.h>
+@@ -1044,6 +1045,8 @@ u32 VulkanTextureCache::GetMaxHostTextureDepthOrArraySize(xenos::DataDimension d
+ }
+ 
+ std::unique_ptr<TextureCache::Texture> VulkanTextureCache::CreateTexture(TextureKey key) {
++  rex::perf::EventTimer event_timer(rex::perf::GetFrameEvents().texture_create_us,
++                                    rex::perf::GetFrameEvents().textures_created);
+   VkFormat formats[] = {VK_FORMAT_UNDEFINED, VK_FORMAT_UNDEFINED};
+   const HostFormatPair& host_format = GetHostFormatPair(key);
+   if (host_format.format_signed.format == VK_FORMAT_UNDEFINED) {
+@@ -1137,6 +1140,8 @@ bool VulkanTextureCache::CommitScaledResolveMemory(u32 start_unscaled, u32 lengt
+ 
+ bool VulkanTextureCache::LoadHostTextureDataFromResidentMemory(Texture& texture, bool load_base,
+                                                                bool load_mips) {
++  rex::perf::EventTimer event_timer(rex::perf::GetFrameEvents().texture_us,
++                                    rex::perf::GetFrameEvents().textures_loaded);
+   VulkanTexture& vulkan_texture = static_cast<VulkanTexture&>(texture);
+   TextureKey texture_key = vulkan_texture.GetKey();
+ 
+diff --git a/src/kernel/xboxkrnl/xboxkrnl_io.cpp b/src/kernel/xboxkrnl/xboxkrnl_io.cpp
+index 4f5a775..226f5ef 100644
+--- a/src/kernel/xboxkrnl/xboxkrnl_io.cpp
++++ b/src/kernel/xboxkrnl/xboxkrnl_io.cpp
+@@ -36,6 +36,7 @@
+ #include "kernel/stub_log.h"
+ #include "kernel/title_state.h"
+ #include "kernel/kernel.h"
++#include <rex/perf/frame_events.h>
+ 
+ namespace rex::kernel::xboxkrnl {
+ using namespace rex::kernel;
+@@ -239,9 +240,14 @@ u32 NtReadFile_entry(u32 file_handle, u32 event_handle, MappedVoid apc_routine_p
+ 
+   if (XSUCCEEDED(result)) {
+     u32 bytes_read = 0;
+-    result = file->Read(kernel::GetCurrent(), buffer.GetGuestAddress(), buffer_length,
+-                        byte_offset_ptr ? static_cast<u64>(*byte_offset_ptr) : -1, &bytes_read,
+-                        apc_context.GetGuestAddress());
++    {
++      rex::perf::EventTimer event_timer(rex::perf::GetFrameEvents().file_read_us,
++                                        rex::perf::GetFrameEvents().file_reads);
++      result = file->Read(kernel::GetCurrent(), buffer.GetGuestAddress(), buffer_length,
++                          byte_offset_ptr ? static_cast<u64>(*byte_offset_ptr) : -1, &bytes_read,
++                          apc_context.GetGuestAddress());
++    }
++    rex::perf::GetFrameEvents().file_read_bytes.fetch_add(bytes_read, std::memory_order_relaxed);
+ 
+     if (!IsErrorStatus(result)) {
+       if (io_status_block) {
+diff --git a/src/kernel/xboxkrnl/xboxkrnl_memory.cpp b/src/kernel/xboxkrnl/xboxkrnl_memory.cpp
+index 48b24b6..026d6f0 100644
+--- a/src/kernel/xboxkrnl/xboxkrnl_memory.cpp
++++ b/src/kernel/xboxkrnl/xboxkrnl_memory.cpp
+@@ -30,6 +30,7 @@
+ #include "kernel/guest_stack.h"
+ #include "kernel/title_state.h"
+ #include "kernel/kernel.h"
++#include <rex/perf/frame_events.h>
+ 
+ namespace rex::kernel::xboxkrnl {
+ using namespace rex::kernel;
+@@ -120,6 +121,8 @@ u32 FromXdkProtectFlags(u32 protect) {
+  */
+ u32 NtAllocateVirtualMemory_entry(MappedU32 base_addr_ptr, MappedU32 region_size_ptr,
+                                   u32 alloc_type, u32 protect_bits, u32 region_type) {
++  rex::perf::EventTimer event_timer(rex::perf::GetFrameEvents().memory_call_us,
++                                    rex::perf::GetFrameEvents().memory_calls);
+   u32 input_base = base_addr_ptr ? static_cast<u32>(*base_addr_ptr) : 0;
+   u32 input_size = region_size_ptr ? static_cast<u32>(*region_size_ptr) : 0;
+   REXKRNL_TRACE(
+@@ -272,6 +275,8 @@ u32 NtProtectVirtualMemory_entry(MappedU32 base_addr_ptr, MappedU32 region_size_
+ 
+ u32 NtFreeVirtualMemory_entry(MappedU32 base_addr_ptr, MappedU32 region_size_ptr, u32 free_type,
+                               u32 region_type) {
++  rex::perf::EventTimer event_timer(rex::perf::GetFrameEvents().memory_call_us,
++                                    rex::perf::GetFrameEvents().memory_calls);
+   if (!IsValidMemoryRegionType(region_type) || !IsValidFreeType(free_type)) {
+     return X_STATUS_INVALID_PARAMETER;
+   }

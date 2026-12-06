@@ -1,0 +1,166 @@
+Subject: Early shaders: a pixel shader is also built in the forms its listed vertex shaders give it
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-03. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The owner's session of 2026-12-03 (Gears 3, everything on): 103 pipelines were not linked
+ at the draw, 90 of them for want of the pixel shader's library: 28 "handed over in another form"
+ and 54 "not made in time". A draw asks for the interpolators the pixel shader reads cut to what
+ its vertex shader writes; a title can only say which vertex shader that is when it binds the
+ two, which is at the first draw, so a shader handed over alone was built for everything it
+ reads. The list beside the stored shaders (0081) records the pairs. With
+ gpu.vulkan.early_shaders_pair_forms (default on) the early thread reads the pairs once per run,
+ notes what each listed vertex shader writes, and asks for those forms too when a pixel shader is
+ handed over; the bake has compiled them into the driver's cache already. Reference build, one
+ chapter from an empty pipeline cache: pipelines sent to the creation threads 167 to 76, draws
+ left out 1,567 to 328, frames shown with a draw missing 9 to 2; 42 extra forms asked for.
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_settings.h b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+index 46f3f33..d5d8a04 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_settings.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+@@ -154,6 +154,10 @@ class VulkanSettings : public SettingOwner {
+               "With early_shaders: every shader a title hands over is written once to a list "
+               "beside the stored shaders (<title>.early.list), across runs; the input of "
+               "early_shaders_bake");
++  REX_SETTING(bool, early_shaders_pair_forms, true,
++              "With early shaders and a list beside the stored shaders: a pixel shader handed over "
++              "early is also built in the forms it takes with the vertex shaders the list pairs it "
++              "with, so the first draw of the pair finds its library");
+   REX_SETTING(bool, early_shaders_bake, false,
+               "With early_shaders: at start-up, once per list, the libraries of every shader in "
+               "<title>.early.list are compiled and let go again, so the driver's cache on disk "
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index 2100681..ac64a9f 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -232,6 +232,8 @@ bool VulkanPipelineCache::Initialize() {
+   }
+   // gpu.vulkan.early_shaders: its libraries are made by the creation threads.
+   early_shaders_ = early_shaders_ && !creation_threads_.empty();
++  early_pair_forms_enabled_ =
++      early_shaders_ && command_processor_.GetVulkanSettings().early_shaders_pair_forms.Get();
+   if (early_shaders_) {
+     early_thread_stop_.store(false, std::memory_order_relaxed);
+     early_thread_ = rex::platform::Thread::Create({}, [this]() { EarlyThread(); });
+@@ -4241,6 +4243,9 @@ void VulkanPipelineCache::EarlyThread() {
+     return shader->GetDynamicAddressableRegisterCount(0) ? nullptr : shader;
+   };
+   bool baking = false;
++  // gpu.vulkan.early_shaders_pair_forms: pixel shader hash -> what each vertex shader the list
++  // pairs it with writes (see handle).
++  std::unordered_map<u64, std::vector<u32>> pair_masks;
+   auto ask = [&](VulkanShader& shader, u64 modification) {
+     const bool pixel = shader.GetType() == xenos::ShaderType::kPixel;
+     if (!asked.emplace(shader.GetUcodeDataHash(), modification).second) {
+@@ -4345,6 +4350,29 @@ void VulkanPipelineCache::EarlyThread() {
+                                                     ? DepthStencilMode::kEarlyHint
+                                                     : DepthStencilMode::kNoModifiers;
+         ask(*shader, modification.value);
++        // The forms this pixel shader takes with the vertex shaders the list pairs it with: a
++        // draw asks for the interpolators the shader reads cut to what its vertex shader
++        // writes, and a title can only say which vertex shader that is when it binds the two,
++        // which is at the first draw. So a shader handed over alone was built for all it reads
++        // and the draw then found "another form" (28 of 103 late pipelines in the owner's
++        // session of 2026-12-03, and part of the 54 "not made in time"). The bake has compiled
++        // these forms into the driver's cache already, so asking for them here is cheap.
++        if (!baking) {
++          auto partners = pair_masks.find(shader->GetUcodeDataHash());
++          if (partners != pair_masks.end()) {
++            for (u32 writes : partners->second) {
++              SPIRVShaderTranslator::Modification paired(modification.value);
++              paired.pixel.interpolator_mask = shader->GetReadsInterpolators() & writes;
++              if (paired.pixel.param_gen_enable) {
++                paired.pixel.interpolator_mask &= ~(UINT32_C(1) << paired.pixel.param_gen_interpolator);
++              }
++              if (paired.value != modification.value) {
++                ask(*shader, paired.value);
++                early_pair_forms_.fetch_add(1, std::memory_order_relaxed);
++              }
++            }
++          }
++        }
+       } else {
+         early_skipped_.fetch_add(1, std::memory_order_relaxed);
+       }
+@@ -4511,11 +4539,52 @@ void VulkanPipelineCache::EarlyThread() {
+     early_bake_state_.store(2, std::memory_order_release);
+   };
+ 
++  auto load_pair_masks = [&]() {
++    // Once per run, from the list: for every listed pair, what the vertex shader writes.
++    std::unordered_map<u64, ListShader> vertex;
++    const std::set<std::pair<u64, u64>> pairs_before = listed_pairs;
++    const std::set<u64> shaders_before = listed_shaders;
++    read_list(&vertex, nullptr);
++    std::unordered_map<u64, u32> writes_of;
++    for (const auto& pair : listed_pairs) {
++      auto found = writes_of.find(pair.first);
++      if (found == writes_of.end()) {
++        auto vertex_it = vertex.find(pair.first);
++        if (vertex_it == vertex.end()) {
++          continue;
++        }
++        VulkanShader analyzed(vulkan_device, xenos::ShaderType::kVertex, pair.first,
++                              vertex_it->second.dwords.data(), vertex_it->second.dwords.size());
++        analyzed.AnalyzeUcode(disassembly, {});
++        found = writes_of.emplace(pair.first, analyzed.GetWritesInterpolators()).first;
++      }
++      std::vector<u32>& masks = pair_masks[pair.second];
++      if (std::find(masks.begin(), masks.end(), found->second) == masks.end()) {
++        masks.push_back(found->second);
++      }
++    }
++    size_t forms = 0;
++    for (const auto& entry : pair_masks) {
++      forms += entry.second.size();
++    }
++    REXGPU_INFO("EN early shaders: {} listed pairs give {} pixel shaders {} vertex-shader forms",
++                listed_pairs.size(), pair_masks.size(), forms);
++    if (!record) {
++      listed_pairs = pairs_before;
++      listed_shaders = shaders_before;
++    }
++  };
++  bool pair_masks_loaded = false;
++
+   rex::perf::EarlyShaders shaders;
+   while (!early_thread_stop_.load(std::memory_order_relaxed)) {
+     if (early_bake_state_.load(std::memory_order_acquire) == 1) {
+       bake();
+     }
++    if (!pair_masks_loaded && early_pair_forms_enabled_ && have_list_path()) {
++      pair_masks_loaded = true;
++      load_pair_masks();
++    }
+     if (!rex::perf::EarlyShaderPop(&shaders)) {
+       std::this_thread::sleep_for(std::chrono::milliseconds(2));
+       continue;
+@@ -4564,12 +4633,13 @@ void VulkanPipelineCache::LogLibraryCounts() {
+           "translate {}, libraries still to make {} | pipelines not linked at the draw, by "
+           "their pixel shader: never handed over {}, handed over but not translated yet {}, "
+           "handed over in the form asked for (not made in time) {}, handed over in another "
+-          "form {} | translations taken over at a draw {}",
++          "form {} | translations taken over at a draw {} | paired forms asked for {}",
+           taken[0], taken[1], early_queued_[0].load(std::memory_order_relaxed),
+           early_queued_[1].load(std::memory_order_relaxed),
+           early_skipped_.load(std::memory_order_relaxed), rex::perf::EarlyShadersWaiting(),
+           library_work_waiting, early_miss_[0], early_miss_[3], early_miss_[1], early_miss_[2],
+-          early_adopted_.load(std::memory_order_relaxed));
++          early_adopted_.load(std::memory_order_relaxed),
++          early_pair_forms_.load(std::memory_order_relaxed));
+     }
+   }
+   const u64 at_draw = library_links_at_draw_.exchange(0, std::memory_order_relaxed);
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.h b/src/gpu/xenos/vulkan/pipeline_cache.h
+index d7df822..985dd56 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.h
++++ b/src/gpu/xenos/vulkan/pipeline_cache.h
+@@ -480,6 +480,9 @@ class VulkanPipelineCache {
+   std::map<std::pair<u64, u64>, const Shader::Translation*> early_finished_;
+   std::mutex early_objects_lock_;
+   std::atomic<u64> early_adopted_{0};
++  /** gpu.vulkan.early_shaders_pair_forms: on, and the paired forms asked for so far. */
++  bool early_pair_forms_enabled_ = false;
++  std::atomic<u64> early_pair_forms_{0};
+   /** gpu.vulkan.early_shaders_record / early_shaders_bake: the list's file once the storage is
+    * initialized (under early_list_lock_); the bake asked of the early thread (0 none, 1 asked,
+    * 2 done) and its libraries still to be made. */

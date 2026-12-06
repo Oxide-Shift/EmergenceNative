@@ -1,0 +1,53 @@
+Subject: Draw state: EN_DIAG_SHIFT_1X moves 1x D3D-centre draws by a sub-pixel amount (diagnosis)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-01. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears of War 1's black triangles come from the 1x passes testing against depth from a 2x
+ pass that sits about a third of a pixel off (slope slack 30-50 hundredths clears them), and
+ neither the 2x sample choice (0059) nor the global half-pixel offset is it. With
+ EN_DIAG_SHIFT_1X=<dx>,<dy> (pixels), every draw into a 1x render target with the D3D pixel
+ centre gets that extra viewport offset, so the shift that clears the faults at slack 0 gives
+ the offset's direction and size. Draws with the other pixel centre (the depth restore) are
+ left alone.
+diff --git a/src/gpu/xenos/draw_state.cpp b/src/gpu/xenos/draw_state.cpp
+index b72912d..0cbb91d 100644
+--- a/src/gpu/xenos/draw_state.cpp
++++ b/src/gpu/xenos/draw_state.cpp
+@@ -11,6 +11,8 @@
+ 
+ #include <algorithm>
+ #include <cmath>
++#include <cstdlib>
++#include <utility>
+ 
+ #include <rex/assert.h>
+ #include "gpu/xenos/pipeline/texture/cache.h"
+@@ -178,6 +180,28 @@ void GetHostViewport(const XenosSettings& settings, const xenos::RegisterFile& r
+     offset_add_xy[0] += 0.5f;
+     offset_add_xy[1] += 0.5f;
+   }
++  // EN_DIAG_SHIFT_1X=<dx>,<dy> (diagnosis, pixels): draws into a 1x render target with the
++  // D3D pixel centre move by that much, to measure a sub-pixel offset between 2x passes and
++  // the 1x passes tested against their depth (Gears of War 1's black triangles).
++  {
++    static const std::pair<f32, f32> diag_shift = [] {
++      std::pair<f32, f32> shift{0.0f, 0.0f};
++      if (const char* v = std::getenv("EN_DIAG_SHIFT_1X")) {
++        char* end = nullptr;
++        shift.first = std::strtof(v, &end);
++        if (end && *end == ',') {
++          shift.second = std::strtof(end + 1, nullptr);
++        }
++      }
++      return shift;
++    }();
++    if ((diag_shift.first != 0.0f || diag_shift.second != 0.0f) &&
++        pa_su_vtx_cntl.pix_center == xenos::PixelCenter::kD3DZero &&
++        regs.Get<xenos::reg::RB_SURFACE_INFO>().msaa_samples == xenos::MSAASamples::k1X) {
++      offset_add_xy[0] += diag_shift.first;
++      offset_add_xy[1] += diag_shift.second;
++    }
++  }
+ 
+   u32 xy_max_unscaled[] = {x_max / draw_resolution_scale_x, y_max / draw_resolution_scale_y};
+   REX_ASSERT(xy_max_unscaled[0] != 0);

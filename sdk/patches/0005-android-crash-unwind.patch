@@ -1,0 +1,82 @@
+Subject: Bionic-compatible crash backtrace using _Unwind_Backtrace
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-27. Uses the standard Itanium C++ ABI
+ unwinder interface (<unwind.h>) that the NDK links into every binary. No third-party source.
+License: edits to the upstream file stay under its BSD-3-Clause terms.
+Reason: Bionic declares backtrace() in <execinfo.h> only from API 33; the apps target API 30.
+Fixes: crash_posix.cpp:360 and :368 use of undeclared identifier 'backtrace'.
+Limits: compile/link verified only. Unwinding out of a signal handler through the kernel
+ signal trampoline depends on the device libc CFI and has not been exercised on the Thor.
+
+diff --git a/src/base/crash_posix.cpp b/src/base/crash_posix.cpp
+index 51824a1..75ab0dd 100644
+--- a/src/base/crash_posix.cpp
++++ b/src/base/crash_posix.cpp
+@@ -20,7 +20,13 @@
+ #include <cstring>
+ #include <format>
+ 
++#if REX_PLATFORM_ANDROID
++// Bionic only declares backtrace() from API 33; the apps target API 30, so frames are
++// collected with the unwinder that the NDK links into every binary.
++#include <unwind.h>
++#else
+ #include <execinfo.h>
++#endif
+ #include <pthread.h>
+ #include <signal.h>
+ #include <sys/mman.h>
+@@ -355,17 +361,51 @@ std::string_view DescribeCode(u64 address, std::span<char> out) {
+   return {out.data(), std::min(static_cast<size_t>(result.size), out.size())};
+ }
+ 
++#if REX_PLATFORM_ANDROID
++struct UnwindCapture {
++  void** frames;
++  int capacity;
++  int count;
++};
++
++_Unwind_Reason_Code UnwindCaptureFrame(struct _Unwind_Context* context, void* argument) {
++  auto* capture = static_cast<UnwindCapture*>(argument);
++  if (capture->count >= capture->capacity) {
++    return _URC_END_OF_STACK;
++  }
++  const uintptr_t pc = _Unwind_GetIP(context);
++  if (pc == 0) {
++    return _URC_END_OF_STACK;
++  }
++  capture->frames[capture->count++] = reinterpret_cast<void*>(pc);
++  return _URC_NO_REASON;
++}
++
++/** backtrace() replacement for Bionic. Allocates nothing; walks the calling thread's stack. */
++int CaptureBacktrace(void** frames, int capacity) {
++  UnwindCapture capture{frames, capacity, 0};
++  _Unwind_Backtrace(UnwindCaptureFrame, &capture);
++  return capture.count;
++}
++#else
++int CaptureBacktrace(void** frames, int capacity) {
++  return backtrace(frames, capacity);
++}
++#endif
++
+ void LogBacktrace() {
+   void* frames[kBacktraceFrames] = {};
+-  const int count = backtrace(frames, kBacktraceFrames);
++  const int count = CaptureBacktrace(frames, kBacktraceFrames);
+   for (int i = 0; i < count; ++i) {
+     WriteBacktraceFrame(static_cast<u32>(i), reinterpret_cast<u64>(frames[i]));
+   }
+ }
+ 
+ [[nodiscard]] Result<void> InstallPlatform() {
++  // The first unwind can load and initialize unwinder state. Doing it here keeps that work
++  // out of the signal handler.
+   void* primed = nullptr;
+-  backtrace(&primed, 1);
++  CaptureBacktrace(&primed, 1);
+   for (size_t i = 0; i < kReporterSignals.size(); ++i) {
+     struct sigaction current{};
+     if (sigaction(kReporterSignals[i], nullptr, &current) != 0) {

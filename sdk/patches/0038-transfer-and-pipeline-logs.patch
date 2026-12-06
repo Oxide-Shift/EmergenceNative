@@ -1,0 +1,178 @@
+Subject: Logs of render-target transfers and pipeline handles, on request (EN_LOG_TRANSFERS, EN_LOG_PIPELINES)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-11-30. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Diagnosis only, off unless the environment variable is 1. EN_LOG_TRANSFERS=1 logs every
+ 5 s how many render-target ownership transfers ran, by kind (colour, depth, stencil-bit), with
+ rectangles and guest pixels, to tell where the copies between render targets cost GPU time.
+ EN_LOG_PIPELINES=1 logs one line per pipeline created (guest, guest placeholder or transfer,
+ with its handle, shader hashes and whether its stencil state is dynamic) and per placeholder
+ destroyed, so handles named by the Vulkan validation layer can be matched to what made them.
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.cpp b/src/gpu/xenos/vulkan/render_target_cache.cpp
+index 477223f..1dbaeb7 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.cpp
++++ b/src/gpu/xenos/vulkan/render_target_cache.cpp
+@@ -12,7 +12,9 @@
+ #include <algorithm>
+ #include <array>
+ #include <bit>
++#include <chrono>
+ #include <cstddef>
++#include <cstdlib>
+ #include <cstdint>
+ #include <cstring>
+ #include <format>
+@@ -73,6 +75,33 @@ namespace shaders {
+ #include "../shaders/vulkan_spirv/resolve_full_8bpp_scaled_cs.h"
+ }  // namespace shaders
+ 
++namespace {
++// EN_LOG_TRANSFERS=1: a total of render-target ownership transfers every 5 s, by kind.
++// EN_LOG_PIPELINES=1: one line per transfer pipeline created, with its handle.
++bool EnLogTransfers() {
++  static const bool on = [] {
++    const char* v = std::getenv("EN_LOG_TRANSFERS");
++    return v && v[0] == '1';
++  }();
++  return on;
++}
++bool EnLogPipelines() {
++  static const bool on = [] {
++    const char* v = std::getenv("EN_LOG_PIPELINES");
++    return v && v[0] == '1';
++  }();
++  return on;
++}
++struct EnTransferLog {
++  std::chrono::steady_clock::time_point since{};
++  u64 calls = 0;
++  u64 transfers[3] = {};
++  u64 rectangles[3] = {};
++  u64 pixels[3] = {};
++};
++EnTransferLog en_transfer_log_;
++}  // namespace
++
+ const VulkanRenderTargetCache::ResolveCopyShaderCode
+     VulkanRenderTargetCache::kResolveCopyShaders[static_cast<size_t>(
+         draw_state::ResolveCopyShaderIndex::kCount)] = {
+@@ -4174,6 +4203,16 @@ VkPipeline const* VulkanRenderTargetCache::GetTransferPipelines(TransferPipeline
+       }
+     }
+   }
++  if (EnLogPipelines()) {
++    static constexpr const char* kOutputNames[] = {"colour", "depth", "stencil-bit"};
++    for (u32 i = 0; i < 4 && pipelines[i] != VK_NULL_HANDLE; ++i) {
++      REXGPU_INFO("PIPELINE created 0x{:016X}: transfer {} (render pass 0x{:08X}, shader 0x{:08X}, "
++                  "sample {}), stencil {}",
++                  u64(pipelines[i]), kOutputNames[static_cast<size_t>(mode.output)],
++                  key.render_pass_key.key, key.shader_key.key, i,
++                  mode.output == TransferOutput::kStencilBit ? "write mask dynamic" : "all static");
++    }
++  }
+   return transfer_pipelines_.emplace(key, pipelines).first->second.data();
+ }
+ 
+@@ -4184,6 +4223,24 @@ void VulkanRenderTargetCache::PerformTransfersAndResolveClears(
+     const Transfer::Rectangle* resolve_clear_rectangle) {
+   REX_ASSERT(GetPath() == Path::kHostRenderTargets);
+ 
++  if (EnLogTransfers()) {
++    ++en_transfer_log_.calls;
++    const auto now = std::chrono::steady_clock::now();
++    if (en_transfer_log_.since == std::chrono::steady_clock::time_point()) {
++      en_transfer_log_.since = now;
++    } else if (now - en_transfer_log_.since >= std::chrono::seconds(5)) {
++      const auto& l = en_transfer_log_;
++      REXGPU_INFO(
++          "TRANSFERS 5 s: {} calls; colour {} transfers, {} rectangles, {} pixels; depth {} "
++          "transfers, {} rectangles, {} pixels; stencil-bit {} transfers, {} rectangles, {} "
++          "pixels (guest pixels, each stencil-bit transfer is drawn 8 times)",
++          l.calls, l.transfers[0], l.rectangles[0], l.pixels[0], l.transfers[1], l.rectangles[1],
++          l.pixels[1], l.transfers[2], l.rectangles[2], l.pixels[2]);
++      en_transfer_log_ = EnTransferLog();
++      en_transfer_log_.since = now;
++    }
++  }
++
+   const gpu::vulkan::VulkanDevice* const vulkan_device = command_processor_.GetVulkanDevice();
+   u64 current_submission = command_processor_.GetCurrentSubmission();
+   DeferredCommandBuffer& command_buffer = command_processor_.GetDeferredCommandBuffer();
+@@ -4658,14 +4715,23 @@ void VulkanRenderTargetCache::PerformTransfersAndResolveClears(
+         if (!transfer_rectangle_write_ptr) {
+           continue;
+         }
++        const size_t transfer_log_kind = static_cast<size_t>(transfer_mode_info.output);
+         for (auto it_merged = it_merged_first; it_merged <= it_merged_last; ++it_merged) {
+           Transfer::Rectangle transfer_invocation_rectangles[Transfer::kMaxRectanglesWithCutout];
+           u32 transfer_invocation_rectangle_count = it_merged->transfer.GetRectangles(
+               dest_rt_key.base_tiles, dest_pitch_tiles, dest_rt_key.msaa_samples, dest_is_64bpp,
+               transfer_invocation_rectangles, resolve_clear_rectangle);
+           REX_ASSERT(transfer_invocation_rectangle_count != 0);
++          if (EnLogTransfers()) {
++            ++en_transfer_log_.transfers[transfer_log_kind];
++            en_transfer_log_.rectangles[transfer_log_kind] += transfer_invocation_rectangle_count;
++          }
+           for (u32 j = 0; j < transfer_invocation_rectangle_count; ++j) {
+             const Transfer::Rectangle& transfer_rectangle = transfer_invocation_rectangles[j];
++            if (EnLogTransfers()) {
++              en_transfer_log_.pixels[transfer_log_kind] +=
++                  u64(transfer_rectangle.width_pixels) * transfer_rectangle.height_pixels;
++            }
+             f32 transfer_rectangle_x0 =
+                 -1.0f + static_cast<f32>(transfer_rectangle.x_pixels) * pixels_to_ndc_x;
+             f32 transfer_rectangle_y0 =
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index 393611a..3e9c1a6 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -19,6 +19,7 @@
+ #include <atomic>
+ #include <chrono>
+ #include <cstdio>
++#include <cstdlib>
+ #include <filesystem>
+ #include <mutex>
+ #include <system_error>
+@@ -3255,6 +3256,24 @@ bool VulkanPipelineCache::CreatePipeline(const PipelineCreationArguments& creati
+         creation_arguments.tessellation_patch_control_points, description.render_pass_key.key,
+         static_cast<u32>(use_dynamic_rendering));
+   }
++  static const bool en_log_pipelines = [] {
++    const char* v = std::getenv("EN_LOG_PIPELINES");
++    return v && v[0] == '1';
++  }();
++  if (en_log_pipelines) {
++    // EN_LOG_PIPELINES=1: one line per guest pipeline, to match handles in validation messages.
++    REXGPU_INFO(
++        "PIPELINE created 0x{:016X}: guest{} (vs={:016X}, ps={:016X}, topo={}, "
++        "render_pass_key=0x{:08X}), stencil {}, result {}",
++        u64(pipeline), creating_placeholder ? " placeholder" : "",
++        creation_arguments.vertex_shader->GetShader().GetUcodeDataHash(),
++        creation_arguments.pixel_shader
++            ? creation_arguments.pixel_shader->GetShader().GetUcodeDataHash()
++            : 0,
++        static_cast<u32>(description.primitive_topology), description.render_pass_key.key,
++        edram_fragment_shader_interlock ? "all static (FSI)" : "dynamic",
++        static_cast<i32>(create_result));
++  }
+   bool was_placeholder =
+       creation_arguments.pipeline->second.is_placeholder.load(std::memory_order_acquire);
+   VkPipeline old_pipeline =
+@@ -3372,8 +3391,16 @@ void VulkanPipelineCache::ProcessDeferredPipelineDestructions(bool force_all) {
+   const gpu::vulkan::VulkanDevice* const vulkan_device = command_processor_.GetVulkanDevice();
+   const gpu::vulkan::VulkanDevice::Functions& dfn = vulkan_device->GetFunctions();
+   const VkDevice device = vulkan_device->GetDevice();
++  static const bool en_log_pipelines = [] {
++    const char* v = std::getenv("EN_LOG_PIPELINES");
++    return v && v[0] == '1';
++  }();
+   for (VkPipeline pipeline : pipelines_to_destroy) {
+     if (pipeline != VK_NULL_HANDLE) {
++      if (en_log_pipelines) {
++        REXGPU_INFO("PIPELINE destroyed 0x{:016X}: replaced placeholder (completed submission {})",
++                    u64(pipeline), completed_submission);
++      }
+       dfn.vkDestroyPipeline(device, pipeline, nullptr);
+     }
+   }

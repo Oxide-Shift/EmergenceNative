@@ -1,0 +1,80 @@
+Subject: EN_MSAA_CLEAR_QUAD_COMBINED: colour + depth clear rectangles on a 4x view drawn single sample
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-05. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The titles clear by drawing one rectangle on a 4x MSAA view of a single-sample buffer
+ (Judgment's frame trace: about 45 of 135 passes; Gears 1: before each shadowed light's
+ projections, the screen-sized light attenuation buffer is cleared this way, colour and depth
+ together). gpu.xenos.msaa_clear_quad_direct redraws depth-only, stencil-only and colour-only
+ rectangles into the single sample target, so they need no 4x render target and no ownership
+ transfers; a rectangle writing colour and depth together still went the long way. With
+ EN_MSAA_CLEAR_QUAD_COMBINED=1 (default off) those are redrawn too, under the same conditions
+ (every sample gets one value: depth test always, stencil always with zero or replace, no 4x
+ target owning either range). Log "EN msaa clear quads 5 s". For Gears 1's one-frame light
+ dropout in chapter 39 (a lost clear would leave the previous light's mask). PC, Gears 3 Abandon
+ Ship: 60-90 such rectangles in 5 s taken, picture right.
+diff --git a/src/gpu/xenos/pipeline/render_target/cache.cpp b/src/gpu/xenos/pipeline/render_target/cache.cpp
+index 31bc94a..de3fc21 100644
+--- a/src/gpu/xenos/pipeline/render_target/cache.cpp
++++ b/src/gpu/xenos/pipeline/render_target/cache.cpp
+@@ -1139,9 +1139,18 @@ bool RenderTargetCache::IsMsaaClearQuadForSingleSample(
+   // only render target 0, without depth or stencil, and only when the caller says the pixel
+   // shader does not depend on the pixel position, as the redraw has twice the resolution.
+   const bool color_quad = normalized_color_mask != 0;
++  // SDK 0135, EN_MSAA_CLEAR_QUAD_COMBINED=1 (default off): a rectangle that writes colour and
++  // depth or stencil together (Gears 1's light attenuation buffer clear, Judgment's helper
++  // passes) is redrawn into the single sample targets as well; each written value still has to be
++  // the same for every sample (depth test always, stencil always with zero or replace).
++  static const bool en_combined = [] {
++    const char* v = std::getenv("EN_MSAA_CLEAR_QUAD_COMBINED");
++    return v && v[0] == '1';
++  }();
+   if (color_quad) {
+     if (!allow_color_quad || (normalized_color_mask & ~static_cast<u32>(0b1111)) ||
+-        normalized_depth_control.z_enable || normalized_depth_control.stencil_enable) {
++        (!en_combined &&
++         (normalized_depth_control.z_enable || normalized_depth_control.stencil_enable))) {
+       return false;
+     }
+   }
+@@ -1279,6 +1288,40 @@ bool RenderTargetCache::IsMsaaClearQuadForSingleSample(
+       }
+     }
+   }
++  // SDK 0135: a combined rectangle also writes depth; the same holds for the depth buffer.
++  if (color_quad && (normalized_depth_control.z_enable || normalized_depth_control.stencil_enable)) {
++    auto rb_depth_info = regs.Get<xenos::reg::RB_DEPTH_INFO>();
++    RenderTargetKey depth_msaa;
++    depth_msaa.pitch_tiles_at_32bpp = pitch_tiles_at_32bpp;
++    depth_msaa.msaa_samples = xenos::MSAASamples::k4X;
++    depth_msaa.base_tiles = rb_depth_info.depth_base;
++    depth_msaa.is_depth = 1;
++    depth_msaa.resource_format = static_cast<u32>(rb_depth_info.depth_format);
++    const u32 depth_end = rb_depth_info.depth_base + ((end_tiles >> (is_64bpp ? 1 : 0)));
++    if (depth_end > xenos::kEDRAMTileCount) {
++      return false;
++    }
++    u32 extent_start = rb_depth_info.depth_base + (start_tiles >> (is_64bpp ? 1 : 0));
++    auto it = ownership_ranges_.upper_bound(extent_start);
++    if (it != ownership_ranges_.begin()) {
++      --it;
++    }
++    for (; it != ownership_ranges_.end() && it->first < depth_end; ++it) {
++      if (it->second.end_tiles > extent_start && it->second.render_target == depth_msaa) {
++        return false;
++      }
++    }
++    static u64 en_combined_quads = 0;
++    static auto en_logged = std::chrono::steady_clock::now();
++    ++en_combined_quads;
++    const auto now = std::chrono::steady_clock::now();
++    if (now - en_logged >= std::chrono::seconds(5)) {
++      REXGPU_INFO("EN msaa clear quads 5 s: {} colour + depth/stencil rectangles drawn single sample",
++                  en_combined_quads);
++      en_combined_quads = 0;
++      en_logged = now;
++    }
++  }
+ 
+   return true;
+ }
