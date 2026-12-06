@@ -164,7 +164,8 @@ public final class Gow3Addons {
                 File out = new File(staging, e.path);
                 File parent = out.getParentFile();
                 if (parent != null) parent.mkdirs();
-                try (OutputStream stream = new BufferedOutputStream(new FileOutputStream(out), 1 << 16)) {
+                FileOutputStream file = new FileOutputStream(out);
+                try (OutputStream stream = new BufferedOutputStream(file, 1 << 16)) {
                     boolean whole = reader.extract(e, stream, new StfsReader.Progress() {
                         @Override public boolean wrote(int bytes) {
                             done[0] += bytes;
@@ -182,6 +183,8 @@ public final class Gow3Addons {
                         deleteTree(staging);
                         return;
                     }
+                    stream.flush();
+                    PageCache.written(file);   // to storage file by file (the low-memory killer, 2026-12-06)
                 }
                 count[0]++;
             }

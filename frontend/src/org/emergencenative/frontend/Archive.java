@@ -105,12 +105,16 @@ final class Archive implements Closeable {
         long done = 0, shown = 0;
         try (InputStream in = open(e); FileOutputStream out = new FileOutputStream(dest)) {
             byte[] buf = new byte[1 << 20];
+            long unsynced = 0;
             for (int k; (k = in.read(buf)) > 0; ) {
                 if (p.cancelled()) throw new Install.Problem(T.t("Stopped. Your file is unchanged."));
                 out.write(buf, 0, k);
                 done += k;
                 if (done - shown > (8L << 20)) { shown = done; p.at(base + done, total); }
+                // To storage as it goes (PageCache: the low-memory killer, 2026-12-06).
+                if ((unsynced += k) >= org.emergencenative.host.PageCache.STEP) { org.emergencenative.host.PageCache.written(out); unsynced = 0; }
             }
+            org.emergencenative.host.PageCache.written(out);
         }
         if (e.size >= 0 && done != e.size) throw new IOException(e.name + " ended early: the archive may be incomplete");
         p.at(base + done, total);

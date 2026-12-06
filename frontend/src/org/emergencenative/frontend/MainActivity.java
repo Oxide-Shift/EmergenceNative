@@ -106,6 +106,7 @@ public final class MainActivity extends Activity {
         }
         Ui.init(this);
         Journal.open(this);
+        if (!getIntent().hasExtra("demo")) { Install.sweepLeftovers(this); Install.fillAchievementLists(this); }
         GameArt.changed = () -> { if (!isFinishing() && !isDestroyed()) { refresh(); maybeAskSteamGridKey(); } };
         GameArt.load(this);
         if (!getIntent().hasExtra("demo")) BrandKit.firstStart(this);

@@ -210,7 +210,7 @@ final class Install {
         Thread t = new Thread(() -> {
             try {
                 w.run(app, g, source, j);
-                if (!preview) Games.forgetSizes(app, g);
+                if (!preview) { Games.forgetSizes(app, g); fillAchievementLists(app); }
                 if (j.cancel) j.stopped = true; else j.done = true;
             } catch (Problem e) {
                 j.error = e.getMessage();
@@ -275,6 +275,105 @@ final class Install {
         GameArt.load(app);
         Games.forgetSizes(app, g);
         return freed;
+    }
+
+    // ---- Achievement lists ----
+
+    /**
+     * Every installed game's achievement list (names, texts, icons) read from its own default.xex when it has none
+     * yet, on a background thread: on each start and after each install. Until 2026-12-06 only the Gears 3 install
+     * wrote it, so the other games' walls (and the lower screen with them) stayed empty until each game first ran
+     * (owner: "That menu needs to be full when we first look in"). The game's engine replaces it with the title
+     * update's list later, as before. Nothing is written for a game that already has one.
+     */
+    static void fillAchievementLists(Context c) {
+        final Context app = c.getApplicationContext();
+        new Thread(() -> {
+            int filled = 0;
+            for (Games.Game g : Games.ALL) {
+                java.io.File root = Games.home(app, g);
+                java.io.File xex = root == null ? null : new java.io.File(root, "game/default.xex");
+                if (xex == null || !xex.isFile()) continue;
+                try {
+                    int n = org.emergencenative.host.AchievementCatalog.write(xex, Saves.titleId(g), new java.io.File(root, "achievements"), 1);
+                    if (n > 0) { filled++; Journal.note("achievements", g.id + ": " + n + " read from the game's files"); }
+                } catch (Exception | LinkageError e) {
+                    Journal.note("achievements", g.id + ": list not read: " + e);
+                }
+            }
+            if (filled > 0) new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                MainActivity a = MainActivity.live;
+                if (a != null && !a.isFinishing()) a.refreshSoon();
+            });
+        }, "achievement-lists").start();
+    }
+
+    // ---- After the process was killed mid-install ----
+
+    private static boolean swept;
+
+    /**
+     * Once per process, before any install can start: an install whose process was killed (Android's low-memory
+     * killer, 2026-12-06, mid-copy from a microSD card) never ran its own clean-up, so its staging folders (up to a
+     * whole game) stay on storage. They are renamed aside here at once (fast, so a new install cannot trip over
+     * them) and deleted on a background thread. A swap cut off halfway (old folder moved aside, new one not yet in
+     * place) is put back. Both storage places are looked at, device and microSD card.
+     */
+    static void sweepLeftovers(Context c) {
+        if (swept) return;
+        swept = true;
+        Job j = job;
+        if (j != null && j.running()) return;
+        final java.util.List<java.io.File> trash = new java.util.ArrayList<>();
+        for (java.io.File ext : c.getExternalFilesDirs(null)) {
+            if (ext == null) continue;
+            for (Games.Game g : Games.ALL) {
+                java.io.File root = new java.io.File(ext, g.id);
+                if (!root.isDirectory()) continue;
+                for (String name : new String[]{"game", "update"}) {
+                    java.io.File now = new java.io.File(root, name), old = new java.io.File(root, name + ".previous");
+                    if (!old.exists()) continue;
+                    if (!now.exists() && old.renameTo(now)) Journal.note("install clean-up", g.id + ": put back " + name + " from an install cut off while swapping");
+                    else aside(old, trash);
+                }
+                aside(new java.io.File(root, "game.installing"), trash);
+                aside(new java.io.File(root, "update.installing"), trash);
+                aside(new java.io.File(root, "en_hashes.txt.installing"), trash);
+                aside(new java.io.File(root, "game/default.xexp.installing"), trash);
+                java.io.File[] kids = root.listFiles();   // left by a clean-up that was itself cut off
+                if (kids != null) for (java.io.File k : kids) if (k.getName().endsWith(".stale")) trash.add(k);
+                stagedAddons(new java.io.File(root, "user"), trash, 0);   // an add-on (RAAM's Shadow) cut off mid-install
+            }
+            java.io.File[] top = ext.listFiles();   // an add-on's zip cut off while unpacking (Addons)
+            if (top != null) for (java.io.File k : top)
+                if (k.getName().startsWith("addon-") && (k.getName().endsWith(".unpacking") || k.getName().endsWith(".stale"))) aside(k, trash);
+        }
+        if (trash.isEmpty()) return;
+        new Thread(() -> {
+            long freed = 0;
+            for (java.io.File f : trash) freed += wipe(f);
+            Journal.note("install clean-up", "removed what an interrupted install left: " + trash.size() + " item(s), " + (freed >> 20) + " MB");
+        }, "install-clean-up").start();
+    }
+
+    /** Add-on staging folders (Gow3Addons: user/.../00000002/&lt;id&gt;.installing), a few levels down. */
+    private static void stagedAddons(java.io.File dir, java.util.List<java.io.File> trash, int depth) {
+        if (depth > 5) return;
+        java.io.File[] kids = dir.listFiles();
+        if (kids == null) return;
+        for (java.io.File k : kids) {
+            if (!k.isDirectory() || java.nio.file.Files.isSymbolicLink(k.toPath())) continue;
+            if (k.getName().endsWith(".installing")) aside(k, trash);
+            else if (k.getName().endsWith(".stale")) trash.add(k);
+            else stagedAddons(k, trash, depth + 1);
+        }
+    }
+
+    private static void aside(java.io.File f, java.util.List<java.io.File> trash) {
+        if (f.getName().endsWith(".stale")) { trash.add(f); return; }
+        if (!f.exists()) return;
+        java.io.File to = new java.io.File(f.getParentFile(), f.getName() + "." + System.currentTimeMillis() + ".stale");
+        trash.add(f.renameTo(to) ? to : f);
     }
 
     private static long wipe(java.io.File f) {

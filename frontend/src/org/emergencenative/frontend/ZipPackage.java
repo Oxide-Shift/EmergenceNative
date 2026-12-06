@@ -109,13 +109,16 @@ final class ZipPackage {
                     out.write(h, 0, got);
                     done += got;
                     byte[] buf = new byte[1 << 20];
-                    long shown = 0;
+                    long shown = 0, unsynced = 0;
                     for (int k; (k = in.read(buf)) > 0; ) {
                         if (p.cancelled()) throw new Install.Problem(T.t("Stopped. Your file is unchanged."));
                         out.write(buf, 0, k);
                         done += k;
                         if (done - shown > (8L << 20)) { shown = done; p.at(done, Math.max(total, done)); }
+                        // To storage as it goes (PageCache: the low-memory killer, 2026-12-06).
+                        if ((unsynced += k) >= org.emergencenative.host.PageCache.STEP) { org.emergencenative.host.PageCache.written(out); unsynced = 0; }
                     }
+                    org.emergencenative.host.PageCache.written(out);
                 }
                 p.at(done, done);
                 return;

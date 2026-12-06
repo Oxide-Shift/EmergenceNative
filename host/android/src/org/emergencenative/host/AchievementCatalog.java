@@ -29,7 +29,7 @@ import javax.crypto.Cipher;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
-final class AchievementCatalog {
+public final class AchievementCatalog {
     private static final int OPT_RESOURCE_INFO = 0x000002FF;
     private static final int OPT_FILE_FORMAT_INFO = 0x000003FF;
     // The retail XEX2 key (the same as the SDK's filesystem/xex.cpp).
@@ -45,7 +45,7 @@ final class AchievementCatalog {
      * there already. language: the Xbox language id of the texts (1 English). Returns the number of
      * achievements written, 0 when there was nothing to write; throws when the file cannot be read.
      */
-    static int write(File xex, String titleId, File outRoot, int language) throws IOException {
+    public static int write(File xex, String titleId, File outRoot, int language) throws IOException {
         File folder = new File(outRoot, titleId.toUpperCase(java.util.Locale.ROOT));
         if (new File(folder, "catalog.json").isFile()) {
             return 0;
@@ -111,8 +111,8 @@ final class AchievementCatalog {
         int infoSize = b.getInt(format);
         int encryption = b.getShort(format + 4) & 0xFFFF;
         int compression = b.getShort(format + 6) & 0xFFFF;
-        if (encryption > 1 || compression > 1) {
-            return null;  // LZX, or an unknown kind: the engine writes the list at the first start
+        if (encryption > 1 || compression > 2) {
+            return null;  // an unknown kind: the engine writes the list at the first start
         }
         Cipher cipher = null;
         if (encryption == 1) {
@@ -134,6 +134,31 @@ final class AchievementCatalog {
         if (compression == 0) {
             int length = (int) Math.min(file.length - headerSize, need) & ~15;
             run(cipher, file, in, length, image, 0);
+        } else if (compression == 2) {
+            // "Normal" (LZX, Gears of War 1): the whole stream decrypted, then a chain of blocks, each starting
+            // with the next block's size and hash, its data in chunks with a 16-bit size, a zero size ending it.
+            int window = b.getInt(format + 8);
+            int blockSize = b.getInt(format + 12);
+            byte[] data = new byte[(file.length - headerSize) & ~15];
+            run(cipher, file, headerSize, data.length, data, 0);
+            java.io.ByteArrayOutputStream packed = new java.io.ByteArrayOutputStream(data.length);
+            int p = 0;
+            for (int guard = 0; blockSize != 0 && guard < 100000; guard++) {
+                if (blockSize < 24 || p + (long) blockSize > data.length) throw new IOException("a compressed block is outside the file");
+                int next = ByteBuffer.wrap(data, p, 4).order(ByteOrder.BIG_ENDIAN).getInt();
+                int q = p + 24, blockEnd = p + blockSize;
+                while (q + 2 <= blockEnd) {
+                    int chunk = (data[q] & 0xFF) << 8 | (data[q + 1] & 0xFF);
+                    q += 2;
+                    if (chunk == 0) break;
+                    if (q + chunk > blockEnd) throw new IOException("a compressed chunk is outside its block");
+                    packed.write(data, q, chunk);
+                    q += chunk;
+                }
+                p = blockEnd;
+                blockSize = next;
+            }
+            image = XexLzx.decompress(packed.toByteArray(), (int) need, imageSize & 0xFFFFFFFFL, window);
         } else {
             int blocks = (infoSize - 8) / 8;
             for (int n = 0; n < blocks && out < need; ++n) {

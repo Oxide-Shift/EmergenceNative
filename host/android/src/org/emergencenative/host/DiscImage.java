@@ -46,9 +46,13 @@ public final class DiscImage implements Closeable {
     private final FileChannel ch;
     private final long base;
 
-    private DiscImage(Closeable owner, FileChannel ch) throws IOException {
+    /** The image's descriptor, for dropping what the read-ahead has read from memory (PageCache). */
+    private final java.io.FileDescriptor fd;
+
+    private DiscImage(Closeable owner, FileChannel ch, java.io.FileDescriptor fd) throws IOException {
         this.owner = owner;
         this.ch = ch;
+        this.fd = fd;
         long found = -1;
         for (long p : PARTITIONS) if (magicAt(p + 32L * SECTOR)) { found = p; break; }
         if (found < 0) { close(); throw new IOException("not an Xbox disc image"); }
@@ -64,13 +68,13 @@ public final class DiscImage implements Closeable {
         if (fd == null) throw new IOException("the disc image could not be opened");
         FileInputStream in = new FileInputStream(fd.getFileDescriptor());
         Closeable both = () -> { try { in.close(); } finally { fd.close(); } };
-        return new DiscImage(both, in.getChannel());
+        return new DiscImage(both, in.getChannel(), fd.getFileDescriptor());
     }
 
     /** A disc image on a path (tools, tests, a file: address). */
     public static DiscImage open(File file) throws IOException {
         FileInputStream in = new FileInputStream(file);
-        return new DiscImage(in, in.getChannel());
+        return new DiscImage(in, in.getChannel(), in.getFD());
     }
 
     /**
@@ -175,6 +179,7 @@ public final class DiscImage implements Closeable {
                             if (k <= 0) throw new IOException("the disc image ends early: it may be incomplete");
                         }
                         got = n;
+                        PageCache.read(fd, f.offset + pos, got);   // copied once, never read again
                         pos += got;
                         full.put(new Object[]{b, got});
                     }

@@ -199,12 +199,15 @@ public final class Gow2InstallCore {
             if (!parent.isDirectory() && !parent.mkdirs()) throw new IOException("cannot create " + parent);
             CRC32 crc = new CRC32();
             long size = 0;
-            try (InputStream in = source.open(e); OutputStream o = new FileOutputStream(out)) {
+            try (InputStream in = source.open(e); FileOutputStream o = new FileOutputStream(out)) {
+                long unsynced = 0;
                 for (int n; (n = in.read(buffer)) > 0; ) {
                     o.write(buffer, 0, n);
                     crc.update(buffer, 0, n);
                     size += n;
                     done += n;
+                    // To storage and out of memory as it goes (PageCache: the low-memory killer, 2026-12-06).
+                    if ((unsynced += n) >= PageCache.STEP) { PageCache.written(o); unsynced = 0; }
                     long now = System.nanoTime();
                     if (now - last > 100_000_000L) {
                         last = now;
@@ -212,6 +215,8 @@ public final class Gow2InstallCore {
                         if (sink.cancelled()) return;
                     }
                 }
+                PageCache.written(o);
+                PageCache.readAll(in);
             }
             if (size != e.size)
                 throw new InstallProblem("copy_read", "A file changed or could not be read completely while copying: " + e.path, e.path);
@@ -271,6 +276,7 @@ public final class Gow2InstallCore {
                         if (sink.cancelled()) return;
                     }
                 }
+                PageCache.readAll(in);   // checked once, not needed in memory
             }
             if (size != c.size || crc.getValue() != c.crc)
                 throw new InstallProblem("verify_failed", "A copied file did not read back correctly (" + c.file.getName()

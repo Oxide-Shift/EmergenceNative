@@ -4,7 +4,7 @@
 
 **Play the four Xbox 360 *Gears of War* campaigns natively on Android.** Start at the prison with Marcus and Dom, jump straight into *Gears 3*, or take Kilo Squad through *Judgment*. One app holds whichever games you choose. On a Thor, the firefight fills the upper screen. The lower one stays dark until you want it.
 
-**[Quick start](#quick-start)** · [Getting started](#getting-started) · [The four campaigns](#the-four-campaigns) · [Why play natively?](#why-play-natively) · [Performance on the Thor](#performance-on-the-ayn-thor) · [First start, step by step](#first-start-step-by-step) · [Saves and backups](#your-checkpoints-achievements-and-backups) · [FAQ](#faq) · [Roadmap](#on-the-roadmap)
+**[Quick start](#quick-start)** · [Getting started](#getting-started) · [The four campaigns](#the-four-campaigns) · [Why play natively?](#why-play-natively) · [Performance on the Thor](#performance-on-the-ayn-thor) · [First start, step by step](#first-start-step-by-step) · [One screen or two](#playing-on-one-screen) · [Saves and backups](#your-checkpoints-achievements-and-backups) · [FAQ](#faq) · [Roadmap](#on-the-roadmap)
 
 <p align="center"><img src="docs/screenshots/thor-two-screens-library.jpg" width="560" alt="Emergence Native on both screens of an AYN Thor: Gears of War's artwork with Play now on the upper screen, and the four campaigns as cards on the lower screen."></p>
 <p align="center"><sub>Emergence Native on an AYN Thor: the game you pick fills the upper screen, and all four campaigns wait on the lower one.</sub></p>
@@ -28,7 +28,7 @@ That’s it. Updates arrive inside the app from then on. More detail is in [Gett
 | 🎮 **Four campaigns, one app** | *Gears of War*, *2*, *3* (with *RAAM’s Shadow*) and *Judgment*. Install only the ones you want. |
 | ⚡ **Native ARM64 code** | Each game’s PowerPC code is translated ahead of time, not emulated while you play. |
 | 🔎 **Finds your files for you** | Disc images, extracted folders and title updates on the device or microSD card, even inside `.zip` and `.7z`. |
-| 🖥️ **Built for two screens** | On a Thor the game fills the top screen; the lower one holds the menus and sleeps while you play. Phones work in landscape. |
+| 🖥️ **One screen or two** | On a Thor the game fills the top screen; the lower one holds the menus and sleeps while you play. Phones and single-screen handhelds get the same launcher on one landscape screen ([see it](#playing-on-one-screen)). |
 | 💾 **Backups that look after themselves** | Saves, checkpoints, achievements, launcher settings and each game’s own options, copied a few seconds after they change. |
 | 🔄 **Updates inside the app** | Game code, engine and graphics driver update by themselves, each signed and each with a one-step rollback. |
 | 🏆 **Achievements** | A medal pops over the action, and the hub gathers all four campaigns. |
@@ -117,8 +117,20 @@ Choose a game card on the lower display and its artwork fills the upper one. Ope
 
 <p align="center"><img src="docs/screenshots/gears-3-title.jpg" width="70%" alt="Gears of War 3 title screen on the upper display."></p>
 <p align="center"><sub>Gears 3 at its title screen on a Thor.</sub></p>
-
 **Without letting go of the controller**, hold **Select** and move the right stick to change brightness, or hold **Select** and tap the bumpers for volume. Game rumble also works through the Thor’s own vibration motor. Switching apps or putting the device to sleep pauses the game. To finish for the day, reach a checkpoint and choose **End session**.
+
+## Playing on one screen
+
+No second screen? Emergence Native runs the same on phones and single-screen handhelds. You get the same library, walkthrough, settings and backups, laid out on one landscape display. The game fills the screen, and **Guide** or **Back** brings up the session controls over it. You'll need a controller for now; touch controls are on the roadmap.
+
+<table>
+<tr>
+<td width="33%" align="center"><img src="docs/screenshots/phone/welcome.jpg" alt="The first-start walkthrough on a single landscape screen: Welcome to Delta, step 1, with A Next and B Back."></td>
+<td width="33%" align="center"><img src="docs/screenshots/phone/library.jpg" alt="The Library on a single landscape screen: Gears of War 3's artwork with Play now, and the four campaigns as cards below."></td>
+<td width="33%" align="center"><img src="docs/screenshots/phone/settings.jpg" alt="Settings on a single landscape screen: updates, player name, language, interface and privacy options."></td>
+</tr>
+</table>
+<p align="center"><sub>The launcher on a 2400×1080 phone-sized screen, captured in the Android emulator with sample game data. So far the Thor is the only real device we've tested, so reports from phone players help a lot.</sub></p>
 
 ## Your checkpoints, achievements and backups
 

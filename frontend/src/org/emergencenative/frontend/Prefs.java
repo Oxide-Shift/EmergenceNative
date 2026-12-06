@@ -6,6 +6,32 @@ import android.content.SharedPreferences;
 
 /** The frontend's own preferences. Games keep their own files, saves and settings. */
 final class Prefs {
+    /**
+     * Developer reset, for filming or testing the first start without reinstalling games: when the file
+     * first-run-again sits in the app's external files folder (only adb or the app itself can write there), every
+     * launcher setting and folder grant goes, as "clear data" would, but games, saves, packs and pictures stay.
+     * Runs from App.onCreate, before any screen or the settings backup watcher (which would otherwise copy the
+     * emptied settings over the player's backup). The file is deleted first, so it happens once.
+     *
+     *   adb shell "echo > /storage/emulated/0/Android/data/org.emergencenative.frontend/files/first-run-again"
+     */
+    static void firstRunAgainIfAsked(Context c) {
+        java.io.File ext = c.getExternalFilesDir(null);
+        java.io.File flag = ext == null ? null : new java.io.File(ext, "first-run-again");
+        if (flag == null || !flag.isFile() || !flag.delete()) return;
+        // Folder grants first (backup folder, game folders): nothing can be written to them from here on.
+        android.content.ContentResolver r = c.getContentResolver();
+        for (android.content.UriPermission p : r.getPersistedUriPermissions()) {
+            try { r.releasePersistableUriPermission(p.getUri(), (p.isReadPermission() ? android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION : 0)
+                    | (p.isWritePermission() ? android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION : 0)); }
+            catch (SecurityException ignored) {}
+        }
+        String[] names = new java.io.File(c.getApplicationInfo().dataDir, "shared_prefs").list();
+        if (names != null) for (String n : names)
+            if (n.endsWith(".xml")) c.getSharedPreferences(n.substring(0, n.length() - 4), Context.MODE_PRIVATE).edit().clear().commit();
+        android.util.Log.i("EmergenceNative", "first run again: settings and folder grants cleared, games kept");
+    }
+
     static final String LAST_GAME = "lastGame";
     /** The launcher version code the update prompt was last put off for, and when ("Later" waits a few days per version). */
     static final String UPDATE_LATER_CODE = "updateLaterCode", UPDATE_LATER_AT = "updateLaterAt";
