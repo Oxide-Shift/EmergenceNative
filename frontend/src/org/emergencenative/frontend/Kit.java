@@ -126,6 +126,8 @@ final class Kit {
     }
 
     /** A state with its own dot; the dot breathes while something is happening. */
+    static final String INSTALL_PCT = "status:install";
+
     static LinearLayout status(Context c, String label, int color, boolean busy) {
         LinearLayout l = new LinearLayout(c);
         l.setGravity(Gravity.CENTER_VERTICAL);
@@ -133,6 +135,9 @@ final class Kit {
         l.addView(d, new LinearLayout.LayoutParams(Ui.dp(14), Ui.dp(14)));
         TextView t = Ui.medium(c, label, 15, Ui.TEXT);
         t.setPadding(Ui.dp(8), 0, 0, 0);
+        // An install's percentage, kept current on both screens by MainActivity's install tick (one install runs at
+        // a time, so every such label is that install's).
+        if (label.equals(T.t("Installing")) || label.startsWith(T.t("Installing · "))) t.setTag(INSTALL_PCT);
         l.addView(t);
         return l;
     }

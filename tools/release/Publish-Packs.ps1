@@ -90,7 +90,15 @@ for f in *; do case " index.json index.json.sig index.prev.json index.prev.json.
 rm -rf $staging
 ls -la $remote
 "@
-$script -replace "`r", '' | ssh -o BatchMode=yes $Ssh 'bash -s'
+# Sent as a file, not piped: Windows PowerShell pipes text to ssh with a byte-order mark and CRLF line ends,
+# which broke `set -e` and the last line on the first publish (2026-12-06; the switch itself went through).
+$local = Join-Path $env:TEMP "en-publish-$PID.sh"
+[IO.File]::WriteAllText($local, ($script -replace "`r", ''), (New-Object System.Text.UTF8Encoding $false))
+scp -o BatchMode=yes $local "${Ssh}:/var/lib/emergence-packs/publish.sh"
+$sent = $LASTEXITCODE
+Remove-Item $local -ErrorAction SilentlyContinue
+if ($sent) { throw 'Could not send the switch script; the new files wait in staging, nothing was switched.' }
+ssh -o BatchMode=yes $Ssh 'bash /var/lib/emergence-packs/publish.sh; s=$?; rm -f /var/lib/emergence-packs/publish.sh; exit $s'
 if ($LASTEXITCODE) { throw 'Switching on the server failed; check the folder by hand.' }
 
 # 4. Read it back the way the app does.

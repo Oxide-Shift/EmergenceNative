@@ -60,6 +60,38 @@ public final class MainActivity extends Activity {
     };
     void updateBadgeNow() { updateBadge(); }
 
+    /**
+     * While a game installs, its percentage on the card (lower screen) and on the stage (upper screen) is set once a
+     * second from the same reading. Before, each showed whatever it read when it was last drawn, so the two
+     * disagreed (a player's first install, 2026-12-06: upper 13 %, lower 12 %) and neither moved on its own.
+     */
+    private final Runnable installTick = new Runnable() {
+        @Override public void run() {
+            if (isFinishing() || isDestroyed() || root == null) return;
+            Install.Job j = Install.job;
+            if (j != null && j.running() && !j.preview && games != null) {
+                games.forget();
+                String now = games.status(j.game).label();
+                setInstallLabels(root, now);
+                if (deckRoot != null) setInstallLabels(deckRoot, now);
+                if (stageHero != null) setInstallLabels(stageHero, now);
+            }
+            root.removeCallbacks(this);
+            root.postDelayed(this, 1000);
+        }
+    };
+
+    private static void setInstallLabels(View v, String label) {
+        if (v instanceof TextView && Kit.INSTALL_PCT.equals(v.getTag())) {
+            if (!label.contentEquals(((TextView) v).getText())) ((TextView) v).setText(label);
+            return;
+        }
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) setInstallLabels(g.getChildAt(i), label);
+        }
+    }
+
     void updateBadge() {
         if (updateBadge == null) return;
         int n = games.demo != null ? 0 : Packs.waiting(this);
@@ -1445,6 +1477,7 @@ public final class MainActivity extends Activity {
         // so the stage draws at its full rate again instead of holding a still frame until the next press.
         Ui.lastInput = android.os.SystemClock.uptimeMillis();
         Saves.catchUp(this);   // anything saved or unlocked while the launcher was away goes to the backup now
+        if (root != null) { root.removeCallbacks(installTick); root.post(installTick); }
         // Back from Android's file access page, switched on: the file step asks about RAAM's Shadow right away.
         if (tour != null && filesStep != null && Finder.allowed()) {
             filesStep.action = T.t("RAAM's Shadow?");
@@ -1528,6 +1561,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         if (live == this) live = null;
+        if (root != null) root.removeCallbacks(installTick);
         Journal.note("activity closed", isFinishing() ? "finishing" : "by the system");
         Net.unwatch(this);
         music.release();
