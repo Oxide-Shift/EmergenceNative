@@ -294,8 +294,8 @@ Simplified artwork	Gráficos simplificados
 No dust or film grain, fewer embers	Sem poeira nem granulado, menos brasas
 Menu music	Música do menu
 , kept quiet. Y on a controller switches it from anywhere	, em volume baixo. Pressione Y no controle em qualquer tela para ligar ou desligar a música
-Background animation	Animação de fundo
-How often the embers and the hover are drawn. Lower is easier on the battery; big moments always run smooth	Define a fluidez das brasas e do movimento do fundo. Valores mais baixos economizam bateria. As animações principais continuam fluidas
+Animation	Animação
+How smoothly the menus, scenes and embers move. 60 is smooth, 120 for screens that can; 30 and 15 are easier on the battery	Fluidez dos menus, das cenas e das brasas. 60 é fluido, 120 para telas compatíveis; 30 e 15 economizam bateria
 While playing	Durante o jogo
 Preview the in-game overlay	Prévia do painel no jogo
 Swings in over a game on the Home button or Back	Pressione Início ou Voltar durante o jogo para abrir o painel
@@ -711,3 +711,11 @@ Exactly what would be sent for your last session of the selected game	Os dados q
 No session of a minute or more to report yet.	Ainda não há uma sessão de pelo menos um minuto para gerar o relatório.
 The report could not be made: 	Não foi possível gerar o relatório: 
 Performance report	Relatório de desempenho
+Choose or create a backup folder	Escolher ou criar pasta de backup
+Confirm	Confirmar
+Backups go to:	Os backups vão para:
+Choose another folder	Escolher outra pasta
+Games we found install by themselves.	Os jogos encontrados se instalam sozinhos.
+We found a game but not its title update. Now is a good time to go and get it:	Encontramos um jogo, mas não a atualização de título dele. É uma boa hora para ir buscá-la:
+We found games but not their title updates. Now is a good time to go and get them:	Encontramos jogos, mas não as atualizações de título deles. É uma boa hora para ir buscá-las:
+Locate and provide your own. The game installs now either way and starts once its update is in: when you have it, press the game's card and choose it.	Encontre e forneça a sua. O jogo instala agora de qualquer forma e inicia quando a atualização estiver lá: quando tiver, toque no cartão do jogo e escolha-a.

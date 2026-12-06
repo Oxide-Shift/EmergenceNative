@@ -13,7 +13,7 @@ Variants: <name>: (chapter, engine-ini changes, extra launch settings, seconds o
 Output: tmp/gow2_fps_<time>.txt (this log), watch CSVs in the captures folder, game logs stay on the device
 (paths printed).
 """
-import re, subprocess, sys, threading, time
+import os, re, subprocess, sys, threading, time
 from pathlib import Path
 R = Path(__file__).resolve().parents[2]
 PY = sys.executable
@@ -321,6 +321,53 @@ VARIANTS = {
     # Cause hunt, lower priority: a push far beyond a rounding step, and only part of the static-world prepass out.
     "roam-land-fight-push64": ("save:20261205-010218@1", [], OCC_LOG + " --en.env=EN_PREPASS_DEPTH_PUSH=64 --en.env=EN_LOG_DEPTH_BIAS=1", 75),
     "roam-land-fight-zunder3k": ("save:20261205-010218@1", [], OCC_LOG + " --en.env=EN_SKIP_DEPTH_ONLY_UNDER=3000", 75),
+    # 2026-12-06, the line has OVER=10000 since set 2116; these put it back off (-1) or narrow it. The traced
+    # prepass ends with BF8A x6 (max 12,255), 16C1 x4 (4,272 / 56,490 / 19,098 / 5,244), BF8A x1 (10,242):
+    # OVER=10000 leaves out exactly that tail. 15000 leaves out two 16C1 draws, 40000 only the 56,490 one.
+    "roam-land-fight-zoff": ("save:20261205-010218@1", [], OCC_LOG + " --en.env=EN_SKIP_DEPTH_ONLY_OVER=-1", 75),
+    "roam-land-fight-z15k": ("save:20261205-010218@1", [], OCC_LOG + " --en.env=EN_SKIP_DEPTH_ONLY_OVER=15000", 75),
+    "roam-land-fight-z40k": ("save:20261205-010218@1", [], OCC_LOG + " --en.env=EN_SKIP_DEPTH_ONLY_OVER=40000", 75),
+    # SDK 0157 (Gears 3): "EN tdraw" lines for every draw with 56,490 indices and the draw after it; remedy off so
+    # the bar shows; 30,000 lines cover the whole fight (about 8 lines a frame over all passes)
+    "roam-land-fight-tdraw": ("save:20261205-010218@1", [], OCC_LOG + " --en.env=EN_SKIP_DEPTH_ONLY_OVER=-1"
+                              " --en.env=EN_TRACE_DRAW_IDX=56490,30000", 75),
+    # SDK 0159 (Gears 3): the same, plus per draw the float-constant hash as uploaded vs in the registers, c255.x
+    # (the bone stride) both ways, and the largest bone-index byte (offset 20 of each vertex): stale write or overrun
+    "roam-land-fight-tdraw2": ("save:20261205-010218@1", [], OCC_LOG + " --en.env=EN_SKIP_DEPTH_ONLY_OVER=-1"
+                               " --en.env=EN_TRACE_DRAW_IDX=56490,30000 --en.env=EN_TRACE_DRAW_BYTE=20", 75),
+    # SDK 0161 (set 1825): render-pass restarts, remedy off. fullbar: a restart at every draw (test only, costly);
+    # passbreak: a restart only before draws of the bar's depth-only vertex shader
+    "roam-land-fight-fullbar": ("save:20261205-010218@1", [], OCC_LOG + " --en.env=EN_SKIP_DEPTH_ONLY_OVER=-1"
+                                " --en.env=EN_FULL_BARRIERS=2", 75),
+    "roam-land-fight-passbreak": ("save:20261205-010218@1", [], OCC_LOG + " --en.env=EN_SKIP_DEPTH_ONLY_OVER=-1"
+                                  " --en.env=EN_PASS_BREAK_SHADER=16C1AFE183BD5C52", 75),
+    # restart before the static-world depth draws (one follows the bar's draw) / before the bar mesh's colour draw
+    "roam-land-fight-pbBF8A": ("save:20261205-010218@1", [], OCC_LOG + " --en.env=EN_SKIP_DEPTH_ONLY_OVER=-1"
+                               " --en.env=EN_PASS_BREAK_SHADER=BF8AD3FD7A465985", 75),
+    "roam-land-fight-pb7099": ("save:20261205-010218@1", [], OCC_LOG + " --en.env=EN_SKIP_DEPTH_ONLY_OVER=-1"
+                               " --en.env=EN_PASS_BREAK_SHADER=709923D07FA2DDD8", 75),
+    "roam-land-fight-pbboth": ("save:20261205-010218@1", [], OCC_LOG + " --en.env=EN_SKIP_DEPTH_ONLY_OVER=-1"
+                               " --en.env=EN_PASS_BREAK_SHADER=BF8AD3FD7A465985,709923D07FA2DDD8", 75),
+    # SDK 0163 (set 1924): end the render pass right after each draw of the bar's depth-only vertex shader
+    "roam-land-fight-pbafter": ("save:20261205-010218@1", [], OCC_LOG + " --en.env=EN_SKIP_DEPTH_ONLY_OVER=-1"
+                                " --en.env=EN_PASS_BREAK_AFTER=16C1AFE183BD5C52", 75),
+    # Check of the "after" remedy in place of OVER=10000 (full prepass back): Sinkhole walk, hospital opening (map 1,
+    # recorded for the pop scan) and a second cutscene
+    # (-pba: keyed to the bar's shader; -vo1: SDK 0164 generic rule, after every pixel-shader-less draw whose vertex
+    # shader indexes its float constants dynamically)
+    **{name + suffix: (chap, [], extra + " --en.env=EN_SKIP_DEPTH_ONLY_OVER=-1 " + switch, cool)
+       for name, chap, extra, cool in (("walk-sink", 28, OCC_LOG, 90),
+                                       ("cut-rec-map01", 1, "--en.env=EN_GOW2_CINEMATIC=log", 30),
+                                       ("cut-rec-map07", 7, "--en.env=EN_GOW2_CINEMATIC=log", 30),
+                                       ("roam-land-fight", "save:20261205-010218@1", OCC_LOG, 75))
+       for suffix, switch in (("-pba", "--en.env=EN_PASS_BREAK_AFTER=16C1AFE183BD5C52"),
+                              ("-vo1", "--en.env=EN_PASS_BREAK_AFTER_VONLY=1"))},
+    # SDK 0160: hash of the bone palette alone (prepass c9.., colour c12.., 225 registers) per matching draw
+    "roam-land-fight-tdraw3": ("save:20261205-010218@1", [], OCC_LOG + " --en.env=EN_SKIP_DEPTH_ONLY_OVER=-1"
+                               " --en.env=EN_TRACE_DRAW_IDX=56490,30000"
+                               " --en.env=EN_TRACE_DRAW_PAL=16C1AFE183BD5C52:9,709923D07FA2DDD8:12", 75),
+    "roam-land-fight-push64b": ("save:20261205-010218@1", [], OCC_LOG + " --en.env=EN_SKIP_DEPTH_ONLY_OVER=-1"
+                                " --en.env=EN_PREPASS_DEPTH_PUSH=64 --en.env=EN_LOG_DEPTH_BIAS=1", 75),
     # Texture pool 140 (as shipped) against 180 and the faster mip fade-in, recorded: judge by time to sharp, not by counts.
     "roam-land-tex180": ("save:20261205-010218@1", ["--engine", "[TextureStreaming]PoolSize=180"], OCC_LOG, 75),
     "roam-land-texfade": ("save:20261205-010218@1", ["--engine", "[Engine.Engine]MipLevelFadingInRate=3.0"], OCC_LOG, 75),
@@ -390,6 +437,27 @@ def sh(cmd):
     return tool(R / "tools/gow2_thor.py", "sh", cmd)
 
 
+ADB = Path(os.environ.get("LOCALAPPDATA", "")) / "Android/Sdk/platform-tools/adb.exe"  # the SDK's adb only
+TMP_CKPT = "/data/local/tmp/en_ckpt"
+
+
+def checkpoint_dir(stamp):
+    """The device's own checkpoint copy if it has one; else (a fresh install) the PC library's copy pushed to
+    files/gow2/en_ckpt, which the run removes at the end. The owner's checkpoint library is never written."""
+    if "yes" in sh(f"[ -d {F}/checkpoints/{stamp} ] && echo yes"):
+        return f"{F}/checkpoints/{stamp}"
+    src = R / "private/work/gow2-checkpoints" / f"gow2-{stamp}"
+    if not src.is_dir():
+        raise SystemExit(f"checkpoint {stamp} is neither on the device nor in {src}")
+    # adb push cannot write into Android/data (scoped storage); /data/local/tmp it can, and the shell copies from there
+    sh(f"rm -rf {TMP_CKPT}; mkdir -p {TMP_CKPT}")
+    subprocess.run([str(ADB), "-s", os.environ["EN_ADB_SERIAL"], "push", str(src), f"{TMP_CKPT}/{stamp}"],
+                   capture_output=True)
+    if "yes" not in sh(f"[ -d {TMP_CKPT}/{stamp}/Headers ] && echo yes"):
+        raise SystemExit(f"checkpoint {stamp}: push to {TMP_CKPT} failed")
+    return f"{TMP_CKPT}/{stamp}"
+
+
 def level():
     m = re.search(r"level: (\d+)", sh("dumpsys battery"))
     return int(m.group(1)) if m else -1
@@ -439,6 +507,11 @@ if sh(f"pidof {PKG}:game").strip():
     raise SystemExit("a game is running; not starting")
 print("battery", level(), "| variants", " ".join(names), "| cool below", COOL, "C", flush=True)
 print(sh(f"if [ -d {F}/user.en-owner ]; then echo BACKUP-EXISTS; else mv {F}/user {F}/user.en-owner && echo saves-moved-aside; fi").strip(), flush=True)
+# A fresh install has no save, achievement or checkpoint folder yet: whichever of these the runs create is removed
+# at the end, so no test save, achievement or checkpoint is left as the owner's.
+FRESH = [d for d in ("user", "achievements", "checkpoints") if "yes" not in sh(f"[ -e {F}/{d} ] && echo yes")]
+FRESH = [d for d in FRESH if d != "user" or "user.en-owner" not in sh(f"ls {F}")]
+print("not on the device before the runs (removed at the end):", " ".join(FRESH) or "-", flush=True)
 try:
     for name in names:
         chapter, ini, extra, play = VARIANTS[name]
@@ -464,8 +537,9 @@ try:
             elif "-host" not in name:  # "-host" variants leave the bundles to the game host (--en.render_scale)
                 tool(R / "tools/gow2_config.py", "restore-thor")
             B = f"{F}/user/B13EBABEBABEBABE/4D53082D"
+            C = checkpoint_dir(stamp)
             print("  ", sh(f"rm -rf {F}/user; mkdir -p {B} && "  # the saves alone, no profile: with the profile A opened Select Act
-                           f"cp -r {F}/checkpoints/{stamp}/00000001 {F}/checkpoints/{stamp}/Headers {B}/ && "
+                           f"cp -r {C}/00000001 {C}/Headers {B}/ && "
                            f"chmod -R g+rwX {F}/user && echo checkpoint-{stamp}-in-place").strip()[-80:], flush=True)
             opening = 35  # the load from the save slot
         else:
@@ -569,10 +643,12 @@ try:
 finally:
     end_game()
     print(tool(R / "tools/gow2_config.py", "restore-thor")[-60:].strip(), flush=True)
-    sh(f"rm -f {F}/en_args.txt")
+    sh(f"rm -f {F}/en_args.txt; rm -rf {TMP_CKPT}")
     if "user.en-owner" in sh(f"ls {F}"):
         sh(f"rm -rf {F}/user")
         print(sh(f"mv {F}/user.en-owner {F}/user && echo saves-restored").strip(), flush=True)
+    for d in FRESH:
+        print(sh(f"rm -rf {F}/{d} && echo removed-new-{d}").strip(), flush=True)
     if OUT.exists() and any(OUT.iterdir()):
         import shutil
         shutil.move(str(OUT), str(FINAL))

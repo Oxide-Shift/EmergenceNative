@@ -1,0 +1,58 @@
+Subject: EN_TRACE_DRAW_PAL: per traced draw, a hash of a chosen float constant range by vertex shader
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-06. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 2's black bar: 0159 shows the GPU gets exactly the registers the game set and the bone
+ indices stay in range. The depth-only shader reads its bone palette from c9, the colour shader
+ from c12; in one frame both should hold the same matrices. With EN_TRACE_DRAW_PAL=<vs hash hex>:
+ <first constant>[,...] (up to 8) and EN_TRACE_DRAW_PAL_N=<constants> (default 225) an "EN tdraw"
+ line of a listed vertex shader adds " pal c<first>+<n> <FNV-1a of those registers>". A mismatch
+ on a bar frame points at the game's own writes (a CPU-side race); a match at the GPU compiler.
+ PC, Gears 3 ch3: 10 pal lines for two listed shaders.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 2a875be..3a8925d 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -6374,6 +6374,42 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+             g_en_vsc_c255x,
+             regs.Get<f32>(std::to_underlying(xenos::Register::SHADER_CONSTANT_000_X) + 255 * 4),
+             en_byte_off, en_byte_max);
++        // SDK 0160, EN_TRACE_DRAW_PAL=<vs hash hex>:<first constant>[,...] (up to 8) and
++        // EN_TRACE_DRAW_PAL_N=<constants, default 225>: for a traced draw whose vertex shader is
++        // listed, " pal c<first>+<n> <FNV-1a of those float constant registers>", so two shaders that
++        // read the same bone palette from different bases can be compared within one frame.
++        struct EnPal {
++          u64 vs;
++          u32 first;
++        };
++        static const std::vector<EnPal> en_pals = [] {
++          std::vector<EnPal> out;
++          const char* v = std::getenv("EN_TRACE_DRAW_PAL");
++          while (v && *v && out.size() < 8) {
++            char* end = nullptr;
++            const u64 vs = std::strtoull(v, &end, 16);
++            if (!end || *end != ':') break;
++            const u32 first = static_cast<u32>(std::strtoul(end + 1, &end, 10));
++            out.push_back({vs, first});
++            if (!end || *end != ',') break;
++            v = end + 1;
++          }
++          return out;
++        }();
++        static const u32 en_pal_n = [] {
++          const char* v = std::getenv("EN_TRACE_DRAW_PAL_N");
++          return v ? static_cast<u32>(std::strtoul(v, nullptr, 10)) : 225u;
++        }();
++        for (const EnPal& pal : en_pals) {
++          if (pal.vs != vertex_shader->GetUcodeDataHash() || pal.first >= 256) {
++            continue;
++          }
++          const u32 n = std::min(en_pal_n, 256 - pal.first);
++          const u64 h = EnFnv(&regs[std::to_underlying(xenos::Register::SHADER_CONSTANT_000_X) +
++                                    pal.first * 4],
++                              sizeof(f32) * 4 * n);
++          en_vf += std::format(" pal c{}+{} {:016X}", pal.first, n, h);
++        }
+       }
+       REXGPU_INFO(
+           "EN tdraw f{} {} n{} prim{} dbase{} cmask{:X} zw{} st{} vs{:016X} ps{:016X} | idx fmt{} end{} "

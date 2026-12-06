@@ -24,6 +24,8 @@ ap.add_argument("--seconds", type=int, default=150)
 ap.add_argument("--boot", type=int, default=60)
 ap.add_argument("--min-battery", type=int, default=25)
 ap.add_argument("--stand", action="store_true", help="stand still instead of roaming")
+ap.add_argument("--first-run", action="store_true",
+                help="new profile (fresh setup): answer the 'New to Gears of War?' and brightness screens first")
 ap.add_argument("--extra", default="", help="more start options, e.g. --en.env=EN_GOWJ_MOTION_BLUR=off")
 ap.add_argument("--prims", default="", help="EN_GOWJ_OCCLUSION_PRIMS for this run (object = the old behaviour)")
 args = ap.parse_args()
@@ -75,6 +77,7 @@ try:
     time.sleep(4)
     out = tool(R / "tools/gowj-diag/bench.py", "asis", "--chapter", args.chapter, "--seconds", args.seconds,
                "--boot", args.boot, "--settle", 5, *([] if args.stand else ["--move"]),
+               *(["--first-run"] if args.first_run else []),
                "--x", "--gpu.vulkan.hitch_log_ms=70 --en.env=EN_GOWJ_CINEMATIC_LOG=1"
                + (f" --en.env=EN_GOWJ_OCCLUSION_PRIMS={args.prims}" if args.prims else "")
                + (f" {args.extra}" if args.extra else ""))

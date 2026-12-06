@@ -123,6 +123,12 @@ def new_path(early_env):
             "--gpu.vulkan.early_shaders_bake=true"]
 
 
+# Each game's maturity, written into its pack as "stage" and shown by the launcher on the game's card:
+# "experimental" (chip "Experimental build"), "preview" (chip "Preview") or "release" (no chip). Owner,
+# 2026-12-06: the label changes game by game with a game update. Moving a game up is the owner's call; --stage
+# overrides for one set. Part of the content hash, so a change reaches devices like any other pack change.
+STAGES = {"gow1": "experimental", "gow2": "experimental", "gow3": "experimental", "gowj": "experimental"}
+
 GAMES = [
     # EN_GOW3_OCCLUSION_PRIMS=auto (2026-12-03): objects are not hidden by late occlusion answers
     # while the frame rate holds (the owner's pop-in). Thor, roaming, answers "hidden" for objects
@@ -316,7 +322,14 @@ def main():
                     "offer it (version from frontend/AndroidManifest.xml)")
     ap.add_argument("--launcher-url", default="", help="where players download that APK (the GitHub release asset address)")
     ap.add_argument("--launcher-notes", default="", help="one or two short sentences on what is new, shown in the update prompt")
+    ap.add_argument("--stage", default="", help="game=experimental|preview|release pairs, comma separated: the maturity "
+                    "label for that game's pack in this set, whatever STAGES says")
     args = ap.parse_args()
+    for game_id, stage in (x.split("=", 1) for x in args.stage.split(",") if x):
+        if stage not in ("experimental", "preview", "release") or game_id not in STAGES:
+            raise SystemExit(f"--stage {game_id}={stage}: unknown game or stage")
+        STAGES[game_id] = stage
+        print(f"{game_id}: stage {stage}")
     if bool(args.launcher_apk) != bool(args.launcher_url):
         raise SystemExit("--launcher-apk and --launcher-url go together")
     if args.launcher_url and not args.launcher_url.startswith("https://"):
@@ -401,6 +414,7 @@ def main():
              "arguments": ["--app.root=${files}", "--title.game_root=${game_root}/game",
                            "--title.update_root=${game_root}/update", "--app.cache_root=${cache}"]
                           + g.get("arguments", []),
+             "stage": STAGES.get(g["id"], "experimental"),
              "notes": args.notes}, key, from_files=sources or None))
     index = {"format": 1, "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "packs": []}
     if args.launcher_apk:

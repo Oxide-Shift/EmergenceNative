@@ -460,13 +460,16 @@ REX_HOOK_RAW(sub_82993380) {
   const bool primitive_caller = static_cast<uint32_t>(ctx.lr) != 0x827DDE84;
   // The table reader (0x827DDE84, shadows) on its own (2026-12-05, Thor roams: every wrong "hidden"
   // answer in Mansion 5 and Rooftops 7 came from it; ~75% from a result under 40 ms old, ~20% older
-  // than 1 s). EN_GOWJ_OCCLUSION_TABLE = object (default, plain by-object answers) | age (a result
-  // older than EN_GOWJ_OCCLUSION_TABLE_AGE_US, default 150 ms, does not hide; the SDK's visible hold
-  // applies too) | visible (never hidden: every shadow the game asks about is drawn).
+  // than 1 s). EN_GOWJ_OCCLUSION_TABLE = visible (default since 2026-12-06: never hidden, every shadow the
+  // game asks about is drawn) | age (a result older than EN_GOWJ_OCCLUSION_TABLE_AGE_US, default 150 ms,
+  // does not hide; the SDK's visible hold applies too) | object (the old plain by-object answers).
+  // Thor 12-06 (set 1806, which was slowed by Gears 3's 0159), visible vs object on 12-05: Mansion 5 29.1 fps
+  // (was 30), wrong "hidden" 15/min (was 182); Rooftops 7 28.4 (30), 36/min (127); the rest are the
+  // primitive readers during careful hiding. Framescan of both recordings: only game effects.
   enum { kTableByObject = 0, kTableAge = 1, kTableVisible = 2 };
   static const int table_mode = [] {
     const char* v = std::getenv("EN_GOWJ_OCCLUSION_TABLE");
-    return !v || !v[0] ? kTableByObject : v[0] == 'a' ? kTableAge : v[0] == 'v' ? kTableVisible : kTableByObject;
+    return !v || !v[0] ? kTableVisible : v[0] == 'a' ? kTableAge : v[0] == 'o' ? kTableByObject : kTableVisible;
   }();
   const bool never_hide =
       primitive_caller ? (prims_mode == kPrimsVisible || (prims_mode == kPrimsAuto && !auto_hiding))

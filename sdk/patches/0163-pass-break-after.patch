@@ -1,0 +1,57 @@
+Subject: EN_PASS_BREAK_AFTER: the render pass ends right after draws with listed shaders
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-06. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 1's dark frames on Lt. Kim and Gears 2's black bar are both cured by a render pass
+ restart at every draw (EN_FULL_BARRIERS=2) but not by one before the obvious draw (0161: Kim's
+ light pass, Gears 2's depth-only mesh), so the restart may be needed after a draw instead. With
+ EN_PASS_BREAK_AFTER=<hash hex>[,...] (up to 8 vertex or pixel shader ucode hashes) the render pass
+ is ended right after a draw with a listed shader; logged "EN pass break after 5 s". Diagnostic.
+ PC, Gears 3 ch3 with two common shaders listed: breaks logged, 30 fps.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 166bd23..b89f3be 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -6506,6 +6506,42 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+                                               0, 0, 0);
+   }
+ 
++  // SDK 0163, EN_PASS_BREAK_AFTER=<hash hex>[,...] (up to 8, vertex or pixel shader ucode hash):
++  // right after a draw with a listed shader the render pass is ended, so the next draw begins a new
++  // one. The "after" form of EN_PASS_BREAK_SHADER (0161). Logged "EN pass break after 5 s".
++  {
++    static const std::vector<u64> en_after_shaders = [] {
++      std::vector<u64> out;
++      const char* v = std::getenv("EN_PASS_BREAK_AFTER");
++      while (v && *v && out.size() < 8) {
++        char* end = nullptr;
++        out.push_back(std::strtoull(v, &end, 16));
++        if (!end || *end != ',') break;
++        v = end + 1;
++      }
++      return out;
++    }();
++    if (!en_after_shaders.empty()) {
++      const u64 vs_hash = vertex_shader->GetUcodeDataHash();
++      const u64 ps_hash = pixel_shader ? pixel_shader->GetUcodeDataHash() : 0;
++      for (const u64 h : en_after_shaders) {
++        if (h == vs_hash || (ps_hash && h == ps_hash)) {
++          EndRenderPass();
++          static u64 en_breaks = 0;
++          static auto en_breaks_logged = std::chrono::steady_clock::now();
++          ++en_breaks;
++          const auto now = std::chrono::steady_clock::now();
++          if (now - en_breaks_logged >= std::chrono::seconds(5)) {
++            REXGPU_INFO("EN pass break after 5 s: {} draws ended their render pass", en_breaks);
++            en_breaks = 0;
++            en_breaks_logged = now;
++          }
++          break;
++        }
++      }
++    }
++  }
++
+   if (!memexport_ranges_.empty()) {
+     for (const draw_state::MemExportRange& memexport_range : memexport_ranges_) {
+       shared_memory_->RangeWrittenByGPU(memexport_range.base_address_dwords << 2,

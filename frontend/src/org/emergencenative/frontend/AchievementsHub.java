@@ -71,8 +71,8 @@ final class AchievementsHub extends Screens.Screen {
         final int fGot = got, fScore = score, fAll = scoreAll;
         if (Ui.still()) { count.setText(String.valueOf(got)); points.setText(score + " / " + scoreAll + " G"); }
         else {
-            ValueAnimator run = Ui.animator(0f, 1f, 900, Ui.OUT);
-            run.setStartDelay(240);
+            ValueAnimator run = Ui.animator(0f, 1f, 520, Ui.OUT);
+            run.setStartDelay(30);
             run.addUpdateListener(v -> {
                 float f = (float) v.getAnimatedValue();
                 count.setText(String.valueOf(Math.round(fGot * f)));
@@ -152,7 +152,7 @@ final class AchievementsHub extends Screens.Screen {
             int show = Math.min(order.size(), a.wide ? 10 : 6);
             for (int i = 0; i < show; i++) {
                 Achievements.Item it = order.get(i);
-                android.graphics.Bitmap pic = it.icon != null && !(it.at == 0 && it.secret()) ? android.graphics.BitmapFactory.decodeFile(it.icon.getPath()) : null;
+                android.graphics.Bitmap pic = it.icon != null && !(it.at == 0 && it.secret()) ? AchievementsScreen.icon(it.icon) : null;
                 Medal m = new Medal(c, it, pic);
                 medals.add(m);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(a.wide ? 56 : 52), 1);
@@ -163,7 +163,7 @@ final class AchievementsHub extends Screens.Screen {
             setOnClickListener(v -> a.go(new AchievementsScreen(a, g)));
             if (!Ui.still()) {
                 body.setAlpha(0f); body.setTranslationY(Ui.dp(30)); body.setRotationX(-24f);
-                body.animate().alpha(1f).translationY(0f).rotationX(0f).setStartDelay(200 + index * 90L).setDuration(520).setInterpolator(Ui.OUT).start();
+                body.animate().alpha(1f).translationY(0f).rotationX(0f).setStartDelay(20 + index * 40L).setDuration(320).setInterpolator(Ui.OUT).start();
             }
         }
 
@@ -205,7 +205,7 @@ final class AchievementsHub extends Screens.Screen {
                 // Nothing left to move once the lift has settled and the wave has passed the last medal.
                 boolean passed = t * 3.2f - (medals.size() - 1) * 0.55f > 3.14f;
                 if (lifted && lift > 0.995f && passed) return;
-                if (!Ui.still()) postDelayed(this, 16);
+                if (!Ui.still()) postOnAnimation(this);   // on the display's beat, not a drifting 16 ms timer
             }
         };
 

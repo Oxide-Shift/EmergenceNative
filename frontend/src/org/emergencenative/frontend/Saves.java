@@ -145,6 +145,52 @@ final class Saves {
         h.removeCallbacksAndMessages(g);
         h.postAtTime(() -> { try { backup(app, g); } catch (RuntimeException | IOException e) { Journal.note("backup failed", g.id + ": " + e.getMessage()); } },
                 g, android.os.SystemClock.uptimeMillis() + 8000);
+        profileChanged(app);   // a save often comes with progress on an achievement
+    }
+
+    private static final Object PROFILE = new Object();
+
+    /**
+     * Something the profile holds changed (a setting, an unlock): the profile file and the achievement unlocks are
+     * written again once things are quiet (owner, 2026-12-06: backups should "auto update all the time, so players
+     * have their latest and greatest").
+     */
+    static void profileChanged(Context c) {
+        final Context app = c.getApplicationContext();
+        if (!auto(app)) return;
+        Handler h = worker();
+        h.removeCallbacksAndMessages(PROFILE);
+        h.postAtTime(() -> { try { profileOut(app); } catch (RuntimeException | IOException e) { Journal.note("profile backup failed", String.valueOf(e.getMessage())); } },
+                PROFILE, android.os.SystemClock.uptimeMillis() + 5000);
+    }
+
+    private static long caughtUp;
+
+    /**
+     * When the launcher comes back to the front (after a game, or after a while away): everything once more, so a
+     * save made while the launcher was not there to hear of it is not left out. At most every two minutes; files
+     * that have not changed are skipped, so a pass with nothing new costs a few folder listings.
+     */
+    static void catchUp(Context c) {
+        final Context app = c.getApplicationContext();
+        long now = android.os.SystemClock.uptimeMillis();
+        if (!auto(app) || (caughtUp != 0 && now - caughtUp < 120_000)) return;
+        caughtUp = now;
+        worker().postAtTime(() -> {
+            try { for (Games.Game g : Games.ALL) backup(app, g); profileOut(app); }
+            catch (RuntimeException | IOException e) { Journal.note("backup failed", String.valueOf(e.getMessage())); }
+        }, PROFILE, now + 3000);
+    }
+
+    /** Settings that are the profile's: a change to one of them is backed up by itself. Kept so it is not collected. */
+    private static SharedPreferences.OnSharedPreferenceChangeListener watching;
+
+    static void watchSettings(Context c) {
+        if (watching != null) return;
+        final Context app = c.getApplicationContext();
+        final java.util.HashSet<String> kept = new java.util.HashSet<>(java.util.Arrays.asList(KEPT));
+        watching = (p, key) -> { if (key != null && kept.contains(key)) profileChanged(app); };
+        Prefs.get(app).registerOnSharedPreferenceChangeListener(watching);
     }
 
     /** Everything now, off the main thread; the result (files copied, or -1) comes back on the main thread. */
@@ -169,7 +215,7 @@ final class Saves {
         if (tree == null || cur == null || !cur.isDirectory()) return 0;
         ContentResolver r = c.getContentResolver();
         Uri top = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
-        Uri game = folder(r, tree, folder(r, tree, folder(r, tree, top, ROOT), "Saves"), safe(g.title));
+        Uri game = folder(r, tree, folder(r, tree, root(r, tree, top, true), "Saves"), safe(g.title));
         // One dated copy a day, made from the device's own files the first time anything changes that day.
         Uri earlier = folder(r, tree, game, "Earlier");
         String today = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new Date());
@@ -177,8 +223,12 @@ final class Saves {
             copyOut(r, tree, cur, folder(r, tree, earlier, today), 0);
             prune(r, tree, earlier);
         }
-        int n = copyOut(r, tree, cur, folder(r, tree, game, "Latest"), Prefs.get(c).getLong(Prefs.BACKUP_LAST, 0));
-        Prefs.get(c).edit().putLong(Prefs.BACKUP_LAST, System.currentTimeMillis()).apply();
+        // Each game keeps its own "last backed up" time. One shared time let a backup of one game make another
+        // game's changed saves look already done (save files often keep their size), so they were skipped.
+        String mine = Prefs.BACKUP_LAST + "." + g.id;
+        long started = System.currentTimeMillis();
+        int n = copyOut(r, tree, cur, folder(r, tree, game, "Latest"), Prefs.get(c).getLong(mine, 0));
+        Prefs.get(c).edit().putLong(mine, started).putLong(Prefs.BACKUP_LAST, System.currentTimeMillis()).apply();
         Journal.note("backup", g.id + ": " + n + " files");
         return n;
     }
@@ -311,15 +361,148 @@ final class Saves {
 
     // ---- The profile: name, settings, achievement progress ----
 
+    /**
+     * Every setting the player chooses in the launcher (owner, 2026-12-06: "store app settings, like muted music").
+     * Left out on purpose: where this device keeps its games, the backup folder itself, and what is only this
+     * device's state (update checks, notices seen). The games' own control and option settings live in each game's
+     * profile folder with its saves, so they travel with the saves.
+     */
     private static final String[] KEPT = {Prefs.PLAYER_NAME, Prefs.MENU_MUSIC, Prefs.MUSIC_VOLUME, Prefs.ANIM_FPS, Prefs.REDUCE_MOTION, Prefs.SIMPLE_ART,
-            Prefs.LOWER_BLACK, Prefs.LOWER_ALWAYS_CONTROLS, Prefs.OVERLAY_RIGHT, Prefs.BACKUP_AUTO, Prefs.LAST_GAME, Prefs.GAME_LANGUAGE};
+            Prefs.LOWER_BLACK, Prefs.LOWER_ALWAYS_CONTROLS, Prefs.OVERLAY_RIGHT, Prefs.BACKUP_AUTO, Prefs.LAST_GAME, Prefs.GAME_LANGUAGE,
+            Prefs.UI_SOUNDS, Prefs.UI_RUMBLE, Prefs.GRAPHICS, Prefs.GOW2_FAST, Prefs.CINEMATIC_BLUR, Prefs.USAGE_COUNT, Prefs.PERF_REPORTS,
+            Prefs.ONLINE_ART, Prefs.RAAM_LOOK};
+
+    /** Where a game keeps its achievement unlocks: in its own folder once it runs inside this app, else the import copy. */
+    private static File unlocks(Context c, Games.Game g) {
+        File ext = Games.base(c);
+        if (ext == null) return null;
+        File own = new File(ext, g.id + "/user/achievements/" + titleId(g) + ".toml");
+        return own.isFile() || Games.packed(c, g) ? own : new File(ext, "import/" + g.id + "/achievements/" + titleId(g) + ".toml");
+    }
+
+    private static final java.util.regex.Pattern UNLOCK = java.util.regex.Pattern.compile("\\[unlocked\\.(\\d+)\\]\\s*filetime\\s*=\\s*(\\d+)");
+
+    /** The unlocks in an SDK unlock file: achievement id to its Windows file time. */
+    private static java.util.TreeMap<Integer, Long> unlocksIn(String toml) {
+        java.util.TreeMap<Integer, Long> m = new java.util.TreeMap<>();
+        java.util.regex.Matcher x = UNLOCK.matcher(toml);
+        while (x.find()) try { m.put(Integer.parseInt(x.group(1)), Long.parseLong(x.group(2))); } catch (NumberFormatException ignored) {}
+        return m;
+    }
+
+    /**
+     * Brings backed-up unlocks into a game's own file without losing any it has: the two lists together, each
+     * achievement at the earlier of its two times. Never while the game runs (it owns the file then); the copy
+     * then waits beside its incoming saves. Returns how many unlocks were added.
+     */
+    private static int mergeUnlocks(Context c, Games.Game g, byte[] backed) throws IOException {
+        java.util.TreeMap<Integer, Long> add = unlocksIn(new String(backed, StandardCharsets.UTF_8));
+        if (add.isEmpty()) return 0;
+        File own = unlocks(c, g);
+        if (own == null) return 0;
+        if (Games.hostedRunning(c, g)) {
+            File wait = new File(dir(c, g, "inbox"), titleId(g) + ".toml");
+            File p = wait.getParentFile();
+            if (p != null && (p.isDirectory() || p.mkdirs())) java.nio.file.Files.write(wait.toPath(), backed);
+            return add.size();
+        }
+        java.util.TreeMap<Integer, Long> have = own.isFile() && own.length() < (1 << 20)
+                ? unlocksIn(new String(java.nio.file.Files.readAllBytes(own.toPath()), StandardCharsets.UTF_8)) : new java.util.TreeMap<>();
+        int added = 0;
+        for (java.util.Map.Entry<Integer, Long> e : add.entrySet()) {
+            Long was = have.get(e.getKey());
+            if (was == null) { have.put(e.getKey(), e.getValue()); added++; }
+            else if (e.getValue() > 0 && e.getValue() < was) have.put(e.getKey(), e.getValue());
+        }
+        if (added == 0) return 0;
+        StringBuilder out = new StringBuilder();
+        for (java.util.Map.Entry<Integer, Long> e : have.entrySet())
+            out.append("[unlocked.").append(e.getKey()).append("]\nfiletime = ").append(e.getValue()).append("\n\n");
+        File p = own.getParentFile();
+        if (p == null || (!p.isDirectory() && !p.mkdirs())) throw new IOException("no room");
+        File part = new File(p, own.getName() + ".part");
+        java.nio.file.Files.write(part.toPath(), out.toString().getBytes(StandardCharsets.UTF_8));
+        if (!part.renameTo(own)) { own.delete(); if (!part.renameTo(own)) throw new IOException("the unlocks could not be written"); }
+        return added;
+    }
+
+    /**
+     * A game's own options (sensitivity, invert, brightness...): the SDK keeps a title's profile settings as files named
+     * after their setting ids in user/&lt;TITLEID&gt;/profile/User/ (sdk storage-paths; the folder name is fixed). The games
+     * keep their options block in these three; put back in this order, 63E83FFF last, as Gow1Profile does, so a start
+     * that sees it sees all three. Owner, 2026-12-06: back up "in game settings like sensitivity, brightness".
+     */
+    private static final String[] OPTION_FILES = {"63E83FFE", "63E83FFD", "63E83FFF"};
+
+    private static File options(Context c, Games.Game g) {
+        File ext = Games.base(c);
+        return ext == null ? null : new File(ext, g.id + "/user/" + titleId(g) + "/profile/User");
+    }
+
+    private static byte[] readBytes(ContentResolver r, Uri doc) throws IOException {
+        try (InputStream in = r.openInputStream(doc)) {
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+            if (in != null) pump(in, b);
+            return b.toByteArray();
+        }
+    }
+
+    /** Copies each game's options into Profile/Options/&lt;game&gt;-&lt;TITLEID&gt;/ when they differ from the copy there. */
+    private static int optionsOut(Context c, ContentResolver r, Uri tree, Uri profile) throws IOException {
+        int n = 0;
+        for (Games.Game g : Games.ALL) {
+            File dir = options(c, g);
+            if (dir == null || !new File(dir, "63E83FFF").isFile()) continue;
+            Uri mine = null;
+            for (String name : OPTION_FILES) {
+                File f = new File(dir, name);
+                if (!f.isFile() || f.length() > (64 << 10)) continue;
+                byte[] now = java.nio.file.Files.readAllBytes(f.toPath());
+                if (mine == null) mine = folder(r, tree, folder(r, tree, profile, "Options"), g.id + "-" + titleId(g));
+                Uri old = child(r, tree, mine, name);
+                if (old != null && java.util.Arrays.equals(now, readBytes(r, old))) continue;
+                write(r, tree, mine, name, now);
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /** Puts backed-up options back into each game that is not running. Returns how many games got theirs. */
+    private static int optionsIn(Context c, ContentResolver r, Uri tree, Uri profile) throws IOException {
+        Uri all = child(r, tree, profile, "Options");
+        if (all == null) return 0;
+        int n = 0;
+        for (Games.Game g : Games.ALL) {
+            Uri from = child(r, tree, all, g.id + "-" + titleId(g));
+            File dir = options(c, g);
+            if (from == null || dir == null || Games.hostedRunning(c, g)) continue;   // a running game owns its options
+            java.util.HashMap<String, byte[]> got = new java.util.HashMap<>();
+            for (String[] k : list(r, tree, from))
+                for (String name : OPTION_FILES)
+                    if (k[1].equals(name) && k[2] == null && (k[3] == null || Long.parseLong(k[3]) <= (64 << 10)))
+                        got.put(name, readBytes(r, DocumentsContract.buildDocumentUriUsingTree(tree, k[0])));
+            if (!got.containsKey("63E83FFF") || (!dir.isDirectory() && !dir.mkdirs())) continue;
+            for (String name : OPTION_FILES) {   // every one written aside first, then each put in place, 63E83FFF last
+                byte[] b = got.get(name);
+                if (b != null) java.nio.file.Files.write(new File(dir, name + ".part").toPath(), b);
+            }
+            for (String name : OPTION_FILES) {
+                File part = new File(dir, name + ".part"), to = new File(dir, name);
+                if (!part.isFile()) continue;
+                if (!part.renameTo(to)) { to.delete(); if (!part.renameTo(to)) throw new IOException("the options could not be written"); }
+            }
+            n++;
+        }
+        return n;
+    }
 
     static int profileOut(Context c) throws IOException {
         Uri tree = tree(c);
         if (tree == null) return 0;
         ContentResolver r = c.getContentResolver();
         Uri top = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
-        Uri profile = folder(r, tree, folder(r, tree, top, ROOT), "Profile");
+        Uri profile = folder(r, tree, root(r, tree, top, true), "Profile");
         JSONObject o = new JSONObject();
         try {
             o.put("format", 1);
@@ -331,14 +514,30 @@ final class Saves {
         } catch (JSONException e) { throw new IOException(e); }
         write(r, tree, profile, "profile.json", o.toString().getBytes(StandardCharsets.UTF_8));
         int n = 1;
-        File ext = Games.base(c);
+        // Achievements: each game's unlock file, from where the game really keeps it. A copy is never made smaller
+        // here: unlocks already in the backup that this device lacks (a fresh install) are kept in it.
         for (Games.Game g : Games.ALL) {
-            File toml = new File(ext, "import/" + g.id + "/achievements/" + titleId(g) + ".toml");
-            if (!toml.isFile() || toml.length() > (1 << 20)) continue;
-            write(r, tree, folder(r, tree, profile, "Achievements"), g.id + "-" + titleId(g) + ".toml", java.nio.file.Files.readAllBytes(toml.toPath()));
+            File toml = unlocks(c, g);
+            if (toml == null || !toml.isFile() || toml.length() > (1 << 20)) continue;
+            byte[] mine = java.nio.file.Files.readAllBytes(toml.toPath());
+            Uri ach = folder(r, tree, profile, "Achievements");
+            String name = g.id + "-" + titleId(g) + ".toml";
+            Uri old = child(r, tree, ach, name);
+            if (old != null) {
+                java.util.TreeMap<Integer, Long> have = unlocksIn(new String(mine, StandardCharsets.UTF_8)), there = unlocksIn(read(r, old));
+                if (have.keySet().containsAll(there.keySet()) && have.size() == there.size()) continue;   // nothing new
+                if (!have.keySet().containsAll(there.keySet())) {
+                    there.putAll(have);
+                    StringBuilder out = new StringBuilder();
+                    for (java.util.Map.Entry<Integer, Long> e : there.entrySet())
+                        out.append("[unlocked.").append(e.getKey()).append("]\nfiletime = ").append(e.getValue()).append("\n\n");
+                    mine = out.toString().getBytes(StandardCharsets.UTF_8);
+                }
+            }
+            write(r, tree, ach, name, mine);
             n++;
         }
-        return n;
+        return n + optionsOut(c, r, tree, profile);
     }
 
     /** Name and settings back from the backup folder; achievement progress is queued for each game. -1: nothing there. */
@@ -347,7 +546,7 @@ final class Saves {
         if (tree == null) return -1;
         ContentResolver r = c.getContentResolver();
         Uri top = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
-        Uri root = child(r, tree, top, ROOT);
+        Uri root = root(r, tree, top, false);
         Uri profile = root == null ? null : child(r, tree, root, "Profile");
         Uri file = profile == null ? null : child(r, tree, profile, "profile.json");
         if (file == null) return -1;
@@ -363,29 +562,99 @@ final class Saves {
                 if (k.equals(Prefs.PLAYER_NAME)) e.putString(k, Prefs.cleanName(String.valueOf(v)));
                 else if (v instanceof Boolean) e.putBoolean(k, (Boolean) v);
                 else if (v instanceof Integer) e.putInt(k, (Integer) v);
-                else if (v instanceof String && k.equals(Prefs.LAST_GAME)) e.putString(k, (String) v);
+                // Language, graphics and last game are words; each is checked again by whatever reads it.
+                else if (v instanceof String && ((String) v).length() <= 32) e.putString(k, (String) v);
+                else continue;
                 n++;
             }
             e.apply();
         } catch (JSONException e) { throw new IOException("the profile file is damaged"); }
         Uri ach = child(r, tree, profile, "Achievements");
-        File ext = Games.base(c);
-        if (ach != null && ext != null) for (String[] k : list(r, tree, ach)) {
+        if (ach != null) for (String[] k : list(r, tree, ach)) {
             for (Games.Game g : Games.ALL) {
                 if (!k[1].equals(g.id + "-" + titleId(g) + ".toml") || k[3] == null || Long.parseLong(k[3]) > (1 << 20)) continue;
-                // Shown by the launcher at once, and offered to the game beside its incoming saves.
-                File[] to = {new File(ext, "import/" + g.id + "/achievements/" + titleId(g) + ".toml"), new File(dir(c, g, "inbox"), titleId(g) + ".toml")};
-                for (File t : to) {
-                    File p = t.getParentFile();
-                    if (p == null || (!p.isDirectory() && !p.mkdirs())) continue;
-                    try (InputStream in = r.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, k[0])); OutputStream out = new FileOutputStream(t)) {
-                        if (in != null) pump(in, out);
-                    }
-                }
+                // Into the game's own unlock file, added to what it has: a lost device's achievements are earned again.
+                mergeUnlocks(c, g, read(r, DocumentsContract.buildDocumentUriUsingTree(tree, k[0])).getBytes(StandardCharsets.UTF_8));
                 n++;
             }
         }
-        return n;
+        return n + optionsIn(c, r, tree, profile);
+    }
+
+    private static String read(ContentResolver r, Uri doc) throws IOException {
+        try (InputStream in = r.openInputStream(doc)) {
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+            if (in != null) pump(in, b);
+            return new String(b.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+
+    // ---- A backup already in a chosen folder ----
+
+    /** What a backup made by this app holds, found in a folder the player just chose. */
+    static final class Found {
+        String saved = "";                                  // when its profile was last written, as written there
+        final ArrayList<Games.Game> games = new ArrayList<>();   // the games it has saves for
+        boolean profile, achievements;
+    }
+
+    /** Looks in the chosen folder for a backup from this app (on another device, or before a reset). Null: none. */
+    static Found detect(Context c, Uri tree) {
+        ContentResolver r = c.getContentResolver();
+        Uri top = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+        // The player may pick the folder above the backup or the backup folder itself.
+        Uri root;
+        try { root = root(r, tree, top, false); } catch (IOException e) { return null; }
+        if (root == null) return null;
+        Found f = new Found();
+        Uri saves = child(r, tree, root, "Saves");
+        if (saves != null) for (Games.Game g : Games.ALL) {
+            Uri game = child(r, tree, saves, safe(g.title));
+            Uri latest = game == null ? null : child(r, tree, game, "Latest");
+            Uri title = latest == null ? null : child(r, tree, latest, titleId(g));
+            Uri packs = title == null ? null : child(r, tree, title, "00000001");
+            if (packs != null && holdsFile(r, tree, packs, 0)) f.games.add(g);   // an empty save folder is no save
+        }
+        Uri profile = child(r, tree, root, "Profile");
+        Uri file = profile == null ? null : child(r, tree, profile, "profile.json");
+        if (file != null) {
+            f.profile = true;
+            try { f.saved = new JSONObject(read(r, file)).optString("saved", ""); } catch (IOException | JSONException | RuntimeException ignored) {}
+        }
+        Uri ach = profile == null ? null : child(r, tree, profile, "Achievements");
+        f.achievements = ach != null && !list(r, tree, ach).isEmpty();
+        return f.games.isEmpty() && !f.profile ? null : f;
+    }
+
+    /**
+     * Everything in a backup back onto this device: name, settings, achievements, and each game's newest saves,
+     * which go into the game the next time it starts (beside any it already has). The folder must already be the
+     * chosen one. Returns how many games' saves were queued.
+     */
+    static int restoreAll(Context c, Uri tree) throws IOException {
+        try { profileIn(c); } catch (IOException e) { Journal.note("profile restore failed", String.valueOf(e.getMessage())); }
+        ContentResolver r = c.getContentResolver();
+        Uri top = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+        Uri root = root(r, tree, top, false);
+        if (root == null) return 0;
+        Uri saves = child(r, tree, root, "Saves");
+        int games = 0;
+        if (saves != null) for (Games.Game g : Games.ALL) {
+            Uri game = child(r, tree, saves, safe(g.title));
+            Uri latest = game == null ? null : child(r, tree, game, "Latest");
+            Uri title = latest == null ? null : child(r, tree, latest, titleId(g));
+            if (title == null) continue;
+            File inbox = new File(dir(c, g, "inbox"), titleId(g));
+            wipe(inbox);
+            long[] budget = {IMPORT_MOST};
+            for (String[] k : list(r, tree, title))
+                if (k[2] != null && (k[1].equals("00000001") || k[1].equalsIgnoreCase("Headers")))
+                    copyIn(r, tree, k[0], new File(inbox, k[1]), budget, 0);
+            File[] got = new File(inbox, "00000001").listFiles();
+            if (got != null && got.length > 0) games++; else wipe(inbox);
+        }
+        Journal.note("backup restored", games + " games' saves queued");
+        return games;
     }
 
     // ---- Document folders, by hand (the framework's own helper class is not in the platform) ----
@@ -401,6 +670,25 @@ final class Saves {
                         DocumentsContract.Document.MIME_TYPE_DIR.equals(c.getString(2)) ? "dir" : null, c.getString(3)});
         } catch (RuntimeException ignored) { /* a folder that went away reads as empty */ }
         return out;
+    }
+
+    /**
+     * The backup's own folder: "Emergence Native Backups" inside the chosen one, or the chosen one itself when the
+     * player picked that folder directly (so a backup is never made inside a backup). Null when absent and not made.
+     */
+    private static Uri root(ContentResolver r, Uri tree, Uri top, boolean make) throws IOException {
+        String id = DocumentsContract.getTreeDocumentId(tree);
+        if (id.endsWith("/" + ROOT) || id.endsWith(":" + ROOT)) return top;
+        return make ? folder(r, tree, top, ROOT) : child(r, tree, top, ROOT);
+    }
+
+    /** True when a file sits anywhere under the folder (save packages are folders, and a game may leave them empty). */
+    private static boolean holdsFile(ContentResolver r, Uri tree, Uri folder, int depth) {
+        for (String[] k : list(r, tree, folder)) {
+            if (k[2] == null) return true;
+            if (depth < 6 && holdsFile(r, tree, DocumentsContract.buildDocumentUriUsingTree(tree, k[0]), depth + 1)) return true;
+        }
+        return false;
     }
 
     private static Uri child(ContentResolver r, Uri tree, Uri folder, String name) {

@@ -426,7 +426,7 @@ final class InstallsCard extends LinearLayout {
                     c.restore();
                 }
             }
-            if (active >= 0 && !Ui.still()) postInvalidateDelayed(50);
+            if (active >= 0 && !Ui.still()) Ui.nextFrame(this);
         }
     }
 }

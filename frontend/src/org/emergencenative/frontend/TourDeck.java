@@ -166,12 +166,25 @@ final class TourDeck extends FrameLayout {
         View x = hero.getChildAt(0).findViewWithTag("deck:a");
         if (x != null) x.setVisibility(done ? INVISIBLE : VISIBLE);
         View hint = hero.getChildAt(0).findViewWithTag("deck:later");
-        if (hint != null) hint.setVisibility(done ? INVISIBLE : VISIBLE);
+        if (hint != null) hint.setVisibility(done || s.picked() != null ? GONE : VISIBLE);
+        picked(hero.getChildAt(0), s, done);
         bar(shown, s.action != null && shown > 0 && !done);
     }
 
+    /** Pick again, on a step that has picked already (Tour sets it). */
+    Runnable onChange;
+
+    /** What was picked, under the button, and the way to pick another; hidden while nothing is picked. */
+    private static void picked(View page, Tour.Step s, boolean done) {
+        TextView where = page.findViewWithTag("deck:picked");
+        View other = page.findViewWithTag("deck:other");
+        String p = s.picked();
+        if (where != null) { where.setText(p == null ? "" : T.t("Backups go to:") + " " + p); where.setVisibility(p == null ? GONE : VISIBLE); }
+        if (other != null) other.setVisibility(p != null && !done ? VISIBLE : GONE);
+    }
+
     private static void stamp(TextView b, Tour.Step s, boolean done, boolean animate) {
-        b.setText(done ? "✓  " + T.t("Done") : s.action);
+        b.setText(s.label(done));
         b.setBackground(new Plate(done ? Plate.GHOST : Plate.PRIMARY));
         b.setEnabled(!done);
         if (done && animate && !Ui.still()) {
@@ -313,8 +326,21 @@ final class TourDeck extends FrameLayout {
         xp.leftMargin = Ui.dp(8); xp.rightMargin = Ui.dp(8);
         later.addView(new PadButton(c, "X"), xp);
         later.addView(Ui.text(c, T.t("to do it later."), 15, Ui.MUTED));
-        later.setVisibility(done ? INVISIBLE : VISIBLE);
+        later.setVisibility(done || s.picked() != null ? GONE : VISIBLE);
         Kit.add(v, later, -2, -2, 14);
+        if (s.chosen != null) {
+            TextView where = Ui.text(c, "", 16, Ui.TEXT);
+            where.setTag("deck:picked");
+            where.setGravity(Gravity.CENTER);
+            Kit.add(v, where, -2, -2, 12);
+            TextView other = Kit.button(c, T.t("Choose another folder"), Plate.GHOST, z -> { if (onChange != null) onChange.run(); });
+            other.setTag("deck:other");
+            other.setFocusable(false);
+            other.setSingleLine(true);   // in the display face it wrapped and was cut in half (Thor, 2026-12-06)
+            other.setPadding(Ui.dp(22), 0, Ui.dp(22), 0);
+            Kit.add(v, other, -2, Ui.dp(44), 8);
+            picked(v, s, done);
+        }
         return v;
     }
 
@@ -397,7 +423,7 @@ final class TourDeck extends FrameLayout {
             c.drawLine(0, cut, cut, 0, p);
             c.drawLine(w - cut, h, w, h - cut, p);
             p.setStyle(Paint.Style.FILL);
-            if (!Ui.still()) postInvalidateDelayed(33);
+            if (!Ui.still()) Ui.nextFrame(this);
         }
     }
     /** In from large and faint, landing hard with a little bounce. */
@@ -440,7 +466,7 @@ final class TourDeck extends FrameLayout {
                 else { p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(Ui.dpf(1.5f)); p.setColor(0x665A4744); }
                 c.drawPath(path, p);
             }
-            if (!Ui.still()) postInvalidateDelayed(50);
+            if (!Ui.still()) Ui.nextFrame(this);
         }
     }
 
@@ -541,7 +567,7 @@ final class TourDeck extends FrameLayout {
                     p.setColor(Ui.alpha(0xFFFF7A3A, 0.6f * (1f - kk)));
                     c.drawCircle(x, y, Ui.dpf(1.1f + es[i]), p);
                 }
-                postInvalidateDelayed(33);
+                Ui.nextFrame(this);
             }
         }
 

@@ -294,8 +294,8 @@ Simplified artwork	簡化畫面
 No dust or film grain, fewer embers	關閉灰塵和底片顆粒效果，並減少火星
 Menu music	選單音樂
 , kept quiet. Y on a controller switches it from anywhere	，以小音量播放。按控制器的 Y 可在任何地方切換
-Background animation	背景動畫
-How often the embers and the hover are drawn. Lower is easier on the battery; big moments always run smooth	調整火星和浮動效果的影格率。調低可省電，主要動畫仍會流暢播放
+Animation	動畫
+How smoothly the menus, scenes and embers move. 60 is smooth, 120 for screens that can; 30 and 15 are easier on the battery	選單、場景和火星的流暢度。60 為流暢，120 適用於支援的螢幕；30 和 15 較省電
 While playing	遊玩時
 Preview the in-game overlay	預覽遊戲內面板
 Swings in over a game on the Home button or Back	遊戲中按主畫面鍵或返回鍵即可開啟面板
@@ -711,3 +711,11 @@ Exactly what would be sent for your last session of the selected game	查看所�
 No session of a minute or more to report yet.	目前還沒有玩滿一分鐘的遊戲紀錄可供回報。
 The report could not be made: 	無法產生報告： 
 Performance report	效能報告
+Choose or create a backup folder	選擇或建立備份資料夾
+Confirm	確認
+Backups go to:	備份位置：
+Choose another folder	選擇其他資料夾
+Games we found install by themselves.	找到的遊戲會自動安裝。
+We found a game but not its title update. Now is a good time to go and get it:	找到了遊戲，但沒有找到它的標題更新。現在正是去取得它的好時機：
+We found games but not their title updates. Now is a good time to go and get them:	找到了遊戲，但沒有找到它們的標題更新。現在正是去取得它們的好時機：
+Locate and provide your own. The game installs now either way and starts once its update is in: when you have it, press the game's card and choose it.	請自行尋找並提供。遊戲現在仍會安裝，更新到位後即可啟動：取得後，點選遊戲卡片並選擇它。

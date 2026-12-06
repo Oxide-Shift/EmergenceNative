@@ -90,8 +90,8 @@ final class AchievementsScreen extends Screens.Screen {
         Kit.add(col, new Screens.Bar(a.ui, set.unlocked / (float) set.items.size()), -1, Ui.dp(6), 8);
         if (Ui.still()) { count.setText(String.valueOf(set.unlocked)); score.setText(set.score + " / " + set.scoreTotal + " G"); }
         else {
-            ValueAnimator run = Ui.animator(0f, 1f, 900, Ui.OUT);
-            run.setStartDelay(260);
+            ValueAnimator run = Ui.animator(0f, 1f, 520, Ui.OUT);
+            run.setStartDelay(30);
             run.addUpdateListener(v -> {
                 float f = (float) v.getAnimatedValue();
                 count.setText(String.valueOf(Math.round(set.unlocked * f)));
@@ -107,6 +107,23 @@ final class AchievementsScreen extends Screens.Screen {
         focus = first[0];
         Kit.add(col, Ui.text(a.ui, T.t("Press a card to turn it over."), 13, Ui.MUTED), -2, -2, 16);
         return s[0];
+    }
+
+    /**
+     * An achievement's picture, decoded once and kept: opening the section or a game's wall no longer decodes dozens
+     * of files on the main thread before the first frame (owner, 2026-12-06: the screens "come in slow").
+     */
+    private static final android.util.LruCache<String, android.graphics.Bitmap> ICONS = new android.util.LruCache<String, android.graphics.Bitmap>(12 << 20) {
+        @Override protected int sizeOf(String k, android.graphics.Bitmap b) { return b.getByteCount(); }
+    };
+    static android.graphics.Bitmap icon(java.io.File f) {
+        String k = f.getPath() + "@" + f.lastModified();
+        android.graphics.Bitmap b = ICONS.get(k);
+        if (b == null) {
+            try { b = BitmapFactory.decodeFile(f.getPath()); } catch (RuntimeException | OutOfMemoryError e) { b = null; }
+            if (b != null) ICONS.put(k, b);
+        }
+        return b;
     }
 
     /** Earned first, newest at the top; then what is left, in the game's own order. */
@@ -185,7 +202,7 @@ final class AchievementsScreen extends Screens.Screen {
             f.setGravity(Gravity.CENTER_HORIZONTAL);
             f.setPadding(Ui.dp(8), Ui.dp(10), Ui.dp(8), Ui.dp(10));
             // Its own emblem: the game's picture set into a medal when there is one, a sign of its own otherwise.
-            android.graphics.Bitmap pic = it.icon != null && !secret ? BitmapFactory.decodeFile(it.icon.getPath()) : null;
+            android.graphics.Bitmap pic = it.icon != null && !secret ? icon(it.icon) : null;
             medal = new Medal(c, it, pic);
             f.setClipChildren(false); f.setClipToPadding(false);
             f.addView(medal, new LinearLayout.LayoutParams(Ui.dp(76), Ui.dp(76)));
@@ -244,9 +261,9 @@ final class AchievementsScreen extends Screens.Screen {
             if (!Ui.still()) {
                 slab.setAlpha(0f); slab.setRotationX(-68f); slab.setTranslationY(Ui.dp(26));
                 shadow.setAlpha(0f);
-                long delay = 220 + Math.min(index, 14) * 46L;
-                slab.animate().alpha(got ? 1f : 0.8f).rotationX(0f).translationY(0f).setStartDelay(delay).setDuration(460).setInterpolator(Ui.OUT).start();
-                shadow.animate().alpha(1f).setStartDelay(delay + 120).setDuration(320).start();
+                long delay = 20 + Math.min(index, 14) * 22L;
+                slab.animate().alpha(got ? 1f : 0.8f).rotationX(0f).translationY(0f).setStartDelay(delay).setDuration(300).setInterpolator(Ui.OUT).start();
+                shadow.animate().alpha(1f).setStartDelay(delay + 60).setDuration(220).start();
             } else slab.setAlpha(got ? 1f : 0.8f);
         }
 
@@ -259,8 +276,8 @@ final class AchievementsScreen extends Screens.Screen {
                 since = SystemClock.uptimeMillis();
                 setTranslationZ(Ui.dpf(8));   // above its neighbours while it is the one being looked at
                 if (got && !Ui.still()) {
-                    ValueAnimator s = Ui.animator(0f, 1f, 620, Ui.INOUT);
-                    s.setStartDelay(120);
+                    ValueAnimator s = Ui.animator(0f, 1f, 460, Ui.INOUT);
+                    s.setStartDelay(40);
                     s.addUpdateListener(v -> { sheenAt = (float) v.getAnimatedValue(); sheen.invalidate(); });
                     s.addListener(new android.animation.AnimatorListenerAdapter() {
                         @Override public void onAnimationEnd(android.animation.Animator an) { sheenAt = -1f; sheen.invalidate(); }
@@ -298,7 +315,11 @@ final class AchievementsScreen extends Screens.Screen {
                 medal.hover(lift, t);
                 boolean rest = !lifted && lift < 0.01f && Math.abs(kick) < 0.2f;
                 if (rest) { lift = 0f; medal.hover(0f, 0f); slab.setRotationY(0f); slab.setRotationX(0f); slab.setScaleX(1f); slab.setScaleY(1f); slab.setTranslationY(0f); return; }
-                if (!Ui.still()) postDelayed(this, lifted && lift > 0.98f && Math.abs(kick) < 0.3f ? 1000 / Math.max(15, Math.min(60, Ui.fps)) : 16);
+                // On the display's beat while it moves (a 16 ms timer drifts against the panel and stutters), and
+                // at the player's chosen rate once it is only floating.
+                if (Ui.still()) return;
+                boolean settled = lifted && lift > 0.98f && Math.abs(kick) < 0.3f;
+                if (!settled || Ui.fps >= 60) postOnAnimation(this); else postDelayed(this, 1000 / Math.max(15, Ui.fps));
             }
         };
 

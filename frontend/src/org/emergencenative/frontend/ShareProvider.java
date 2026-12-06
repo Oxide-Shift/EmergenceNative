@@ -105,7 +105,7 @@ public final class ShareProvider extends ContentProvider {
                         // Whole and of a sane size: it takes its place. Anything else is thrown away.
                         if (e != null || part.length() > most || (part.length() == 0 && !save) || !part.renameTo(target)) { part.delete(); return; }
                         if (save) Saves.changed(app, g);
-                        else if (target.getName().endsWith(".toml")) UnlockCard.arrived(app, g);   // new unlocks show on the lower screen at once
+                        else if (target.getName().endsWith(".toml")) { UnlockCard.arrived(app, g); Saves.profileChanged(app); }   // shown at once, backed up shortly
                     });
         } catch (java.io.IOException e) { throw new FileNotFoundException(e.getMessage()); }
     }

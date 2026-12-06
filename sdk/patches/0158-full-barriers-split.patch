@@ -1,0 +1,37 @@
+Subject: EN_FULL_BARRIERS=2 (pass breaks only) and =3 (memory barriers only)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-06. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: EN_FULL_BARRIERS=1 (0086) cures Gears 1's dark frames on Lt. Kim, but EN_BARRIER_AT (0156)
+ bits 1 and 4 do not. 0086 does two things at every barrier point: it ends the render pass and adds
+ a full memory barrier. =2 only ends the render pass; =3 only adds the full memory barrier, and only
+ where no render pass is open (no extra pass breaks). =1 is unchanged. Diagnostic only.
+ PC, Gears 3 ch3: =2 gives about 430 passes a frame (55 normally), =3 55; both 30 fps.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 3d8a9e5..e673dce 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -3827,13 +3827,20 @@ bool VulkanCommandProcessor::SubmitBarriers(bool force_end_render_pass) {
+   // resolve, upload and dispatch, ends the render pass and waits for all earlier GPU work with
+   // a full memory barrier. Slow; for telling a missing barrier (a race between render targets
+   // that share EDRAM tiles, e.g. Gears 2's smoke holes) from anything else.
+-  static const bool en_full_barriers = [] {
++  // SDK 0158: EN_FULL_BARRIERS=2 only ends the render pass at every barrier point (no memory
++  // barrier); =3 only adds the full memory barrier where no render pass is open (no extra pass
++  // breaks). 1 is both, as before. Tells a missing memory dependency from a needed pass break.
++  static const int en_full_barriers_mode = [] {
+     const char* v = std::getenv("EN_FULL_BARRIERS");
+-    return v && *v && *v != '0';
++    return v ? std::atoi(v) : 0;
+   }();
+-  if (en_full_barriers) {
++  const bool en_full_barriers = en_full_barriers_mode == 1 || en_full_barriers_mode == 2 ||
++                                (en_full_barriers_mode == 3 && !in_render_pass_);
++  if (en_full_barriers_mode == 1 || en_full_barriers_mode == 2) {
+     g_en_rp.reason = 6;  // GOW1 RPDIAG
+     EndRenderPass();
++  }
++  if (en_full_barriers_mode == 1 || (en_full_barriers_mode == 3 && !in_render_pass_)) {
+     VkMemoryBarrier full_barrier = {};
+     full_barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+     full_barrier.srcAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;

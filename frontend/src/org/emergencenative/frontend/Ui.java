@@ -36,8 +36,12 @@ final class Ui {
     private static boolean still;
     /** The system's battery saver is on: ambient motion slows further and the lightest art is used. */
     static boolean saver;
-    /** Frames a second for ambient motion (the player's choice; battery saver caps it at 15). */
-    static int fps = 30;
+    /**
+     * Frames a second for everything the launcher draws itself (the player's choice in Settings, "Animation"; battery
+     * saver caps it at 15). 60 by default: menus are meant to feel instant and glassy (owner, 2026-12-06). 30 and 15
+     * are there for anyone who would rather save battery than have the motion.
+     */
+    static int fps = 60;
     /** When the player last pressed or touched anything (uptime, ms). Left alone for a while, the background rests. */
     static long lastInput = android.os.SystemClock.uptimeMillis();
 
@@ -70,13 +74,20 @@ final class Ui {
         float scale = Settings.Global.getFloat(c.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
         android.os.PowerManager pm = c.getSystemService(android.os.PowerManager.class);
         saver = pm != null && pm.isPowerSaveMode();
-        fps = Prefs.get(c).getInt(Prefs.ANIM_FPS, 30);
-        if (fps != 15 && fps != 60 && fps != 120) fps = 30;
+        fps = Prefs.get(c).getInt(Prefs.ANIM_FPS, 60);
+        if (fps != 15 && fps != 30 && fps != 120) fps = 60;
         still = scale == 0f || Prefs.get(c).getBoolean(Prefs.REDUCE_MOTION, false);
     }
 
     /** True when the system or the player asked for no motion: art is drawn once, transitions are instant. */
     static boolean still() { return still; }
+
+    /** Asks for v's next frame at the chosen rate: on the display's own beat at 60 and up, otherwise spaced out. */
+    static void nextFrame(View v) { nextFrame(v, fps); }
+    static void nextFrame(View v, int rate) {
+        if (saver) rate = Math.min(15, rate);
+        if (rate >= 60) v.postInvalidateOnAnimation(); else v.postInvalidateDelayed(1000 / Math.max(15, rate));
+    }
     static int dp(float v) { return Math.round(v * density); }
     static float dpf(float v) { return v * density; }
     static long ms(long v) { return still ? 0 : v; }
@@ -368,7 +379,7 @@ final class Ui {
         for (int i = 0; i < group.getChildCount(); i++) {
             View v = group.getChildAt(i);
             if (v.getVisibility() != View.VISIBLE) continue;
-            rise(v, startDelay + 55L * n++);
+            rise(v, startDelay + 30L * n++);
         }
     }
 
@@ -376,7 +387,7 @@ final class Ui {
         if (still) { v.setAlpha(1f); v.setTranslationY(0); return; }
         v.setAlpha(0f);
         v.setTranslationY(dp(18));
-        v.animate().alpha(1f).translationY(0).setStartDelay(delay).setDuration(460).setInterpolator(OUT).start();
+        v.animate().alpha(1f).translationY(0).setStartDelay(delay).setDuration(300).setInterpolator(OUT).start();
     }
 
     static ValueAnimator animator(float from, float to, long ms, Interpolator i) {

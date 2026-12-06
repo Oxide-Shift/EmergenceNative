@@ -93,6 +93,7 @@ public final class MainActivity extends Activity {
         super.onCreate(b);
         live = this;
         Journal.watchMain();
+        Saves.watchSettings(this);   // a changed setting is backed up by itself
         // For looking at a language from a tool ("--es lang fr"): set it and start afresh, as Settings does.
         String lang = getIntent().getStringExtra("lang");
         if (lang != null && !lang.equals(T.chosen(this)) && (lang.equals("en") || T.translated(lang))) {
@@ -569,7 +570,7 @@ public final class MainActivity extends Activity {
         LinearLayout state = new LinearLayout(this);
         state.setGravity(Gravity.CENTER_VERTICAL);
         state.addView(Kit.status(this, st.label(), st.color(), st.busy()));
-        if (st.experimental) { View chip = Kit.chip(this, T.t("Experimental build"), Ui.WARN); state.addView(chip); Ui.margins(chip, 12, 0, 0, 0); }
+        if (st.badge() != null) { View chip = Kit.chip(this, st.badge(), Ui.WARN); state.addView(chip); Ui.margins(chip, 12, 0, 0, 0); }
         Kit.add(names, state, -2, -2, 5);
         id.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
 
@@ -599,15 +600,15 @@ public final class MainActivity extends Activity {
         // A change of game: the name slides in, its state follows, and the red tab lands with a small blow.
         if (animate && !Ui.still()) {
             title.setAlpha(0f); title.setTranslationX(-Ui.dp(26));
-            title.animate().alpha(1f).translationX(0).setDuration(300).setInterpolator(Ui.OUT).start();
+            title.animate().alpha(1f).translationX(0).setDuration(220).setInterpolator(Ui.OUT).start();
             state.setAlpha(0f); state.setTranslationX(-Ui.dp(14));
-            state.animate().alpha(1f).translationX(0).setStartDelay(90).setDuration(280).setInterpolator(Ui.OUT).start();
+            state.animate().alpha(1f).translationX(0).setStartDelay(40).setDuration(200).setInterpolator(Ui.OUT).start();
             if (onLibrary) {
                 View aTab = keys.getChildAt(0);
                 aTab.setScaleX(1.06f); aTab.setScaleY(1.06f); aTab.setAlpha(0.4f);
-                aTab.animate().scaleX(1f).scaleY(1f).alpha(1f).setStartDelay(60).setDuration(260).setInterpolator(new android.view.animation.OvershootInterpolator(2.2f)).start();
+                aTab.animate().scaleX(1f).scaleY(1f).alpha(1f).setStartDelay(20).setDuration(200).setInterpolator(new android.view.animation.OvershootInterpolator(2.2f)).start();
                 x.setAlpha(0.4f);
-                x.animate().alpha(1f).setStartDelay(140).setDuration(220).start();
+                x.animate().alpha(1f).setStartDelay(70).setDuration(160).start();
             }
         }
     }
@@ -623,8 +624,8 @@ public final class MainActivity extends Activity {
         LinearLayout state = new LinearLayout(this);
         state.setGravity(Gravity.CENTER_VERTICAL);
         state.addView(Kit.status(this, st.label(), st.color(), st.busy()));
-        if (st.experimental) {
-            View chip = Kit.chip(this, T.t("Experimental build"), Ui.WARN);
+        if (st.badge() != null) {
+            View chip = Kit.chip(this, st.badge(), Ui.WARN);
             state.addView(chip);
             Ui.margins(chip, 14, 0, 0, 0);
         }
@@ -712,6 +713,18 @@ public final class MainActivity extends Activity {
     }
 
     /** A folder of the player's choosing that the launcher may read and write from now on (backups, saves in and out). */
+    /**
+     * A picker of the launcher's own is in front (a file, a folder). It covers the upper screen like a game does, and
+     * the lower screen dims for it all the same, but coming back from it is not coming back from a game: the page the
+     * player was on stays (it fell back to the Library, 2026-12-06 backup test).
+     */
+    private boolean ownPicker;
+
+    @Override public void startActivityForResult(Intent intent, int request, android.os.Bundle options) {
+        ownPicker = true;
+        super.startActivityForResult(intent, request, options);
+    }
+
     void pickTree(java.util.function.Consumer<android.net.Uri> then) {
         picked = then;
         try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
@@ -844,8 +857,8 @@ public final class MainActivity extends Activity {
         float away = wide ? -Ui.dp(96) : 0, down = wide ? 0 : Ui.dp(72);
         View edge = shell.findViewWithTag("edge");
         nav.animate().translationX(top ? 0 : away).translationY(top ? 0 : down).alpha(top ? 1 : 0)
-                .setDuration(Ui.ms(260)).setInterpolator(Ui.OUT).start();
-        edge.animate().alpha(top ? 1 : 0).setDuration(Ui.ms(200)).start();
+                .setDuration(Ui.ms(190)).setInterpolator(Ui.OUT).start();
+        edge.animate().alpha(top ? 1 : 0).setDuration(Ui.ms(150)).start();
         for (View t : tabs) t.setFocusable(top);
         musicItem.setFocusable(top);
         // The status line stays on every screen: on a handheld it is the only clock there is. Headers leave it room.
@@ -857,12 +870,14 @@ public final class MainActivity extends Activity {
         stageKeys();
         if (old != null) {
             old.animate().cancel();
-            old.animate().alpha(0).translationX(Ui.dp(forward ? -28 : 28)).setDuration(Ui.ms(150)).setInterpolator(Ui.IN)
+            old.animate().alpha(0).translationX(Ui.dp(forward ? -28 : 28)).setDuration(Ui.ms(95)).setInterpolator(Ui.IN)
                     .withEndAction(() -> host.removeView(old)).start();
         }
+        // Snappy (owner, 2026-12-06: "BUTTERY smooth, like almost oddly fast and responsive"): the new page is
+        // moving within a frame of the press and settled in about a fifth of a second.
         if (!Ui.still() && old != null) {
-            v.setAlpha(0); v.setTranslationX(Ui.dp(forward ? 36 : -36));
-            v.animate().alpha(1).translationX(0).setStartDelay(90).setDuration(320).setInterpolator(Ui.OUT).start();
+            v.setAlpha(0); v.setTranslationX(Ui.dp(forward ? 30 : -30));
+            v.animate().alpha(1).translationX(0).setStartDelay(16).setDuration(210).setInterpolator(Ui.OUT).start();
         }
         s.entered(old == null);
         // Keep the cursor on the rail while the player is walking along it; otherwise land on the screen's main action.
@@ -1003,11 +1018,103 @@ public final class MainActivity extends Activity {
         return true;
     }
 
+    // ---- The backup folder ----
+
+    /**
+     * A backup folder was picked (Storage > Saves, or the walkthrough). If it already holds a backup from this app
+     * (another device, or this one before a reset), the player is asked whether to bring it in first (owner,
+     * 2026-12-06: "backup detected, would you like to install?"); then backups carry on from this device.
+     */
+    /**
+     * The walkthrough's installs step, said for what was found: when a game turned up but its title update did not,
+     * say so plainly and which one to go and get (owner, 2026-12-06: "if the finder finds games but not TUs... 'this
+     * is a good time to go get your TU'"). Null keeps the step's own words.
+     */
+    private String cargoWords() {
+        if (!Finder.looked()) return null;
+        StringBuilder need = new StringBuilder();
+        int n = 0;
+        for (Games.Game g : Games.ALL) {
+            Install.TitleUpdate tu = Install.titleUpdate(g);
+            if (tu == null) continue;
+            boolean game = !Finder.found(g, Finder.DISC).isEmpty() || !Finder.found(g, Finder.FOLDER).isEmpty();
+            if (!game || !Finder.found(g, Finder.TU).isEmpty()) continue;
+            need.append("\n•  ").append(g.title).append(": ").append(tu.name);
+            n++;
+        }
+        if (n == 0) return null;
+        return T.t("Games we found install by themselves.") + "\n\n"
+                + (n == 1 ? T.t("We found a game but not its title update. Now is a good time to go and get it:")
+                          : T.t("We found games but not their title updates. Now is a good time to go and get them:"))
+                + need + "\n\n"
+                + T.t("Locate and provide your own. The game installs now either way and starts once its update is in: when you have it, press the game's card and choose it.");
+    }
+
+    void backupFolderChosen(final android.net.Uri tree, final Runnable after) {
+        // The folder becomes the backup folder only once the player has answered: until then nothing may be backed
+        // up into it, or this device's saves could land over the very backup being offered (a catch-up pass ran
+        // the moment the picker closed, in the 2026-12-06 test).
+        final android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            final Saves.Found f = Saves.detect(app, tree);
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                if (f == null) { startBackups(tree, after); return; }
+                StringBuilder games = new StringBuilder();
+                for (Games.Game g : f.games) games.append(games.length() == 0 ? "" : ", ").append(g.title);
+                String body = (f.saved.isEmpty() ? T.t("This folder already has a backup from Emergence Native.") : T.t("This folder already has a backup from Emergence Native, last saved ") + f.saved + ".")
+                        + "\n\n" + (f.games.isEmpty() ? T.t("No game saves in it.") : T.t("Saves for: ") + games + ".")
+                        + (f.profile ? "\n" + T.t("Your name and settings") + (f.achievements ? T.t(", and your achievements") : "") + "." : "")
+                        + "\n\n" + T.t("Install it on this device? Saves go into each game the next time it starts, beside any it already has.");
+                LinearLayout p = Screens.panel(this, T.t("Saves"), T.t("Backup found"), body);
+                View yes = Kit.button(ui, T.t("Install backup"), Plate.PRIMARY, v -> { closeDialog(); restoreBackup(tree, f, after); });
+                Kit.add(p, yes, -1, Ui.dp(58), 18);
+                Kit.add(p, Kit.button(ui, T.t("Not now, back up this device over it"), Plate.SECONDARY, v -> { closeDialog(); startBackups(tree, after); }), -1, Ui.dp(54), 10);
+                dialog(p, yes);
+            });
+        }, "backup-look").start();
+    }
+
+    private void startBackups(android.net.Uri tree, Runnable after) {
+        Prefs.get(this).edit().putString(Prefs.BACKUP_TREE, tree.toString()).apply();
+        if (tour != null) tour.recheck();   // the walkthrough's backup step now says where, and offers Confirm
+        Toast.makeText(this, T.t("Backup folder set. Backing up..."), Toast.LENGTH_SHORT).show();
+        Saves.backupAll(this, n -> {
+            if (isFinishing()) return;
+            Toast.makeText(this, n < 0 ? T.t("That folder cannot be written to. Pick another.") : T.t("Backups are on."), Toast.LENGTH_SHORT).show();
+            if (after != null) after.run();
+        });
+    }
+
+    private void restoreBackup(final android.net.Uri tree, final Saves.Found f, final Runnable after) {
+        Prefs.get(this).edit().putString(Prefs.BACKUP_TREE, tree.toString()).apply();
+        if (tour != null) tour.recheck();
+        Toast.makeText(this, T.t("Installing the backup..."), Toast.LENGTH_SHORT).show();
+        final android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            int n;
+            try { n = Saves.restoreAll(app, tree); } catch (java.io.IOException | RuntimeException e) { Journal.note("backup restore failed", String.valueOf(e)); n = -1; }
+            final int games = n;
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                if (games < 0) { Screens.info(this, T.t("Could not read that backup"), T.t("Nothing on this device was changed. Try again, or choose the folder once more.")); return; }
+                String back = f.achievements ? T.t("Your name, settings and achievements are back") : f.profile ? T.t("Your name and settings are back") : "";
+                String saves = games == 0 ? "" : T.t("saves for ") + games + (games == 1 ? T.t(" game wait") : T.t(" games wait")) + T.t(" to go in at each game's next start");
+                String what = back.isEmpty() ? (saves.isEmpty() ? T.t("There was nothing in it to bring back") : Character.toUpperCase(saves.charAt(0)) + saves.substring(1))
+                        : saves.isEmpty() ? back : back + T.t(", and ") + saves;
+                Screens.info(this, T.t("Backup installed"), what + ". " + T.t("Backups carry on into the same folder from now on."));
+                Ui.init(ui);
+                if (after != null) after.run();
+                refresh();
+            });
+        }, "backup-in").start();
+    }
+
     // ---- Player name and animation rate ----
 
     /** 15, 30, 60, 120 and round again. Takes effect at once on both screens. */
     void nextRate() {
-        int next = Ui.fps == 15 ? 30 : Ui.fps == 30 ? 60 : Ui.fps == 60 ? 120 : 15;
+        int next = Ui.fps == 60 ? 120 : Ui.fps == 120 ? 15 : Ui.fps == 15 ? 30 : 60;
         Prefs.get(this).edit().putInt(Prefs.ANIM_FPS, next).apply();
         Ui.fps = next;
         Ui.calm(getWindow());
@@ -1241,7 +1348,9 @@ public final class MainActivity extends Activity {
         music.want(true);
         // Back from a game the launcher is always on the Library, whatever page it was left on (a test tool's Updates
         // page, Settings): "sometimes when we close a game the menu has moved" (owner, 2026-12-04). Not under an open dialog.
-        if (dialogs != null && dialogs.getChildCount() == 0 && tour == null && (tab != 0 || stack.size() != 1)) {
+        boolean fromPicker = ownPicker;
+        ownPicker = false;
+        if (!fromPicker && dialogs != null && dialogs.getChildCount() == 0 && tour == null && (tab != 0 || stack.size() != 1)) {
             quietTab = true;
             try { tab(0); } finally { quietTab = false; }
         }
@@ -1277,6 +1386,7 @@ public final class MainActivity extends Activity {
     }
 
     void refresh() {
+        if (games != null) games.forget();   // something changed: statuses are looked at afresh
         updateBadge();
         if (stack.isEmpty()) return;
         root.post(this::stripPlate);   // a rebuilt page may land elsewhere than the old one was scrolled
@@ -1333,6 +1443,7 @@ public final class MainActivity extends Activity {
         // Coming back (from a game, above all) is the player arriving: the time spent away is not idle time,
         // so the stage draws at its full rate again instead of holding a still frame until the next press.
         Ui.lastInput = android.os.SystemClock.uptimeMillis();
+        Saves.catchUp(this);   // anything saved or unlocked while the launcher was away goes to the backup now
         // Back from Android's file access page, switched on: the file step asks about RAAM's Shadow right away.
         if (tour != null && filesStep != null && Finder.allowed()) {
             filesStep.action = T.t("RAAM's Shadow?");
@@ -1403,7 +1514,8 @@ public final class MainActivity extends Activity {
         // Still covered after twenty seconds: that is a game (a picker or a settings page is gone sooner), so
         // the launcher gives its memory up for it, however the game was started.
         root.removeCallbacks(leanLater);
-        if (games.demo == null && !isFinishing()) root.postDelayed(leanLater, 20000);
+        // (Not for a picker of our own: a player may browse folders for longer than that, and comes back to this page.)
+        if (games.demo == null && !isFinishing() && !ownPicker) root.postDelayed(leanLater, 20000);
         super.onStop();
     }
 
@@ -1435,7 +1547,10 @@ public final class MainActivity extends Activity {
                 Games.Game g = null;
                 for (Games.Game x : Games.ALL) if (x.id.equals(id)) g = x;
                 if (g == null) return;
-                if ("org.emergencenative.host.UNLOCKED".equals(in.getAction())) { if (in.getIntExtra("achievement", 0) == -1) UnlockCard.sample(getApplicationContext(), g); else UnlockCard.arrived(getApplicationContext(), g); }
+                if ("org.emergencenative.host.UNLOCKED".equals(in.getAction())) {
+                    if (in.getIntExtra("achievement", 0) == -1) UnlockCard.sample(getApplicationContext(), g);
+                    else { UnlockCard.arrived(getApplicationContext(), g); Saves.profileChanged(getApplicationContext()); }
+                }
                 else Saves.changed(getApplicationContext(), g);
             }
         };
@@ -1551,15 +1666,14 @@ public final class MainActivity extends Activity {
         if (dual) depot.top(() -> new InstallsCard(this)); else depot.view(new InstallsCard(this, ui));
         Tour.Step cargo = new Tour.Step(T.t("Coalition Cargo"),
                 T.t("Games we found install by themselves. Anything else: press the game's main button on its card and choose your files.\n\nNo title update yet? Install the game now and add it later; the game tells you which one it needs."))
-                .at(0);
+                .at(0).live(this::cargoWords);
         if (dual) cargo.top(() -> new InstallsCard(this)); else cargo.view(new InstallsCard(this, ui));
         tour.add(needs).add(files).add(depot).add(cargo)
                 .add(new Tour.Step(T.t("Never Leave a Gear Behind"),
-                        T.t("Storage holds your saves for every game. Choose a backup folder and your saves are copied there by themselves; your profile and achievement progress are kept beside them.\n\nSaves also move in and out, to and from other Xbox 360 emulators."))
-                        .at(2).offer(T.t("Choose backup folder"), () -> pickTree(tree -> {
-                            Prefs.get(this).edit().putString(Prefs.BACKUP_TREE, tree.toString()).apply();
-                            Saves.backupAll(this, n -> {});
-                        })).done(() -> Saves.tree(this) != null))
+                        T.t("Storage holds your saves for every game. Choose or create a backup folder and your saves are copied there by themselves; your profile and achievement progress are kept beside them.\n\nNo backup folder yet? Make a new one in the picker with its new-folder button, then use it.\n\nSaves also move in and out, to and from other Xbox 360 emulators."))
+                        .at(2).offer(T.t("Choose or create a backup folder"), () -> pickTree(tree -> backupFolderChosen(tree, null)))
+                        // Picked: say where, and the button becomes Confirm (owner, 2026-12-06)
+                        .chosen(() -> Saves.tree(this) == null ? null : Saves.treeName(this), T.t("Confirm")))
                 .add(new Tour.Step(T.t("Raven Standing By"),
                         T.t("Games, the engine and the graphics driver update inside this app, under Settings > Updates. One button brings everything up to date, and any part can go back to the version before.\n\nEvery download is checked against Emergence Native's own signature first."))
                         .at(3))

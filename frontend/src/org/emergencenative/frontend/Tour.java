@@ -36,6 +36,10 @@ final class Tour extends FrameLayout implements ViewTreeObserver.OnGlobalLayoutL
         Runnable act;
         java.util.function.BooleanSupplier done;
         Step(String title, String body) { this.title = title; this.body = body; }
+        /** Words worked out when the step shows (what was found so far), in place of the fixed ones. */
+        java.util.function.Supplier<String> live;
+        Step live(java.util.function.Supplier<String> words) { this.live = words; return this; }
+        String text() { String t = live == null ? null : live.get(); return t == null ? body : t; }
         Step at(int tab) { this.tab = tab; return this; }
         Step light(String tag) { this.tag = tag; return this; }
         Step light(View... views) { this.views = views; return this; }
@@ -56,6 +60,19 @@ final class Tour extends FrameLayout implements ViewTreeObserver.OnGlobalLayoutL
         /** Run when the step comes up and its action is not done yet: asks right there instead of saying "later". */
         Runnable onShow;
         Step onShow(Runnable r) { this.onShow = r; return this; }
+        /**
+         * A step whose action picks something (a folder): once picked, it says what was picked and its button turns
+         * into {@code confirm}, which moves on; the pick can still be changed. Owner, 2026-12-06: after choosing a backup
+         * folder the step "still says 'choose back up folder'... no feedback at that stage... Make it say the destination
+         * selected and change to confirm once selected".
+         */
+        java.util.function.Supplier<String> chosen;
+        String confirm;
+        Step chosen(java.util.function.Supplier<String> what, String confirm) { this.chosen = what; this.confirm = confirm; return this; }
+        /** What was picked, or null while nothing is. */
+        String picked() { String p = chosen == null ? null : chosen.get(); return p == null || p.isEmpty() ? null : p; }
+        /** The action button's words now. */
+        String label(boolean done) { return done ? "✓  " + T.t("Done") : picked() != null ? confirm : action; }
     }
 
     /** The upper screen's half of the walkthrough, when there is an upper screen. */
@@ -69,6 +86,7 @@ final class Tour extends FrameLayout implements ViewTreeObserver.OnGlobalLayoutL
         stage = new TourStage(upperRoot.getContext());
         upperRoot.addView(stage, Kit.fill());
         deck = new TourDeck(getContext(), () -> go(at + 1), this::back, this::finish, this::act);   // the deck's own buttons say what they do
+        deck.onChange = this::change;
         addView(deck, Kit.fill());
         shade.setVisibility(GONE);
         card.setVisibility(GONE);
@@ -84,7 +102,16 @@ final class Tour extends FrameLayout implements ViewTreeObserver.OnGlobalLayoutL
     void act() {
         if (at < 0) return;
         Step s = steps.get(at);
-        if (s.act != null && !isDone(s)) s.act.run();
+        if (s.act == null || isDone(s)) return;
+        if (s.picked() != null) advance();   // picked already: the button says Confirm
+        else s.act.run();
+    }
+
+    /** Pick again (a different folder), on a step that has picked already. */
+    void change() {
+        if (at < 0) return;
+        Step s = steps.get(at);
+        if (s.act != null) s.act.run();
     }
 
     /**
@@ -107,7 +134,7 @@ final class Tour extends FrameLayout implements ViewTreeObserver.OnGlobalLayoutL
     private final Runnable done;
     private final Shade shade;
     private final LinearLayout card;
-    private final TextView count, title, body, extra, next, prev, skip, small;
+    private final TextView count, title, body, extra, other, next, prev, skip, small;
     private final LinearLayout row;
     private final FrameLayout slot;
     private final RectF judged = new RectF();
@@ -143,8 +170,11 @@ final class Tour extends FrameLayout implements ViewTreeObserver.OnGlobalLayoutL
         slot = new FrameLayout(c);
         slot.setClipChildren(false);
         Kit.add(card, slot, -1, -2, 12);
-        extra = Kit.button(c, "", Plate.SECONDARY, v -> { Step s = steps.get(at); if (s.act != null) s.act.run(); });
+        extra = Kit.button(c, "", Plate.SECONDARY, v -> act());
         Kit.add(card, extra, -1, Ui.dp(50), 14);
+        other = Kit.button(c, T.t("Choose another folder"), Plate.GHOST, v -> change());
+        other.setVisibility(GONE);
+        Kit.add(card, other, -1, Ui.dp(44), 6);
         row = new LinearLayout(c);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setClipChildren(false);
@@ -210,13 +240,13 @@ final class Tour extends FrameLayout implements ViewTreeObserver.OnGlobalLayoutL
         count.setText((s.chapter != null ? s.chapter + "  ·  " : "") + (index + 1) + T.t(" of ") + steps.size());
         small.setText(count.getText());
         title.setText(s.title);
-        body.setText(s.body);
-        body.setVisibility(s.body == null || s.body.isEmpty() ? GONE : VISIBLE);
+        body.setText(s.text());
+        body.setVisibility(s.text() == null || s.text().isEmpty() ? GONE : VISIBLE);
         slot.removeAllViews();
         if (stage != null) {
             // The words and the picture are read up there; this card says where to look and holds the buttons.
             stage.show(count.getText().toString(), s);
-            boolean said = s.body != null && !s.body.isEmpty() || s.top != null || s.view != null;
+            boolean said = s.text() != null && !s.text().isEmpty() || s.top != null || s.view != null;
             body.setText(T.t("Read more on the top screen."));
             body.setVisibility(said ? VISIBLE : GONE);
             body.setTextColor(Ui.MUTED);
@@ -244,11 +274,15 @@ final class Tour extends FrameLayout implements ViewTreeObserver.OnGlobalLayoutL
         if (at < 0) return;
         Step s = steps.get(at);
         extra.setVisibility(s.action == null ? GONE : VISIBLE);
-        if (s.action == null) return;
+        if (s.action == null) { other.setVisibility(GONE); return; }
         boolean ok = s.done != null && s.done.getAsBoolean();
-        extra.setText(ok ? "✓  " + T.t("Done") : s.action);
+        extra.setText(s.label(ok));
         extra.setEnabled(!ok);
         extra.setAlpha(ok ? 0.6f : 1f);
+        // One screen: what was picked goes under the words (on two screens the deck shows it under its button).
+        String p = s.picked();
+        if (stage == null && s.chosen != null) body.setText(p == null ? s.text() : s.text() + "\n\n" + T.t("Backups go to:") + " " + p);
+        other.setVisibility(p != null && !ok ? VISIBLE : GONE);
     }
 
     /** Back from an Android settings page or a picker: what the step asked for may be done now. */

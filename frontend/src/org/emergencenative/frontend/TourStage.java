@@ -145,7 +145,7 @@ final class TourStage extends FrameLayout {
                     p.setColor(Ui.alpha(0xFFFF7A3A, 0.65f * (1f - k)));
                     c.drawCircle(x, y, Ui.dpf(1.2f + es[i]), p);
                 }
-                postInvalidateDelayed(33);
+                Ui.nextFrame(this);
             }
         }
     }
@@ -154,8 +154,8 @@ final class TourStage extends FrameLayout {
         Runnable fill = () -> {
             count.setText(chapterCount);
             title.setText(s.title);
-            body.setText(s.body);
-            body.setVisibility(s.body == null || s.body.isEmpty() ? GONE : VISIBLE);
+            body.setText(s.text());
+            body.setVisibility(s.text() == null || s.text().isEmpty() ? GONE : VISIBLE);
             slot.removeAllViews();
             View v = s.top != null ? s.top.get() : null;
             if (v != null) {

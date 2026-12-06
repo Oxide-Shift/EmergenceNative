@@ -56,6 +56,12 @@ def main():
     move = "--move" in args  # walk, turn and fire while recording (needs a libgowj with --en.keyfile)
     if move:
         args.remove("--move")
+    # --first-run: the profile is new (fresh setup, no saves), so after Press Start the game first asks "New to Gears
+    # of War?" and then shows the brightness screen; answer both with A before the menu keys (2026-12-06 recording:
+    # without this the keys landed in Survival's weapon skins). Without the prompts, these presses would open Campaign.
+    first_run = "--first-run" in args
+    if first_run:
+        args.remove("--first-run")
     profile = "--profile" in args  # a CPU profile (profile.py) and the frame line's counts, after the recording
     if profile:
         args.remove("--profile")
@@ -108,7 +114,8 @@ def main():
                 # overwrite question, then the testimony and the section (horizontal lists, 2 s
                 # between presses), then start at the difficulty screen.
                 act, index = chapter
-                keys = ["start", "wait:12", "a", "wait:3", "a", "wait:4", "down", "wait:1", "down", "wait:1", "a",
+                keys = ["start", "wait:12"] + (["a", "wait:4", "a", "wait:6"] if first_run else [])
+                keys += ["a", "wait:3", "a", "wait:4", "down", "wait:1", "down", "wait:1", "a",
                         "wait:4", "a", "wait:4", "a", "wait:4"]
                 keys += ["right", "wait:2"] * act + ["a", "wait:4"]
                 keys += ["right", "wait:2"] * index + ["a", "wait:4", "a"]

@@ -1,0 +1,46 @@
+Subject: EN_PASS_BREAK_AFTER_VONLY: the render pass ends after vertex-only draws (with dynamic constant indexing)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-06. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 2's black bar on the Thor is cured, with nothing left out and no fps cost, by ending the
+ render pass right after one draw (EN_PASS_BREAK_AFTER=16C1AFE183BD5C52, 0163): a depth-only draw
+ with no pixel shader whose vertex shader indexes its float constants dynamically (skinning); the
+ next depth-only draw in the same pass came out wrong. Game data, constants and palettes were
+ identical on bar frames (0157, 0159, 0160), so this is Turnip state left in the pass. With
+ EN_PASS_BREAK_AFTER_VONLY=1 the pass ends after every draw with no pixel shader whose vertex shader
+ uses dynamic float constant addressing; =2 after every draw with no pixel shader. Logged "EN pass
+ break after vertex-only 5 s". The generic form, to test on all games.
+ PC, Gears 3 ch3: =1 about 37 breaks a frame, =2 about 270; both 30 fps.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index b89f3be..df8c19c 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -6521,6 +6521,28 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+       }
+       return out;
+     }();
++    // SDK 0164, EN_PASS_BREAK_AFTER_VONLY=1: also after every draw with no pixel shader whose vertex
++    // shader indexes its float constants dynamically (Gears 2's black bar: Turnip leaves something
++    // in the pass after such a draw that corrupts the next depth-only draw; a restart clears it).
++    // =2: after every draw with no pixel shader.
++    static const int en_after_vonly = [] {
++      const char* v = std::getenv("EN_PASS_BREAK_AFTER_VONLY");
++      return v ? std::atoi(v) : 0;
++    }();
++    if (en_after_vonly && !pixel_shader &&
++        (en_after_vonly == 2 || vertex_shader->GetConstantRegisterMap().float_dynamic_addressing)) {
++      EndRenderPass();
++      static u64 en_vonly_breaks = 0;
++      static auto en_vonly_logged = std::chrono::steady_clock::now();
++      ++en_vonly_breaks;
++      const auto now = std::chrono::steady_clock::now();
++      if (now - en_vonly_logged >= std::chrono::seconds(5)) {
++        REXGPU_INFO("EN pass break after vertex-only 5 s: {} draws ended their render pass",
++                    en_vonly_breaks);
++        en_vonly_breaks = 0;
++        en_vonly_logged = now;
++      }
++    }
+     if (!en_after_shaders.empty()) {
+       const u64 vs_hash = vertex_shader->GetUcodeDataHash();
+       const u64 ps_hash = pixel_shader ? pixel_shader->GetUcodeDataHash() : 0;

@@ -1,0 +1,37 @@
+Subject: 0159's vertex constant hash only with EN_TRACE_DRAW_IDX set
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-06. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: 0159 hashed every vertex float constant upload, trace on or off, by reading the mapped
+ uniform buffer back. On Android that memory is write-combined and slow to read: Gears 1 ch39 on
+ the Thor went from about 29 fps (draws about 10 ms) on sets without 0159 to 23-24 fps (draws about
+ 26 ms) on sets with it. The hash now runs only when EN_TRACE_DRAW_IDX is set.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index ee0dc28..166bd23 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -9473,12 +9473,18 @@ bool VulkanCommandProcessor::UpdateBindings(const VulkanShader* vertex_shader,
+           mapping += sizeof(f32) * 4;
+         }
+       }
+-      g_en_vsc_hash = EnFnv(en_vsc_start, static_cast<size_t>(mapping - en_vsc_start));
+-      g_en_vsc_count = static_cast<u32>((mapping - en_vsc_start) / (sizeof(f32) * 4));
+-      g_en_vsc_written = true;
+-      g_en_vsc_c255x = g_en_vsc_count == 256
+-                           ? *reinterpret_cast<const f32*>(en_vsc_start + 255 * sizeof(f32) * 4)
+-                           : -1.0f;
++      // SDK 0162: only with the trace on. Hashing reads the mapping back, and on Android that is
++      // write-combined memory: 0159 doing it for every upload cost Gears 1 about 16 ms of draw time
++      // a frame on the Thor.
++      static const bool en_vsc_trace = std::getenv("EN_TRACE_DRAW_IDX") != nullptr;
++      if (en_vsc_trace) {
++        g_en_vsc_hash = EnFnv(en_vsc_start, static_cast<size_t>(mapping - en_vsc_start));
++        g_en_vsc_count = static_cast<u32>((mapping - en_vsc_start) / (sizeof(f32) * 4));
++        g_en_vsc_written = true;
++        g_en_vsc_c255x = g_en_vsc_count == 256
++                             ? *reinterpret_cast<const f32*>(en_vsc_start + 255 * sizeof(f32) * 4)
++                             : -1.0f;
++      }
+       current_constant_buffers_up_to_date_ |= UINT32_C(1)
+                                               << SPIRVShaderTranslator::kConstantBufferFloatVertex;
+     }

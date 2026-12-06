@@ -335,8 +335,8 @@ final class Screens {
             LinearLayout state = new LinearLayout(a.ui);
             state.setGravity(Gravity.CENTER_VERTICAL);
             state.addView(Kit.status(a.ui, st.label(), st.color(), st.busy()));
-            if (st.experimental) {
-                View chip = Kit.chip(a.ui, T.t("Experimental build"), Ui.WARN);
+            if (st.badge() != null) {
+                View chip = Kit.chip(a.ui, st.badge(), Ui.WARN);
                 state.addView(chip);
                 Ui.margins(chip, 14, 0, 0, 0);
             }
@@ -399,7 +399,7 @@ final class Screens {
             LinearLayout state = new LinearLayout(a.ui);
             state.setGravity(Gravity.CENTER_VERTICAL);
             state.addView(Kit.status(a.ui, st.label(), st.color(), st.busy()));
-            if (st.experimental) { View chip = Kit.chip(a.ui, T.t("Experimental build"), Ui.WARN); state.addView(chip); Ui.margins(chip, 12, 0, 0, 0); }
+            if (st.badge() != null) { View chip = Kit.chip(a.ui, st.badge(), Ui.WARN); state.addView(chip); Ui.margins(chip, 12, 0, 0, 0); }
             Kit.add(names, state, -2, -2, 5);
             if (st.state == Games.State.IMPORTING && st.progress >= 0) Kit.add(names, new Bar(a.ui, st.progress), Ui.dp(260), Ui.dp(6), 8);
             id.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
@@ -423,13 +423,13 @@ final class Screens {
             }
             if (animate && !Ui.still()) {
                 title.setAlpha(0f); title.setTranslationX(-Ui.dp(26));
-                title.animate().alpha(1f).translationX(0).setDuration(300).setInterpolator(Ui.OUT).start();
+                title.animate().alpha(1f).translationX(0).setDuration(220).setInterpolator(Ui.OUT).start();
                 state.setAlpha(0f); state.setTranslationX(-Ui.dp(14));
-                state.animate().alpha(1f).translationX(0).setStartDelay(90).setDuration(280).setInterpolator(Ui.OUT).start();
+                state.animate().alpha(1f).translationX(0).setStartDelay(40).setDuration(200).setInterpolator(Ui.OUT).start();
                 primary.setScaleX(1.06f); primary.setScaleY(1.06f); primary.setAlpha(0.4f);
-                primary.animate().scaleX(1f).scaleY(1f).alpha(1f).setStartDelay(60).setDuration(260).setInterpolator(new android.view.animation.OvershootInterpolator(2.2f)).start();
+                primary.animate().scaleX(1f).scaleY(1f).alpha(1f).setStartDelay(20).setDuration(200).setInterpolator(new android.view.animation.OvershootInterpolator(2.2f)).start();
                 x.setAlpha(0.4f);
-                x.animate().alpha(1f).setStartDelay(140).setDuration(220).start();
+                x.animate().alpha(1f).setStartDelay(70).setDuration(160).start();
             }
         }
 
@@ -451,9 +451,9 @@ final class Screens {
             if (Ui.still()) { v.setVisibility(on ? View.VISIBLE : View.INVISIBLE); v.setAlpha(1f); v.setTranslationY(0); return; }
             if (on) {
                 if (v.getVisibility() != View.VISIBLE) { v.setAlpha(0f); v.setTranslationY(Ui.dp(6)); v.setVisibility(View.VISIBLE); }
-                v.animate().alpha(1f).translationY(0).setDuration(220).setInterpolator(Ui.OUT).start();
+                v.animate().alpha(1f).translationY(0).setDuration(170).setInterpolator(Ui.OUT).start();
             } else if (v.getVisibility() == View.VISIBLE) {
-                v.animate().alpha(0f).setDuration(120).withEndAction(() -> v.setVisibility(View.INVISIBLE)).start();
+                v.animate().alpha(0f).setDuration(90).withEndAction(() -> v.setVisibility(View.INVISIBLE)).start();
             }
         }
 
@@ -670,7 +670,7 @@ final class Screens {
             state.addView(Kit.status(a.ui, st.label(), st.color(), st.busy()));
             // The version is on its own row below; on the narrow lower screen it would crowd the state line.
             if (st.version != null && !a.dual) { View v = Kit.chip(a.ui, st.version, Ui.MUTED); state.addView(v); Ui.margins(v, 14, 0, 0, 0); }
-            if (st.experimental) { View e = Kit.chip(a.ui, T.t("Experimental build"), Ui.WARN); state.addView(e); Ui.margins(e, 8, 0, 0, 0); }
+            if (st.badge() != null) { View e = Kit.chip(a.ui, st.badge(), Ui.WARN); state.addView(e); Ui.margins(e, 8, 0, 0, 0); }
             Kit.add(id, state, -2, -2, a.dual ? 0 : 10);
             if (st.problem != null) Kit.add(id, Ui.text(a.ui, st.problem, 14, Ui.ERR), -2, -2, 6);
             band.addView(id, new LinearLayout.LayoutParams(0, -2, 1));
@@ -1013,7 +1013,7 @@ final class Screens {
                     () -> { if (Prefs.get(a).getBoolean(Prefs.UI_SOUNDS, true)) UiFeedback.preview(a); }), -1, -2, 6);
             Kit.add(one, Kit.toggle(a.ui, T.t("Controller rumble"), T.t("A light rumble as you move and select in the menus"), Prefs.UI_RUMBLE, true,
                     () -> { if (Prefs.get(a).getBoolean(Prefs.UI_RUMBLE, true)) UiFeedback.preview(a); }), -1, -2, 6);
-            Kit.add(one, Kit.row(a.ui, null, T.t("Background animation"), T.t("How often the embers and the hover are drawn. Lower is easier on the battery; big moments always run smooth"), Ui.fps + " fps", v -> a.nextRate()), -1, -2, 6);
+            Kit.add(one, Kit.row(a.ui, null, T.t("Animation"), T.t("How smoothly the menus, scenes and embers move. 60 is smooth, 120 for screens that can; 30 and 15 are easier on the battery"), Ui.fps + " fps", v -> a.nextRate()), -1, -2, 6);
             section(one, T.t("Graphics"), 20);
             Kit.add(one, Kit.row(a.ui, null, T.t("Graphics quality"), T.t("High is the full picture. Medium and Low ease the load on the graphics chip. Recommended picks for this device. Used from the next game start"),
                     Graphics.label(a), v -> { Graphics.next(a); a.refresh(); }), -1, -2, 8);
@@ -1394,8 +1394,8 @@ final class Screens {
         Bar(Context c, float value) {
             super(c);
             this.value = Math.max(0, Math.min(1, value));
-            android.animation.ValueAnimator an = Ui.animator(0, this.value, 900, Ui.OUT);
-            an.setStartDelay(Ui.ms(250));
+            android.animation.ValueAnimator an = Ui.animator(0, this.value, 480, Ui.OUT);
+            an.setStartDelay(Ui.ms(40));
             an.addUpdateListener(v -> { shown = (float) v.getAnimatedValue(); invalidate(); });
             if (Ui.still()) shown = this.value; else an.start();
         }

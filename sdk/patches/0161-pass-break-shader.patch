@@ -1,0 +1,59 @@
+Subject: EN_PASS_BREAK_SHADER: draws with listed shaders start a new render pass
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-06. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: EN_FULL_BARRIERS=2 (0158), a render pass restart at every draw, cures Gears 1's dark frames on
+ Lt. Kim where memory barriers alone (=3) do not, but costs about 7 fps. With
+ EN_PASS_BREAK_SHADER=<hash hex>[,...] (up to 8 vertex or pixel shader ucode hashes) only a draw
+ with a listed shader ends the open render pass, so it begins a new one; logged "EN pass break 5 s".
+ To find the one draw that needs the restart (Kim's light pass, Gears 2's depth-only bar draw).
+ PC, Gears 3 ch3 with two common shaders listed: about 150 breaks a second, frame times as a run
+ without the switch on the same PC load.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 3a8925d..ee0dc28 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -5360,6 +5360,43 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     }
+   }
+ 
++  // SDK 0161, EN_PASS_BREAK_SHADER=<hash hex>[,...] (up to 8, vertex or pixel shader ucode hash):
++  // a draw with a listed shader starts a new render pass (the open one is ended first), so one
++  // draw can get the pass restart that EN_FULL_BARRIERS=2 gives every draw. Logged "EN pass break
++  // 5 s". Diagnostic.
++  {
++    static const std::vector<u64> en_break_shaders = [] {
++      std::vector<u64> out;
++      const char* v = std::getenv("EN_PASS_BREAK_SHADER");
++      while (v && *v && out.size() < 8) {
++        char* end = nullptr;
++        out.push_back(std::strtoull(v, &end, 16));
++        if (!end || *end != ',') break;
++        v = end + 1;
++      }
++      return out;
++    }();
++    if (!en_break_shaders.empty() && in_render_pass_) {
++      const u64 vs_hash = vertex_shader->GetUcodeDataHash();
++      const u64 ps_hash = pixel_shader ? pixel_shader->GetUcodeDataHash() : 0;
++      for (const u64 h : en_break_shaders) {
++        if (h == vs_hash || (ps_hash && h == ps_hash)) {
++          EndRenderPass();
++          static u64 en_breaks = 0;
++          static auto en_breaks_logged = std::chrono::steady_clock::now();
++          ++en_breaks;
++          const auto now = std::chrono::steady_clock::now();
++          if (now - en_breaks_logged >= std::chrono::seconds(5)) {
++            REXGPU_INFO("EN pass break 5 s: {} draws started a new render pass", en_breaks);
++            en_breaks = 0;
++            en_breaks_logged = now;
++          }
++          break;
++        }
++      }
++    }
++  }
++
+   // Textures update before most other work because samplers depend on them.
+   u32 used_texture_mask =
+       vertex_shader->GetUsedTextureMaskAfterTranslation() |

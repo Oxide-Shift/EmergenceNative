@@ -1,0 +1,117 @@
+Subject: EN_TRACE_DRAW_IDX: one log line per draw with a chosen index count, and the draw after it
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-06. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 2's black bar comes from one depth-only draw of a character mesh (56,490 indices);
+ leaving that draw out cures it. With EN_TRACE_DRAW_IDX=<count>[,<lines, default 400>] each draw
+ with exactly that many indices, and the draw right after it, logs one "EN tdraw" line: frame, match
+ or next, prim, depth base, colour mask, depth write, stencil, shader hashes; the guest index buffer
+ (format, endian, base, VGT_DMA_BASE, count), the host index buffer type (0 none, 1 guest DMA,
+ 2 converted, 3 built-in auto, 4 built-in DMA), format and count, the indices as guest memory holds
+ them (min, max, byte sum), VGT_INDX_OFFSET and VGT_MAX_VTX_INDX; then per vertex binding its fetch
+ constant (address, bytes, endian), stride, the bytes the largest index needs and the byte sum.
+ Sums are read on the CPU side. Diagnostic only; off by default.
+ PC, Gears 3 ch3 with 6,30: 30 lines, fields as expected.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index acea3cf..3d8a9e5 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -6225,6 +6225,98 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+       return true;
+     }
+   }
++  // SDK 0157, EN_TRACE_DRAW_IDX=<index count>[,<lines, default 400>] (default off): one "EN tdraw"
++  // line for each draw with exactly that many indices and for the draw right after it: frame, depth
++  // base, colour mask, shaders; the guest index buffer (format 16/32, endian, base, VGT_DMA_BASE),
++  // the host index buffer type (0 none, 1 guest DMA, 2 converted, 3 built-in auto, 4 built-in DMA),
++  // its format and count, and the indices as memory holds them now (min, max, byte sum); then per
++  // vertex binding its fetch constant (address, bytes, endian, stride), the bytes the largest index
++  // needs and the byte sum. Sums are of guest memory on the CPU side, not of the GPU copy. For Gears 2's
++  // black bar (a character mesh of 56,490 indices).
++  {
++    static const u32 en_trace_idx = [] {
++      const char* v = std::getenv("EN_TRACE_DRAW_IDX");
++      return v ? static_cast<u32>(std::strtoul(v, nullptr, 10)) : 0u;
++    }();
++    static u32 en_trace_left = [] {
++      const char* v = std::getenv("EN_TRACE_DRAW_IDX");
++      const char* comma = v ? std::strchr(v, ',') : nullptr;
++      return comma ? static_cast<u32>(std::strtoul(comma + 1, nullptr, 10)) : 400u;
++    }();
++    static bool en_trace_next = false;
++    const bool en_match = en_trace_idx != 0 && index_count == en_trace_idx;
++    if (en_trace_idx != 0 && en_trace_left != 0 && (en_match || en_trace_next)) {
++      const bool en_was_next = !en_match;
++      en_trace_next = en_match;
++      --en_trace_left;
++      u32 imin = UINT32_MAX, imax = 0, isum = 0;
++      bool iread = false;
++      u32 ifmt = 0, iend = 0, ibase = 0, icount = 0;
++      if (index_buffer_info) {
++        icount = static_cast<u32>(index_buffer_info->count);
++        const bool wide = index_buffer_info->format == xenos::IndexFormat::kInt32;
++        ifmt = wide ? 32 : 16;
++        iend = static_cast<u32>(index_buffer_info->endianness);
++        ibase = index_buffer_info->guest_base;
++        const u8* data = icount <= 300000
++                             ? GetPhysicalForRead<u8>(physical_memory_, ibase, icount * (wide ? 4 : 2))
++                             : nullptr;
++        if (data) {
++          iread = true;
++          const bool swap = index_buffer_info->endianness != xenos::Endian::kNone;
++          for (u32 k = 0; k < icount * (wide ? 4 : 2); ++k) {
++            isum += data[k];
++          }
++          for (u32 k = 0; k < icount; ++k) {
++            u32 value;
++            if (wide) {
++              std::memcpy(&value, data + k * 4, 4);
++              value = swap ? rex::byte_swap(value) : value;
++              if (value == 0xFFFFFFFFu) continue;
++            } else {
++              u16 narrow;
++              std::memcpy(&narrow, data + k * 2, 2);
++              narrow = swap ? rex::byte_swap(narrow) : narrow;
++              if (narrow == 0xFFFF) continue;
++              value = narrow;
++            }
++            imin = std::min(imin, value);
++            imax = std::max(imax, value);
++          }
++        }
++      }
++      const u32 en_indx_offset = regs.Get<xenos::reg::VGT_INDX_OFFSET>().indx_offset;
++      std::string en_vf;
++      for (const Shader::VertexBinding& binding : vertex_shader->GetVertexBindings()) {
++        const xenos::VertexFetch fetch = regs.GetVertexFetch(binding.fetch_constant);
++        const u32 address = fetch.address << 2, bytes = fetch.size << 2;
++        u32 vsum = 0;
++        if (const u8* v = GetPhysicalForRead<u8>(physical_memory_, address, std::min(bytes, 4u << 20))) {
++          for (u32 k = 0; k < std::min(bytes, 4u << 20); ++k) {
++            vsum += v[k];
++          }
++        }
++        const u32 need = iread ? (imax + en_indx_offset + 1) * binding.stride_words * 4 : 0;
++        en_vf += std::format(" | fc{} {:08X}+{} end{} stride{} need{} sum{:08X}", binding.fetch_constant,
++                             address, bytes, static_cast<u32>(fetch.endian), binding.stride_words * 4,
++                             need, vsum);
++      }
++      REXGPU_INFO(
++          "EN tdraw f{} {} n{} prim{} dbase{} cmask{:X} zw{} st{} vs{:016X} ps{:016X} | idx fmt{} end{} "
++          "base{:08X} dma{:08X} count{} host{} hfmt{} hcount{} min{} max{} sum{:08X} off{} maxvtx{}{}",
++          frame_current_, en_was_next ? "next" : "match", index_count, static_cast<u32>(prim_type),
++          static_cast<u32>(regs.Get<xenos::reg::RB_DEPTH_INFO>().depth_base), normalized_color_mask,
++          static_cast<u32>(normalized_depth_control.z_enable && normalized_depth_control.z_write_enable),
++          static_cast<u32>(normalized_depth_control.stencil_enable), vertex_shader->GetUcodeDataHash(),
++          pixel_shader ? pixel_shader->GetUcodeDataHash() : 0, ifmt, iend, ibase,
++          regs[std::to_underlying(xenos::Register::VGT_DMA_BASE)], icount,
++          static_cast<u32>(primitive_processing_result.index_buffer_type),
++          primitive_processing_result.host_index_format == xenos::IndexFormat::kInt16 ? 16 : 32,
++          primitive_processing_result.host_draw_vertex_count, iread ? imin : 0, imax, isum,
++          en_indx_offset, regs.Get<xenos::reg::VGT_MAX_VTX_INDX>().max_indx, en_vf);
++    }
++  }
++
+   // SDK 0104: whether this draw can write depth or stencil (depth is written only with the test on).
+   deferred_command_buffer_.EnDeclareDepthStencilWrite(
+       (normalized_depth_control.z_enable && normalized_depth_control.z_write_enable) ||

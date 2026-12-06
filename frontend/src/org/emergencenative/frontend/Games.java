@@ -34,6 +34,20 @@ final class Games {
     static final class Status {
         State state = State.COMING;
         boolean experimental, embedded;
+        /**
+         * How far along this game is, from its own pack ("stage" in pack.json): "experimental" (also when absent),
+         * "preview", or "release". Owner, 2026-12-06: the label goes game by game, with a game update, not a launcher one.
+         */
+        String stage = "experimental";
+        /** The maturity chip's words, or null for none. */
+        String badge() {
+            if (!experimental) return null;
+            switch (stage) {
+                case "release": return null;
+                case "preview": return T.t("Preview");
+                default: return T.t("Experimental build");
+            }
+        }
         /** Installed without its title update, which can be added later; it cannot be played until then. */
         boolean needsUpdate;
         String note, version, problem;
@@ -108,7 +122,31 @@ final class Games {
 
     Games(Context c, String demo) { app = c.getApplicationContext(); this.demo = demo; }
 
+    /**
+     * One look serves a moment. A single section change asked each game's status nine times (the page, the upper
+     * screen's scene, the stage), each time reading pack files and asking Android what is running: about a tenth
+     * of a second on the main thread before the first frame, the "comes in slow" of 2026-12-06. Anything that
+     * changes a game's state calls forget().
+     */
+    private final java.util.HashMap<String, Status> recent = new java.util.HashMap<>();
+    private long recentAt;
+    private static final long RECENT_MS = 500;
+
+    synchronized void forget() { recent.clear(); }
+
     Status status(Game g) {
+        long now = android.os.SystemClock.uptimeMillis();
+        synchronized (this) {
+            if (now - recentAt > RECENT_MS) { recent.clear(); recentAt = now; }
+            Status had = recent.get(g.id);
+            if (had != null) return had;
+        }
+        Status s = status1(g);
+        synchronized (this) { recent.put(g.id, s); }
+        return s;
+    }
+
+    private Status status1(Game g) {
         Status s = status0(g);
         // Its code is on the way by itself (AutoPacks): that is what the card and the button say.
         if (demo == null && s.state != State.RUNNING && s.state != State.IMPORTING && AutoPacks.fetching(g.id)) {
@@ -134,6 +172,7 @@ final class Games {
             if (HOST.equals(in.getComponent().getClassName())) {
                 // Runs inside this app from its packs: what is known is known here, with nothing to ask anyone.
                 java.io.File home = home(app, g);
+                s.stage = Packs.installedStage(app, "game", g.id);
                 if (hostedRunning(app, g)) { s.state = State.RUNNING; s.note = T.t("In play. Progress is kept at each checkpoint."); }
                 else if (home != null && new java.io.File(home, "game/default.xex").isFile() && waitsForUpdate(home)) {
                     s.state = State.NEEDS_SETUP; s.needsUpdate = true;
@@ -141,7 +180,8 @@ final class Games {
                     s.note = tu == null ? T.t("The game is installed. Add its title update to play.")
                             : T.t("Installed and ready. Add ") + tu.name + T.t(" to play.");
                 } else if (home != null && new java.io.File(home, "game/default.xex").isFile()) {
-                    s.state = State.READY; s.note = T.t("Ready to play. Campaign performance is still being improved.");
+                    s.state = State.READY;
+                    s.note = "release".equals(s.stage) ? T.t("Ready to play.") : T.t("Ready to play. Campaign performance is still being improved.");
                 } else { s.state = State.NEEDS_SETUP; s.note = T.t("Point Emergence Native at your own copy of the game to continue."); }
                 if (s.state != State.NEEDS_SETUP || s.needsUpdate) measured(app, g, s);
                 return s;

@@ -294,8 +294,8 @@ Simplified artwork	Упрощённое оформление
 No dust or film grain, fewer embers	Без пыли и зерна, меньше искр
 Menu music	Музыка меню
 , kept quiet. Y on a controller switches it from anywhere	, негромко. Кнопка Y на контроллере переключает её из любого места
-Background animation	Анимация фона
-How often the embers and the hover are drawn. Lower is easier on the battery; big moments always run smooth	Частота фоновой анимации. Чем она ниже, тем меньше расход заряда. Основные анимации сохраняют плавность
+Animation	Анимация
+How smoothly the menus, scenes and embers move. 60 is smooth, 120 for screens that can; 30 and 15 are easier on the battery	Плавность меню, сцен и искр. 60 — плавно, 120 — для экранов, которые это умеют; 30 и 15 экономят заряд
 While playing	Во время игры
 Preview the in-game overlay	Просмотр панели в игре
 Swings in over a game on the Home button or Back	Выдвигается поверх игры по кнопке Home или «Назад»
@@ -711,3 +711,11 @@ Exactly what would be sent for your last session of the selected game	Какие
 No session of a minute or more to report yet.	Пока нет сеансов для отчёта. Сеанс должен длиться хотя бы минуту.
 The report could not be made: 	Не удалось создать отчёт: 
 Performance report	Отчёт о производительности
+Choose or create a backup folder	Выбрать или создать папку для копий
+Confirm	Подтвердить
+Backups go to:	Копии сохраняются в:
+Choose another folder	Выбрать другую папку
+Games we found install by themselves.	Найденные игры устанавливаются сами.
+We found a game but not its title update. Now is a good time to go and get it:	Игра найдена, но её обновление — нет. Самое время его раздобыть:
+We found games but not their title updates. Now is a good time to go and get them:	Игры найдены, но их обновления — нет. Самое время их раздобыть:
+Locate and provide your own. The game installs now either way and starts once its update is in: when you have it, press the game's card and choose it.	Найди и добавь своё. Игра установится в любом случае и запустится, когда обновление будет на месте: когда оно появится, нажми на карточку игры и выбери его.

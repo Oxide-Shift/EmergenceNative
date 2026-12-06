@@ -97,9 +97,7 @@ final class SavesScreen extends Screens.Screen {
     }
 
     private void chosen(Uri tree) {
-        Prefs.get(a).edit().putString(Prefs.BACKUP_TREE, tree.toString()).apply();
-        say(T.t("Backup folder set. Backing up..."));
-        Saves.backupAll(a, n -> { say(n < 0 ? T.t("That folder cannot be written to. Pick another.") : T.t("Backups are on.")); if (!a.isFinishing()) a.refresh(); });
+        a.backupFolderChosen(tree, () -> { if (!a.isFinishing()) a.refresh(); });
     }
 
     private void restore() {

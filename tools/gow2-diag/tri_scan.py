@@ -1,8 +1,9 @@
 """Count frames with a black bar touching the left screen edge: in a strip of the left 60 px (grey, 4x180), a run of
 2 to 40 rows that is black (< 6) across the strip while the rows just above and below are not. tri_scan.py <mkv>..."""
-import subprocess, sys
+import os, subprocess, sys
 FF = r"C:\dev\EmergenceNative\toolchain\ffmpeg\ffmpeg-9.1-essentials_build\bin\ffmpeg.exe"
-W, H, FPS, START = 4, 180, 30, 110
+W, H, FPS = 4, 180, 30
+START = float(os.environ.get("TRI_START", "110"))  # roams skip the opening; cutscene recordings use 0
 for path in sys.argv[1:]:
     p = subprocess.Popen([FF, "-v", "error", "-ss", str(START), "-i", path, "-vf", f"fps={FPS},crop=60:ih:0:0,scale={W}:{H},format=gray",
                           "-f", "rawvideo", "-"], stdout=subprocess.PIPE)

@@ -294,8 +294,8 @@ Simplified artwork	Décor simplifié
 No dust or film grain, fewer embers	Sans poussière ni grain, moins de braises
 Menu music	Musique du menu
 , kept quiet. Y on a controller switches it from anywhere	, à faible volume. Appuie sur Y pour l'activer ou la couper depuis n'importe quel menu
-Background animation	Animation du fond
-How often the embers and the hover are drawn. Lower is easier on the battery; big moments always run smooth	Règle la fluidité des braises et du mouvement des cartes. Une cadence plus basse économise la batterie. Les animations importantes restent fluides
+Animation	Animation
+How smoothly the menus, scenes and embers move. 60 is smooth, 120 for screens that can; 30 and 15 are easier on the battery	Fluidité des menus, des scènes et des braises. 60 est fluide, 120 pour les écrans qui le permettent ; 30 et 15 économisent la batterie
 While playing	Pendant le jeu
 Preview the in-game overlay	Aperçu du panneau en jeu
 Swings in over a game on the Home button or Back	Appuie sur Accueil ou Retour pendant une partie pour ouvrir le panneau
@@ -711,3 +711,11 @@ Exactly what would be sent for your last session of the selected game	Les donné
 No session of a minute or more to report yet.	Aucune session d'au moins une minute à signaler pour le moment.
 The report could not be made: 	Impossible de créer le rapport : 
 Performance report	Rapport de performances
+Choose or create a backup folder	Choisir ou créer un dossier de sauvegarde
+Confirm	Confirmer
+Backups go to:	Les sauvegardes vont dans :
+Choose another folder	Choisir un autre dossier
+Games we found install by themselves.	Les jeux trouvés s'installent tout seuls.
+We found a game but not its title update. Now is a good time to go and get it:	Nous avons trouvé un jeu mais pas sa mise à jour. C'est le bon moment pour aller la chercher :
+We found games but not their title updates. Now is a good time to go and get them:	Nous avons trouvé des jeux mais pas leurs mises à jour. C'est le bon moment pour aller les chercher :
+Locate and provide your own. The game installs now either way and starts once its update is in: when you have it, press the game's card and choose it.	Trouve et fournis la tienne. Le jeu s'installe quand même et démarre dès que sa mise à jour est là : quand tu l'as, appuie sur la carte du jeu et choisis-la.

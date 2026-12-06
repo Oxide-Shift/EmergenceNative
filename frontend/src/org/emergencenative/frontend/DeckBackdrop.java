@@ -274,8 +274,9 @@ final class DeckBackdrop extends View {
         if (rate <= 0) return;
         android.view.Display d = getDisplay();
         float hz = d == null ? 60f : d.getRefreshRate();
-        // Slow, small motion behind the cards: twenty frames a second carry it; a flare gets every frame.
-        skip = flareAt >= 0 ? 0 : Math.max(0, Math.round(hz / Math.min(rate, 20)) - 1);
+        // At the player's animation rate, up to 60 (it was held at 20, which read as judder next to cards gliding at
+        // the display's rate; owner, 2026-12-06: "BUTTERY smooth"). A flare always gets every frame.
+        skip = flareAt >= 0 ? 0 : Math.max(0, Math.round(hz / Math.min(rate, 60)) - 1);
         if (skip == 0) postInvalidateOnAnimation();
         else if (!pacing) { pacing = true; android.view.Choreographer.getInstance().postFrameCallback(pace); }
     }

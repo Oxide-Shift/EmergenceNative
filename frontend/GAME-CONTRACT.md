@@ -55,7 +55,8 @@ four deep, names `[A-Za-z0-9._+-]`). `pack.json`: `format` 1, `kind` (`game` | `
 `version` (for people), `build` (64-bit integer, `YYYYMMDDHHMM`, compared for newer), `content`, `host_api`,
 `abi`, `files` [{`path`, `size`, `sha256`}] listing every file, and for games `title_id`, `requires`
 [{`kind`, `id`, `build`}], `load` (libraries in order, the entry library last), `entry`, `arguments`
-(`${files}` `${game_root}` `${cache}` `${pack}`), `notes`.
+(`${files}` `${game_root}` `${cache}` `${pack}`), `notes`, and `stage` (`experimental` | `preview` | `release`:
+the maturity chip on the game's card, "Experimental build", "Preview" or none; absent means `experimental`).
 
 **Index** (`index.json`, beside the public release): `launcher` {`version`, `versionCode`, `size`, `sha256`,
 `url`} and `packs` [{`kind`, `id`, `version`, `build`, `host_api`, `size`, `sha256`, `url`, `requires`,

@@ -294,8 +294,8 @@ Simplified artwork	Uproszczona grafika
 No dust or film grain, fewer embers	Bez kurzu i ziarna filmowego, mniej iskier
 Menu music	Muzyka w menu
 , kept quiet. Y on a controller switches it from anywhere	, w tle. Niski poziom głośności. W każdym menu możesz ją włączyć lub wyłączyć przyciskiem Y
-Background animation	Animacja tła
-How often the embers and the hover are drawn. Lower is easier on the battery; big moments always run smooth	Ustaw płynność animacji iskier i unoszących się kart. Niższa wartość oszczędza baterię. Główne animacje pozostają płynne
+Animation	Animacja
+How smoothly the menus, scenes and embers move. 60 is smooth, 120 for screens that can; 30 and 15 are easier on the battery	Płynność menu, scen i iskier. 60 jest płynne, 120 dla ekranów, które to obsługują; 30 i 15 oszczędzają baterię
 While playing	Podczas gry
 Preview the in-game overlay	Podgląd panelu w grze
 Swings in over a game on the Home button or Back	Podczas gry naciśnij Home lub Wstecz, żeby otworzyć panel
@@ -711,3 +711,11 @@ Exactly what would be sent for your last session of the selected game	Dane, któ
 No session of a minute or more to report yet.	Nie ma jeszcze sesji gry trwającej co najmniej minutę, dla której można wyświetlić raport.
 The report could not be made: 	Nie udało się utworzyć raportu: 
 Performance report	Raport o wydajności
+Choose or create a backup folder	Wybierz lub utwórz folder kopii
+Confirm	Potwierdź
+Backups go to:	Kopie trafiają do:
+Choose another folder	Wybierz inny folder
+Games we found install by themselves.	Znalezione gry instalują się same.
+We found a game but not its title update. Now is a good time to go and get it:	Znaleźliśmy grę, ale nie jej aktualizację. To dobry moment, by ją zdobyć:
+We found games but not their title updates. Now is a good time to go and get them:	Znaleźliśmy gry, ale nie ich aktualizacje. To dobry moment, by je zdobyć:
+Locate and provide your own. The game installs now either way and starts once its update is in: when you have it, press the game's card and choose it.	Znajdź i dostarcz własną. Gra i tak się zainstaluje i uruchomi, gdy dostanie aktualizację: gdy ją masz, naciśnij kartę gry i wybierz ją.

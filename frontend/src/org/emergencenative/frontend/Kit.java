@@ -274,7 +274,7 @@ final class Kit {
         void set(boolean on, boolean animate) {
             this.on = on;
             if (!animate) { f = on ? 1 : 0; invalidate(); return; }
-            ValueAnimator a = Ui.animator(f, on ? 1 : 0, 220, Ui.OUT);
+            ValueAnimator a = Ui.animator(f, on ? 1 : 0, 160, Ui.OUT);
             a.addUpdateListener(v -> { f = (float) v.getAnimatedValue(); invalidate(); });
             a.start();
         }

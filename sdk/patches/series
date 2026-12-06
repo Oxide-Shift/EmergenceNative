@@ -154,3 +154,11 @@
 0154-zpd-unmarked-ends.patch
 0155-resolve-sum.patch
 0156-barrier-at.patch
+0157-trace-draw-idx.patch
+0158-full-barriers-split.patch
+0159-trace-draw-constants.patch
+0160-trace-draw-pal.patch
+0161-pass-break-shader.patch
+0162-vsc-hash-gate.patch
+0163-pass-break-after.patch
+0164-pass-break-after-vonly.patch

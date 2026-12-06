@@ -148,6 +148,7 @@ final class TopScene extends View {
         cutDir = want == 0 ? -1 : was == 0 || want > was ? 1 : -1;
         cutAt = now;
         shownAt = now + Math.round(CUT * 1000);
+        cutPending = probe < 0;   // its clock starts on the first frame drawn, not before the page below is built
         edgeW = 0;   // a new tear each time
         setVisibility(VISIBLE);
         invalidate();
@@ -163,9 +164,18 @@ final class TopScene extends View {
     /** Preview aid: at 0 or more, the cut stands still at this many seconds in, to be looked at. */
     static float probe = -1f;
 
-    private static final float CUT = 0.13f, PART = 0.52f;
+    private static final float CUT = 0.10f, PART = 0.36f;
+    /**
+     * How much faster than written each scene's arrival plays (owner, 2026-12-06: the Storage dials "come in slow";
+     * "BUTTERY smooth, like almost oddly fast and responsive"). The timings below read as authored; at 2x the last
+     * bar is full a little over a second after the press, the crates land in about half a second.
+     */
+    private static final float PACE = 2.0f;
+    /** Scene seconds (already paced) after which nothing is arriving any more, only the ambient motion. */
+    private static final float ARRIVED = 2.4f;
     private static final int EDGE = 41, SPARKS = 64;
     private long cutAt, fromShownAt;   // uptime when the cut started (0 = none); when the scene being cut came up
+    private boolean cutPending;
     private int from, cutDir = 1, cutCount;      // the section being cut away (0 = the stage); which way the saw runs
     private float edgeW;
     private final float[] edgeX = new float[EDGE], edgeY = new float[EDGE];
@@ -307,7 +317,7 @@ final class TopScene extends View {
         p.setStyle(Paint.Style.FILL);
     }
 
-    private static float since(long at, long now) { return Ui.still() ? 10f : (now - at) / 1000f; }
+    private static float since(long at, long now) { return Ui.still() ? 10f : (now - at) / 1000f * PACE; }
 
     private void fill(int which) {
         if (which == 1) load();
@@ -438,15 +448,21 @@ final class TopScene extends View {
         final long now = SystemClock.uptimeMillis();
         final float t = Ui.still() ? 0f : (now % 3600000L) / 1000f;                 // seconds, for the motion that loops
         if (cutAt != 0) {
+            // The lower screen's new page is laid out in the same moments the cut was asked for; counting from
+            // then would open on a frame already 50 ms in. The saw starts at its own first frame instead.
+            if (cutPending) { cutPending = false; cutAt = now; shownAt = now + Math.round(CUT * 1000); }
             float tp = probe >= 0 ? probe : (now - cutAt) / 1000f;
             if (tp < CUT + PART) { cut(c, w, h, u, t, now, tp); postInvalidateOnAnimation(); return; }   // the cut always runs smooth
             cutAt = 0; from = 0;
             if (section == 0) post(() -> { if (section == 0 && cutAt == 0) setVisibility(GONE); });
         }
         if (section == 0) return;   // nothing of ours: the stage shows through
-        scene(c, section, w, h, u, t, since(shownAt, now), now);
+        float since = since(shownAt, now);
+        scene(c, section, w, h, u, t, since, now);
         if (!Ui.still() && isShown()) {
-            if (Ui.fps >= 60) postInvalidateOnAnimation(); else postInvalidateDelayed(1000 / Math.max(15, Ui.fps));
+            // While the scene is arriving: the player's rate (the display's own beat at the default 60). Once it has
+            // arrived only embers and sway are left, and those ease off when nobody is touching anything.
+            Ui.nextFrame(this, since < ARRIVED ? Ui.fps : Math.max(15, Ui.ambient()));
         }
     }
 

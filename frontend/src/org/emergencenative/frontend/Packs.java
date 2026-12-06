@@ -186,6 +186,16 @@ final class Packs {
         } catch (IOException | JSONException e) { return ""; }
     }
 
+    /** The build in use's maturity ("stage" in pack.json): "experimental" when absent or unreadable, else as written. */
+    static String installedStage(Context c, String kind, String id) {
+        File dir = current(c, kind, id);
+        if (dir == null) return "experimental";
+        try {
+            String s = new JSONObject(new String(java.nio.file.Files.readAllBytes(new File(dir, "pack.json").toPath()), StandardCharsets.UTF_8)).optString("stage", "experimental");
+            return s.equals("preview") || s.equals("release") ? s : "experimental";
+        } catch (IOException | JSONException e) { return "experimental"; }
+    }
+
     /** The folder the game host loads from, or null when the pack is not on this device. */
     static File current(Context c, String kind, String id) {
         long b = installed(c, kind, id);
