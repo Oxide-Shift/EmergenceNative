@@ -6,8 +6,8 @@
 
 **[Get started](#getting-started)** · [Why play natively?](#why-play-natively) · [Performance on the Thor](#performance-on-the-ayn-thor) · [Two-screen play](#playing-on-two-screens) · [Roadmap](#on-the-roadmap)
 
-<p align="center"><img src="docs/screenshots/gears-street.jpg" width="840" alt="In the original Gears of War, Marcus follows a squadmate down a sunlit street toward the Contemporary Combat Center."></p>
-<p align="center"><sub>The original Gears of War, running on the upper screen of an AYN Thor.</sub></p>
+<p align="center"><img src="docs/screenshots/thor-two-screens-library.jpg" width="560" alt="Emergence Native on both screens of an AYN Thor: Gears of War's artwork with Play now on the upper screen, and the four campaigns as cards on the lower screen."></p>
+<p align="center"><sub>Emergence Native on an AYN Thor: the game you pick fills the upper screen, and all four campaigns wait on the lower one.</sub></p>
 
 **Work in progress.** In campaign testing on the AYN Thor, all four games usually reach the Xbox 360’s original 30 fps cap. Heavy scenes can dip into the mid-20s, and some chapters still have visual faults. The Thor is the only device tested so far. Reports from other players help identify the exact map, shader or device that needs attention.
 
