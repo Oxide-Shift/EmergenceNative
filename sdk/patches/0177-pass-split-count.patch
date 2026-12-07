@@ -1,0 +1,44 @@
+Subject: stalk pass split by draw count
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-07. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 1's Kim runs on 0824: a pass break before every texture-sampling draw, or after the
+ shadow-depth copy, each halve the dark frames; only a break before every draw from the first mask
+ copy on cures. That points at render-pass length rather than one kind of draw. EN_STALK_PASS_SPLIT=n<N>
+ (e.g. n64) ends the pass once it holds N draws, whatever they are. Off unless set.
+
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index d9defc7..5817007 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -6453,15 +6453,29 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     if (!std::strcmp(v, "tex")) return 1;
+     if (!std::strcmp(v, "notex")) return 2;
+     if (!std::strcmp(v, "mx")) return 3;
++    // SDK 0177: n<N>, e.g. n64: no pass holds more than N draws, whatever they are (tells a
++    // pass-length driver problem from one kind of draw).
++    if (v[0] == 'n' && std::atoi(v + 1) > 0) return 4;
+     return 0;
+   }();
+   if (en_stalk_pass_split) {
++    static const int en_split_n = [] {
++      const char* v = std::getenv("EN_STALK_PASS_SPLIT");
++      return v[0] == 'n' ? std::atoi(v + 1) : 0;
++    }();
+     static bool en_split_prev_mx = false;
++    static int en_split_pass_draws = 0;
++    if (!in_render_pass_) {
++      en_split_pass_draws = 0;
++    }
+     if ((en_stalk_pass_split == 1 && used_texture_mask) ||
+         (en_stalk_pass_split == 2 && !used_texture_mask) ||
+-        (en_stalk_pass_split == 3 && en_split_prev_mx)) {
++        (en_stalk_pass_split == 3 && en_split_prev_mx) ||
++        (en_stalk_pass_split == 4 && en_split_pass_draws >= en_split_n)) {
+       EndRenderPass();
++      en_split_pass_draws = 0;
+     }
++    ++en_split_pass_draws;
+     en_split_prev_mx = memexport_writes_possible;
+   }
+ 

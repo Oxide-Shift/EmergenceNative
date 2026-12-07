@@ -1,0 +1,86 @@
+Subject: stalk census and depth-only transition pass breaks
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-07. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: on the Thor, EN_STALK_PASS_SPLIT=notex removes the Gears 3 stalks' black geometry (0 in 188 s);
+ n16, n64 and tex do not. EN_STALK_PASS_SPLIT=census logs, every 5 s, what notex splits off: in the PC
+ stalk fight ~56% of draws are untextured, nearly all depth-only (no pixel shader, no colour), and only
+ ~1.2% follow a draw with a pixel shader in the same pass. ps2depth breaks only before such a depth-only
+ draw; pschange breaks at every change between the two. All off unless set.
+
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 5817007..d050256 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -6456,8 +6456,71 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     // SDK 0177: n<N>, e.g. n64: no pass holds more than N draws, whatever they are (tells a
+     // pass-length driver problem from one kind of draw).
+     if (v[0] == 'n' && std::atoi(v + 1) > 0) return 4;
++    // SDK 0178: census: no breaks; every 5 s, the untextured draws notex would split off (those
++    // after other draws in an open pass): depth-only or not, depth writes, stencil, top vertex
++    // shaders. notex removes the Gears 3 stalks' black geometry; this says what those draws are.
++    if (!std::strcmp(v, "census")) return 5;
++    // ps2depth: break only before a depth-only draw (no pixel shader) that follows a draw with
++    // one in the open pass. pschange: break at every change between the two. The PC census of
++    // the stalk fight: ~55% of draws are depth-only, but only ~1.2% are such a change.
++    if (!std::strcmp(v, "ps2depth")) return 6;
++    if (!std::strcmp(v, "pschange")) return 7;
+     return 0;
+   }();
++  if (en_stalk_pass_split == 6 || en_stalk_pass_split == 7) {
++    static bool c_prev_ps = false;
++    const bool has_ps = pixel_shader != nullptr;
++    if (in_render_pass_ && ((en_stalk_pass_split == 6 && c_prev_ps && !has_ps) ||
++                            (en_stalk_pass_split == 7 && c_prev_ps != has_ps))) {
++      EndRenderPass();
++    }
++    c_prev_ps = has_ps;
++  }
++  if (en_stalk_pass_split == 5) {
++    static u64 c_draws = 0, c_untex = 0, c_split = 0, c_split_nops = 0, c_split_nocolor = 0,
++               c_split_zwrite = 0, c_split_stencil = 0, c_split_after_tex = 0;
++    static bool c_prev_tex = false;
++    static std::unordered_map<u64, u32> c_vs;
++    static auto c_logged = std::chrono::steady_clock::now();
++    ++c_draws;
++    if (!used_texture_mask) {
++      ++c_untex;
++      if (in_render_pass_) {
++        ++c_split;
++        if (!pixel_shader) ++c_split_nops;
++        if (!normalized_color_mask) ++c_split_nocolor;
++        if (normalized_depth_control.z_enable && normalized_depth_control.z_write_enable) {
++          ++c_split_zwrite;
++        }
++        if (normalized_depth_control.stencil_enable) ++c_split_stencil;
++        if (c_prev_tex) ++c_split_after_tex;
++        ++c_vs[vertex_shader->GetUcodeDataHash()];
++      }
++    }
++    c_prev_tex = in_render_pass_ && used_texture_mask;
++    const auto now = std::chrono::steady_clock::now();
++    if (now - c_logged >= std::chrono::seconds(5)) {
++      std::pair<u64, u32> top[3] = {};
++      for (const auto& e : c_vs) {
++        std::pair<u64, u32> cand(e.first, e.second);
++        for (auto& t : top) {
++          if (cand.second > t.second) {
++            std::swap(t, cand);
++          }
++        }
++      }
++      REXGPU_INFO("EN census 5 s: {} draws, {} untextured, {} would split (no ps {}, no colour {}, "
++                  "z write {}, stencil {}, right after a textured draw {}); top vs {:016X} x{}, "
++                  "{:016X} x{}, {:016X} x{}",
++                  c_draws, c_untex, c_split, c_split_nops, c_split_nocolor, c_split_zwrite,
++                  c_split_stencil, c_split_after_tex, top[0].first, top[0].second, top[1].first,
++                  top[1].second, top[2].first, top[2].second);
++      c_draws = c_untex = c_split = c_split_nops = c_split_nocolor = c_split_zwrite =
++          c_split_stencil = c_split_after_tex = 0;
++      c_vs.clear();
++      c_logged = now;
++    }
++  }
+   if (en_stalk_pass_split) {
+     static const int en_split_n = [] {
+       const char* v = std::getenv("EN_STALK_PASS_SPLIT");

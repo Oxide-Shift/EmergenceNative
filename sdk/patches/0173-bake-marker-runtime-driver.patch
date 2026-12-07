@@ -1,0 +1,172 @@
+Subject: early shader bake: rebake after a new runtime or driver
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-07. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: the bake's marker (<title>.early.list.baked) held the list's size only. A runtime update leaves
+ the list as it is, so the bake was skipped while the driver's cache no longer matched the new parts,
+ and every area built its parts in play: Gears 2 on set 0509, a 0.58 s freeze and a 2.5 s stutter in
+ the hospital, up to 479 parts in 5 s on the creation threads. The marker now holds the list size, the
+ driver's cache id (vendor, device, driver version, pipelineCacheUUID) and the size and time of the
+ runtime's GPU library file, so a new runtime or driver bakes once at the next start. Old markers do
+ not match, so the first start after this update bakes. Logged when it bakes.
+
+
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_device.cpp b/src/gpu/xenos/host/vulkan/vulkan_device.cpp
+index d6c2065..f2ef19d 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_device.cpp
++++ b/src/gpu/xenos/host/vulkan/vulkan_device.cpp
+@@ -485,6 +485,7 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
+   device->properties_.driverVersion = properties.driverVersion;
+   device->properties_.vendorID = properties.vendorID;
+   device->properties_.deviceID = properties.deviceID;
++  std::memcpy(device->properties_.pipelineCacheUUID, properties.pipelineCacheUUID, VK_UUID_SIZE);
+   rex::string::CopyTruncating(device->properties_.deviceName, properties.deviceName,
+                               sizeof(device->properties_.deviceName));
+ 
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_device.h b/src/gpu/xenos/host/vulkan/vulkan_device.h
+index d9945cd..d7b8d99 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_device.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_device.h
+@@ -61,6 +61,8 @@ class VulkanDevice : public rex::NonCopyable {
+     u32 vendorID = 0;
+     u32 deviceID = 0;
+     char deviceName[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE] = {};
++    /** EN SDK 0173: what the driver's cache data is valid for (a new driver build changes it). */
++    u8 pipelineCacheUUID[VK_UUID_SIZE] = {};
+ 
+     u32 maxImageDimension2D = 4096;
+     u32 maxImageDimension3D = 256;
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index 99f14fc..8252cd2 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -20,6 +20,11 @@
+ #include <chrono>
+ #include <cstdio>
+ #include <cstdlib>
++#if defined(_WIN32)
++#include <windows.h>
++#else
++#include <dlfcn.h>
++#endif
+ #include <filesystem>
+ #include <fstream>
+ #include <mutex>
+@@ -87,6 +92,48 @@ void main() {
+ }
+ )";
+ 
++// EN SDK 0173, the early shader bake's marker key: what the driver's cache data is valid for.
++std::string EnDriverCacheId(const gpu::vulkan::VulkanDevice& device) {
++  const auto& p = device.GetProperties();
++  std::string id = std::format("{:08X}-{:08X}-{:08X}-", p.vendorID, p.deviceID, p.driverVersion);
++  for (u8 b : p.pipelineCacheUUID) {
++    id += std::format("{:02X}", b);
++  }
++  return id;
++}
++
++// ...and which runtime made the parts: size and modification time of the file this code was
++// loaded from (a new runtime pack is a new file). "-" when it cannot be told.
++std::string EnRuntimeFileId() {
++  std::filesystem::path path;
++#if defined(_WIN32)
++  HMODULE module = nullptr;
++  if (GetModuleHandleExW(
++          GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
++          reinterpret_cast<LPCWSTR>(&EnRuntimeFileId), &module)) {
++    wchar_t name[1024] = {};
++    if (GetModuleFileNameW(module, name, 1024)) {
++      path = name;
++    }
++  }
++#else
++  Dl_info info = {};
++  if (dladdr(reinterpret_cast<void*>(&EnRuntimeFileId), &info) && info.dli_fname) {
++    path = info.dli_fname;
++  }
++#endif
++  std::error_code error;
++  const std::uintmax_t size = path.empty() ? 0 : std::filesystem::file_size(path, error);
++  if (path.empty() || error) {
++    return "-";
++  }
++  const auto time = std::filesystem::last_write_time(path, error);
++  if (error) {
++    return "-";
++  }
++  return std::format("{}-{}", size, time.time_since_epoch().count());
++}
++
+ }  // namespace
+ 
+ VulkanPipelineCache::VulkanPipelineCache(VulkanCommandProcessor& command_processor,
+@@ -499,15 +546,26 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+   early_marker_path += ".baked";
+   std::uintmax_t early_list_size = 0;
+   size_t early_bake_steps = 0;
++  std::string early_marker_key;
+   if (early_shaders_ && command_processor_.GetVulkanSettings().early_shaders_bake.Get()) {
+     std::error_code list_error;
+     early_list_size = std::filesystem::file_size(early_list_path, list_error);
+-    std::uintmax_t baked_size = 0;
++    // EN SDK 0173: the marker held the list's size only, so a new runtime or driver (whose
++    // compiled parts the driver's cache no longer matches) skipped the bake whenever the list
++    // was unchanged, and every area then built its parts in play (Gears 2, 2026-12-07: a 0.58 s
++    // freeze and a 2.5 s stutter in the hospital after a runtime change). The key now also holds
++    // the driver's cache id and the size and time of this runtime's GPU library file.
++    early_marker_key =
++        std::format("{} {} {}", early_list_size,
++                    EnDriverCacheId(*command_processor_.GetVulkanDevice()), EnRuntimeFileId());
++    std::string baked_key;
+     {
+       std::ifstream marker(early_marker_path);
+-      marker >> baked_size;
++      std::getline(marker, baked_key);
+     }
+-    if (!list_error && early_list_size && baked_size != early_list_size) {
++    if (!list_error && early_list_size && baked_key != early_marker_key) {
++      REXGPU_INFO("EN early shader bake: marker \"{}\", now \"{}\"; baking", baked_key,
++                  early_marker_key);
+       // One step for each shader and each pair, as the early thread counts them.
+       std::ifstream list(early_list_path, std::ios::binary);
+       u32 kind;
+@@ -723,6 +781,7 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+       early_bake_handled_.store(0, std::memory_order_relaxed);
+       early_marker_path_ = early_marker_path;
+       early_list_size_ = early_list_size;
++      early_marker_key_ = early_marker_key;
+       early_bake_background_ = bake_in_background;
+       early_bake_state_.store(1, std::memory_order_release);
+       size_t reported = 0;
+@@ -744,7 +803,7 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+         SaveDriverPipelineCache();
+         {
+           std::ofstream marker(early_marker_path, std::ios::trunc);
+-          marker << early_list_size;
++          marker << early_marker_key;
+         }
+         std::error_code progress_error;
+         std::filesystem::remove(startup_progress_path, progress_error);
+@@ -4674,7 +4733,7 @@ void VulkanPipelineCache::EarlyThread() {
+       if (!early_thread_stop_.load(std::memory_order_relaxed)) {
+         SaveDriverPipelineCache();
+         std::ofstream marker(early_marker_path_, std::ios::trunc);
+-        marker << early_list_size_;
++        marker << early_marker_key_;
+       }
+       early_bake_state_.store(0, std::memory_order_release);
+     } else {
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.h b/src/gpu/xenos/vulkan/pipeline_cache.h
+index 4a8fd91..0847286 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.h
++++ b/src/gpu/xenos/vulkan/pipeline_cache.h
+@@ -495,6 +495,8 @@ class VulkanPipelineCache {
+   bool early_bake_background_ = false;
+   std::filesystem::path early_marker_path_;
+   std::uintmax_t early_list_size_ = 0;
++  /** EN SDK 0173: what the marker holds once baked (list size, driver cache id, runtime file). */
++  std::string early_marker_key_;
+   /** The bake's jobs, taken only when nothing else waits; under creation_request_lock_. */
+   std::deque<PipelineCreationArguments> bake_queue_;
+   /** How many creation threads may take the bake's jobs right now. */

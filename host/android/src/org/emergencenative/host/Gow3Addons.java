@@ -116,7 +116,7 @@ public final class Gow3Addons {
             reader = new StfsReader(source);
         } catch (IOException e) {
             throw new InstallProblem("not_package", "This is not an Xbox 360 content package. Pick the " + a[1]
-                + " file as it was copied from the console, not a .zip or a folder.", a[1]);
+                + " file you locate and provide, not a .zip or a folder.", a[1]);
         }
         if (reader.titleId() != TITLE) {
             throw new InstallProblem("other_game", "This package belongs to another game, not Gears of War 3.");

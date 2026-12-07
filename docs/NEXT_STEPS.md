@@ -39,10 +39,10 @@ Separate performance defects already seen on the Thor, to fix once the picture i
 After a crash or anything odd, with the Thor connected:
 
 ```powershell
-C:\dev\EmergenceNative\tools\py.cmd C:\dev\EmergenceNative\tools\owner_gow3.py logs
+<repo>\tools\py.cmd <repo>\tools\owner_gow3.py logs
 ```
 
-That saves the app's log, the crash trace and device state under `D:\Projects\Emergence Native\captures\`. Other actions: `run` (restart and capture), `stop`, `install`, `push-data`, `remove-data` (frees the 7.4 GB of game files on the Thor).
+That saves the app's log, the crash trace and device state under `<bulk-root>\captures\`. Other actions: `run` (restart and capture), `stop`, `install`, `push-data`, `remove-data` (frees the 7.4 GB of game files on the Thor).
 
 ## Done
 

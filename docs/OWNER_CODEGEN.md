@@ -22,8 +22,8 @@ Code generation turns the game's PowerPC executable into C++ source. It does not
 
 | Item | Where it goes | Notes |
 |---|---|---|
-| Your Gears of War 3 disc image, extracted | `D:\Projects\Emergence Native\game-inputs\gow3\disc\` | Must contain `default.xex` at the top level. About 8 GB extracted |
-| Title Update 6 (version 0.0.6.11), extracted | `D:\Projects\Emergence Native\game-inputs\gow3\tu6-package\` | Must contain `default.xexp` |
+| Your Gears of War 3 disc image, extracted | `<bulk-root>\game-inputs\gow3\disc\` | Must contain `default.xex` at the top level. About 8 GB extracted |
+| Title Update 6 (version 0.0.6.11), extracted | `<bulk-root>\game-inputs\gow3\tu6-package\` | Must contain `default.xexp` |
 | The bulk drive plugged in | D: | The script stops with a clear message if it is not |
 | The host generator | `build\sdk-host\out\win-amd64\rexglue.exe` | Already built. Rebuild with step 1 below if `build\` was cleaned |
 
@@ -38,22 +38,22 @@ The commands use full paths, so they work from any folder in PowerShell.
 **1. (Only if `build\` was cleaned) rebuild the generator.** About 1.5 minutes.
 
 ```powershell
-C:\dev\EmergenceNative\tools\py.cmd C:\dev\EmergenceNative\tools\build_sdk.py configure --target host
+<repo>\tools\py.cmd <repo>\tools\build_sdk.py configure --target host
 ```
 ```powershell
-C:\dev\EmergenceNative\tools\py.cmd C:\dev\EmergenceNative\tools\build_sdk.py build --target host
+<repo>\tools\py.cmd <repo>\tools\build_sdk.py build --target host
 ```
 
 **2. Extract the disc image to the bulk drive.** `vfs dump` reads disc images (GDFX) and STFS/SVOD packages. It prints the container type, file count and total size first.
 
 ```powershell
-C:\dev\EmergenceNative\build\sdk-host\out\win-amd64\rexglue.exe vfs dump "<your disc image>" "D:\Projects\Emergence Native\game-inputs\gow3\disc"
+<repo>\build\sdk-host\out\win-amd64\rexglue.exe vfs dump "<your disc image>" "<bulk-root>\game-inputs\gow3\disc"
 ```
 
-**3. Extract the Title Update 6 package** the same way. Replace the first path with your TU6 file (an STFS package from your console's storage).
+**3. Extract the Title Update 6 package** the same way. Replace the first path with the TU6 package file you locate and provide.
 
 ```powershell
-C:\dev\EmergenceNative\build\sdk-host\out\win-amd64\rexglue.exe vfs dump "<your disc folder>\TU_16L625B_000001C000000.00000000001GB" "D:\Projects\Emergence Native\game-inputs\gow3\tu6-package"
+<repo>\build\sdk-host\out\win-amd64\rexglue.exe vfs dump "<your disc folder>\TU_16L625B_000001C000000.00000000001GB" "<bulk-root>\game-inputs\gow3\tu6-package"
 ```
 
 If the update extracts into a subfolder, move `default.xexp` so it sits directly in `tu6-package\`.
@@ -61,13 +61,13 @@ If the update extracts into a subfolder, move `default.xexp` so it sits directly
 **4. Check that everything is in place.** This changes nothing.
 
 ```powershell
-C:\dev\EmergenceNative\tools\py.cmd C:\dev\EmergenceNative\tools\owner_codegen.py --check
+<repo>\tools\py.cmd <repo>\tools\owner_codegen.py --check
 ```
 
 **5. Generate.**
 
 ```powershell
-C:\dev\EmergenceNative\tools\py.cmd C:\dev\EmergenceNative\tools\owner_codegen.py --owner-authorized-private-codegen
+<repo>\tools\py.cmd <repo>\tools\owner_codegen.py --owner-authorized-private-codegen
 ```
 
 The script copies `default.xex` and `default.xexp` from D: into `private\work\gow3-tu6\input\` (verifying SHA-256), fills in the manifest template, and runs `rexglue codegen`. The staging copy exists because the generator's runtime treats the game folder as its user folder; this way it can never write into your inputs on D:. The loader applies `default.xexp` automatically because it sits next to `default.xex`.
@@ -75,7 +75,7 @@ The script copies `default.xex` and `default.xexp` from D: into `private\work\go
 ## Where things end up
 
 ```
-C:\dev\EmergenceNative\private\work\gow3-tu6\
+<repo>\private\work\gow3-tu6\
   input\               staging copy of default.xex and default.xexp
   gow3_manifest.toml   the filled-in manifest (the generator writes its SDK version into it)
   generated\           the generated C++ (gow3_*.cpp, headers, sources.cmake, codegen.stamp)
@@ -110,10 +110,10 @@ What to send back: the summary line, the exit code and any `Unresolved` or error
 ## Removing the output
 
 ```powershell
-C:\dev\EmergenceNative\tools\py.cmd C:\dev\EmergenceNative\tools\clean.py --generated
+<repo>\tools\py.cmd <repo>\tools\clean.py --generated
 ```
 
-This deletes everything under `private\work\` (staging copy, manifest, generated C++, log). It can be regenerated from D: at any time. The compiled objects and `libgow3.so` live in `build\gow3-android\` and are removed by `clean.py --build`. It does not touch `game-inputs\` on D:, the signing key or anything in git. Add `--dry-run` to preview. To keep a snapshot first, zip `private\work\gow3-tu6\generated` into `D:\Projects\Emergence Native\archive\generated\`.
+This deletes everything under `private\work\` (staging copy, manifest, generated C++, log). It can be regenerated from D: at any time. The compiled objects and `libgow3.so` live in `build\gow3-android\` and are removed by `clean.py --build`. It does not touch `game-inputs\` on D:, the signing key or anything in git. Add `--dry-run` to preview. To keep a snapshot first, zip `private\work\gow3-tu6\generated` into `<bulk-root>\archive\generated\`.
 
 ## What the manifest contains
 

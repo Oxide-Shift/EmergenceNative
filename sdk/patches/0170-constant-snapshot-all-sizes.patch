@@ -1,0 +1,92 @@
+Subject: constant snapshot: loads of every size (bone palettes)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-06. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: EN_CONSTANT_SNAPSHOT (0096) copied constants loaded by address only up to 32 dwords. Gears 3
+ loads its bone palettes that way (12 dwords a bone, so larger), and those were never copied: the PC's
+ "0 changed" did not cover them. The stalk's one-frame exploding triangles (Thor only) fit a palette
+ rewritten by the title before a command thread running behind reads it. Every size is now copied
+ (count) or used (1); loads over 32 dwords have their own 5 s log line. Off unless set.
+ PC, Gears 3 stalk fight, count: 8,644 large loads matched in ~70 s (about 4 a frame), 0 changed,
+ read 30 ms after submission on average.
+diff --git a/src/gpu/xenos/command_processor.cpp b/src/gpu/xenos/command_processor.cpp
+index 67f2e40..0326efa 100644
+--- a/src/gpu/xenos/command_processor.cpp
++++ b/src/gpu/xenos/command_processor.cpp
+@@ -18,6 +18,7 @@
+ #include <cstdlib>
+ #include <cstring>
+ #include <deque>
++#include <vector>
+ #include <mutex>
+ #include <string_view>
+ 
+@@ -73,18 +74,21 @@ ReadbackResolveMode ParseReadbackResolveMode(std::string_view value) {
+ // about 1,000 loads a frame, 70% from the title's heap). So the data is copied when the title
+ // moves the write pointer, on its thread, and the command thread uses the copy.
+ // EN_CONSTANT_SNAPSHOT: unset or 0 = off, count = copy and count changes only, 1 = use the copy.
++// SDK 0170: every load size (up to the packet's 4,095 dwords), not only up to 32: bone palettes are
++// larger (12 dwords a bone), and those were never copied, so the PC's "0 changed" did not cover them.
++// Loads over 32 dwords get their own counters ("large").
+ std::atomic<u64> en_last_kick_us{0};
+ struct EnConstSnap {
+   const u8* packet;
+   std::chrono::steady_clock::time_point submitted;
+   u32 dwords;
+-  u32 data[32];
++  std::vector<u32> data;
+ };
+ std::mutex en_snap_mutex;
+ std::deque<EnConstSnap> en_snaps;
+ u64 en_snap_matched = 0, en_snap_changed = 0, en_snap_changed_heap = 0, en_snap_unmatched = 0,
+-    en_snap_skipped = 0;
+-u32 en_snap_use[32];
++    en_snap_skipped = 0, en_snap_matched_large = 0, en_snap_changed_large = 0;
++u32 en_snap_use[4096];
+ u64 en_snap_age_us_sum = 0, en_snap_age_us_max = 0, en_snap_age_count = 0, en_snap_age_over_33 = 0;
+ std::chrono::steady_clock::time_point en_snap_logged;
+ 
+@@ -344,13 +348,13 @@ void EnPrescanConstants(IPhysicalMemory& memory, const u8* base, u32 size, u32 b
+         const u32 address = at(offset) & 0x3FFFFFFF;
+         const u32 load_type = (at(offset + 4) >> 16) & 0xFF;
+         const u32 dwords = at(offset + 8) & 0xFFF;
+-        if (load_type == 0 && dwords && dwords <= 32) {
++        if (load_type == 0 && dwords) {
+           if (const u32* source = GetPhysicalForWrite<u32>(memory, address, dwords * 4)) {
+             EnConstSnap snap;
+             snap.packet = base + (ring ? offset % size : offset);
+             snap.dwords = dwords;
+             snap.submitted = now;
+-            std::memcpy(snap.data, source, dwords * 4);
++            snap.data.assign(source, source + dwords);
+             std::lock_guard<std::mutex> lock(en_snap_mutex);
+             if (en_snaps.size() > 400000) {
+               en_snaps.clear();
+@@ -1782,14 +1786,16 @@ bool CommandProcessor::ExecutePacketType3_LOAD_ALU_CONSTANT(memory::RingBuffer*
+         ++en_snap_age_count;
+         en_snap_age_over_33 += age > 33000;
+       }
++      en_snap_matched_large += size_dwords > 32;
+       if (snap.dwords == size_dwords) {
+-        if (std::memcmp(snap.data, xlat_address, size_dwords * sizeof(u32)) != 0) {
++        if (std::memcmp(snap.data.data(), xlat_address, size_dwords * sizeof(u32)) != 0) {
+           ++en_snap_changed;
++          en_snap_changed_large += size_dwords > 32;
+           if (address < 0x1F000000) {
+             ++en_snap_changed_heap;
+           }
+           if (EnConstantSnapshotMode() == 2) {
+-            std::memcpy(en_snap_use, snap.data, size_dwords * sizeof(u32));
++            std::memcpy(en_snap_use, snap.data.data(), size_dwords * sizeof(u32));
+             xlat_address = en_snap_use;
+           }
+         }
+@@ -1806,6 +1812,8 @@ bool CommandProcessor::ExecutePacketType3_LOAD_ALU_CONSTANT(memory::RingBuffer*
+                   en_snap_matched, en_snap_changed, en_snap_changed_heap, en_snap_unmatched,
+                   en_snap_skipped,
+                   EnConstantSnapshotMode() == 2 ? "snapshot used" : "counting only");
++      REXGPU_INFO("EN constants by address, over 32 dwords (bone palettes): {} matched, {} changed",
++                  en_snap_matched_large, en_snap_changed_large);
+       REXGPU_INFO("EN constants by address, last 5 s: read {} ms after submission on average, {} ms at most, {} of {} later than 33 ms",
+                   en_snap_age_count ? en_snap_age_us_sum / en_snap_age_count / 1000 : 0, en_snap_age_us_max / 1000,
+                   en_snap_age_over_33, en_snap_age_count);

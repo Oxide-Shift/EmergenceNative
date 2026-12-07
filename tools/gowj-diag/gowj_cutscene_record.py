@@ -5,7 +5,7 @@ game (bench.py --chapter, or no keys for the title), with EN_GOWJ_CINEMATIC_LOG 
 times land in stdio.txt; then map those times onto the video and run tools/framescan.py on each cinematic window
 (--polarity dark, then --polarity any), printing the strongest candidates and their strip paths.
 The owner's save folder is backed up and restored (bench.py chapter select does not continue a save, but the rule is
-to back up anyway). Recordings are game footage: private, under D:\\Projects\\Emergence Native\\captures.
+to back up anyway). Recordings are game footage: private, under the configured capture directory.
 Needs a Thor window booked through the launcher and EN_ADB_SERIAL.
   gowj_cutscene_record.py title 19 31 ... [--seconds 240] [--walk]
 """
@@ -15,6 +15,8 @@ import sys
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import env as project_env
 
 R = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(R / "tools"))
@@ -24,7 +26,7 @@ import pc_chapters  # noqa: E402
 
 PKG = "org.emergencenative.frontend"
 F = f"/sdcard/Android/data/{PKG}/files/gowj"
-OUT = Path(r"D:\Projects\Emergence Native\captures") / f"gowj-cutscenes-{time.strftime('%Y%m%d-%H%M')}"
+OUT = (project_env.load()["bulk_root"] / "captures") / f"gowj-cutscenes-{time.strftime('%Y%m%d-%H%M')}"
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 seconds = int(sys.argv[sys.argv.index("--seconds") + 1]) if "--seconds" in sys.argv else 240
 walk = "--walk" in sys.argv

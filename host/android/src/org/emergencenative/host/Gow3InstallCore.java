@@ -24,7 +24,7 @@ import java.util.zip.CRC32;
  * Android side that reads a folder the player picked.
  *
  * In: a folder that holds the extracted disc (the folder with default.xex in it, or a folder
- * above it) and the Title Update 6 package file as it comes from a console
+ * above it) and the Title Update 6 package file the player locates and provides
  * (TU_16L625B_000001C000000.00000000001GB), anywhere in the same folder or among the extra
  * places the caller names.
  *

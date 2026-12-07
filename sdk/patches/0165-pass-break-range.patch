@@ -1,0 +1,60 @@
+Subject: EN_PASS_BREAK_RANGE: draws in a range of in-frame indices start a new render pass
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-06. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Kim's black face in Gears 1 (ch39) is cured only by a render-pass restart before every draw
+ (EN_FULL_BARRIERS=2); breaks keyed on the suspect shaders (0161, 0163, 0164) do not cure it. With
+ EN_PASS_BREAK_RANGE=<first>,<last> a draw whose index within its frame (from 0) is in the range
+ starts a new render pass, so the draws that need the restart can be found by halving. Logged
+ "EN pass break range 5 s" with the breaks and the last frame's draw count. Off when unset.
+ PC, Gears 3 ch3, range 0-200: about 190 breaks a frame, 30 fps.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index df8c19c..352ff53 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -5360,6 +5360,45 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     }
+   }
+ 
++  // SDK 0165, EN_PASS_BREAK_RANGE=<first>,<last>: a draw whose index within its frame (from 0)
++  // is in [first, last] starts a new render pass, as every draw does under EN_FULL_BARRIERS=2, so
++  // the draws that need the restart can be found by halving the range. Every 5 s it logs "EN pass
++  // break range 5 s" with the breaks and the last frame's draw count. Diagnostic; off when unset.
++  {
++    static const bool en_range_on = std::getenv("EN_PASS_BREAK_RANGE") != nullptr;
++    if (en_range_on) {
++      static const std::pair<u32, u32> en_range = [] {
++        const char* v = std::getenv("EN_PASS_BREAK_RANGE");
++        char* end = nullptr;
++        const u32 first = static_cast<u32>(std::strtoul(v, &end, 10));
++        const u32 last = (end && *end == ',') ? static_cast<u32>(std::strtoul(end + 1, nullptr, 10))
++                                              : first;
++        return std::make_pair(first, last);
++      }();
++      static u64 en_range_frame = 0;
++      static u32 en_range_n = 0, en_range_last_count = 0;
++      static u64 en_range_breaks = 0;
++      static auto en_range_logged = std::chrono::steady_clock::now();
++      if (en_range_frame != frame_current_) {
++        en_range_last_count = en_range_n;
++        en_range_n = 0;
++        en_range_frame = frame_current_;
++      }
++      const u32 n = en_range_n++;
++      if (n >= en_range.first && n <= en_range.second && in_render_pass_) {
++        EndRenderPass();
++        ++en_range_breaks;
++      }
++      const auto now = std::chrono::steady_clock::now();
++      if (now - en_range_logged >= std::chrono::seconds(5)) {
++        REXGPU_INFO("EN pass break range 5 s: {} breaks, last frame {} draws", en_range_breaks,
++                    en_range_last_count);
++        en_range_breaks = 0;
++        en_range_logged = now;
++      }
++    }
++  }
++
+   // SDK 0161, EN_PASS_BREAK_SHADER=<hash hex>[,...] (up to 8, vertex or pixel shader ucode hash):
+   // a draw with a listed shader starts a new render pass (the open one is ended first), so one
+   // draw can get the pass restart that EN_FULL_BARRIERS=2 gives every draw. Logged "EN pass break

@@ -2,7 +2,7 @@
 (something present or missing for a single frame), and short black-outs. Grey 96x54 at the recording's rate.
 pop_scan.py <mkv> [start s] [end s] [threshold]"""
 import subprocess, sys
-FF = r"C:\dev\EmergenceNative\toolchain\ffmpeg\ffmpeg-9.1-essentials_build\bin\ffmpeg.exe"
+FF = "ffmpeg"
 path = sys.argv[1]
 start = float(sys.argv[2]) if len(sys.argv) > 2 else 0
 end = float(sys.argv[3]) if len(sys.argv) > 3 else 1e9

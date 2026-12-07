@@ -1,0 +1,36 @@
+Subject: shared memory: no heap allocation per range request
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-06. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: every draw requests each of its vertex buffers (SharedMemory::RequestRanges), and each
+ request allocated and freed a vector of merged ranges. EN_DRAW_PROFILE (0166/0167) puts these
+ requests at about a third of the command thread's time per draw; Gears 1 with occlusion hiding
+ off is held at 20 fps by that per-draw cost on the Thor. The vector is now one per thread, reused
+ (a nested request, if any, gets its own). Behaviour is unchanged.
+ PC, Gears 3 ch3: vbuf 0.67-0.82 -> 0.58-0.62 us a draw, total 2.2-2.45 -> 2.0, 30 fps.
+diff --git a/src/gpu/xenos/shared_memory.cpp b/src/gpu/xenos/shared_memory.cpp
+index c0a5194..b22c742 100644
+--- a/src/gpu/xenos/shared_memory.cpp
++++ b/src/gpu/xenos/shared_memory.cpp
+@@ -548,7 +548,20 @@ bool SharedMemory::RequestRanges(const std::pair<u32, u32>* ranges, size_t count
+     return true;
+   }
+ 
+-  std::vector<std::pair<u32, u32>> merged_ranges;
++  // SDK 0168: the list of merged ranges reuses one vector per thread instead of a heap allocation
++  // per request (one request per vertex buffer of every draw; on the Thor an allocation and free
++  // is a large part of a request). A nested request, if any, gets its own vector.
++  thread_local std::vector<std::pair<u32, u32>> en_merged_reused;
++  thread_local u32 en_merged_depth = 0;
++  std::vector<std::pair<u32, u32>> en_merged_nested;
++  struct EnDepth {
++    u32& d;
++    explicit EnDepth(u32& depth) : d(depth) { ++d; }
++    ~EnDepth() { --d; }
++  } en_depth(en_merged_depth);
++  std::vector<std::pair<u32, u32>>& merged_ranges =
++      en_merged_depth == 1 ? en_merged_reused : en_merged_nested;
++  merged_ranges.clear();
+   merged_ranges.reserve(count);
+   for (size_t i = 0; i < count; ++i) {
+     u32 start = ranges[i].first;

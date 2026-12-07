@@ -33,7 +33,6 @@ No add-on is included with Emergence Native. Your own files are only read, never
  is installed.	 已安裝。
 Close the game first, then add this.	請先關閉遊戲，再加入這項內容。
 Install the game first. Extra content is added to an installed game.	請先安裝遊戲，再加入追加內容。
-Choose your own copy of this add-on: one package file, as it comes off the console or from an Xbox 360 emulator's content folder. Emergence Native checks that it is the right one and makes its own copy.	選取你自己的 Xbox 360 追加內容套件檔。Emergence Native 會先確認檔案是否正確，再建立安裝用的副本。
  It needs about 	 需要約 
 Choose file	選擇檔案
 Not now	稍後再說
@@ -94,7 +93,6 @@ The file could not be opened.	無法開啟檔案。
 This is a different file. 	這是另一個檔案。 
  bytes; this one is 	 位元組；這個檔案是 
 . Updates for another region or an older update will not work.	。其他地區的更新或較舊的更新無法使用。
-The size is right but the contents differ, so the file is damaged or has been changed. Copy it from the console again.	大小正確，但檔案內容不符。請選取你自己完整且未修改的檔案。
 The file could not be read.	無法讀取檔案。
 Preview	預覽
 No install is running.	目前沒有進行中的安裝。
@@ -153,7 +151,6 @@ Set my name now	現在設定名稱
 Your four games	你的四款遊戲
 Emergence Native ships with no game data. Each game is installed from your own copy, in any order you like. There is never a second app to install.	Emergence Native 不含遊戲資料。用你自己的檔案安裝想玩的遊戲，順序隨你選，也不用另外安裝應用程式。
 Installing a game	安裝遊戲
-Press the red button on a game and pick the folder that holds your game files. You see the stage it is at, the time passed and the time left. Gears of War 3 also needs Title Update 6: you are walked through finding the file, and it is checked before anything is changed.	按下遊戲卡上的紅色按鈕，選取自己的遊戲資料夾。畫面會顯示安裝進度、經過時間和剩餘時間。Gears of War 3 還需要你選取自己的遊戲更新 6 檔案。所有檔案都會先經過檢查。
 Every game's original achievements with their pictures and your progress, all four games in one place. They fill in from your own game the first time it runs.	四款遊戲的成就、圖片和解鎖進度都在這裡。每款遊戲第一次啟動時，就會從你的遊戲檔案載入。
 Saves and backups	存檔與備份
 Bring saves in from another Xbox 360 emulator, take them back out, and pick one folder where every save and autosave is copied by itself. Your name, settings and achievement progress are backed up beside them.	你可以匯入或匯出其他 Xbox 360 模擬器的存檔。選好備份資料夾，手動和自動存檔都會備份到那裡，連同你的名稱、設定和成就進度一起保留。
@@ -267,7 +264,6 @@ Your files   Your game	你的檔案   你的遊戲
 One step at a time	一次一個步驟
 Emergence Native checks your files and makes its own copy. Your originals stay unchanged.	Emergence Native 會檢查你的檔案並製作自己的副本。你的原始檔案維持不變。
 This version needs 	這個版本需要 
-What it is, how to get it, and a check for your file	檢查你自己的遊戲更新檔
 No game files are included with Emergence Native.	Emergence Native 不含任何遊戲檔案。
 Choose game files	選擇遊戲檔案
 Folder accepted	資料夾已確認
@@ -329,7 +325,7 @@ hero.png (background), logo.png and icon.png are in Pictures > 	hero.png（背�
  saved just now).	 個剛剛儲存）。
  Point your launcher at that folder, or pick them from the gallery. They are Emergence Native's own artwork, free to use.	 在啟動器中指定該資料夾，或從相簿選取圖片。這些圖片由 Emergence Native 製作，可自由使用。
 Updates	更新
-Emergence Native and your games, kept current from inside the app	在應用程式內讓 Emergence Native 和你的遊戲保持最新
+Updates for Emergence Native, game code, the engine and the graphics driver	Emergence Native、遊戲程式碼、引擎和顯示驅動程式的更新
 Show the walkthrough	顯示導覽
 The one-minute tour of names, installs, saves and achievements	一分鐘導覽：名稱、安裝、存檔和成就
 Bring saves in, take them out, choose a backup folder	匯入存檔、匯出存檔、選擇備份資料夾
@@ -379,14 +375,8 @@ Achievement unlocked, 	成就已解鎖，
 This game needs no title update in this version.	這個版本無須另外提供遊戲更新檔。
 Version 	版本 
 The last patch	需要的遊戲更新
-The final update the game received on Xbox Live. Emergence Native is built for exactly this version of the game, so it needs this file and no other.	Emergence Native 需要這個版本的遊戲更新才能執行這款遊戲。請選取你自己持有的檔案。
-It is not included and Emergence Native does not download it. It comes from your own console.	請選取你自己的遊戲更新檔，Emergence Native 未隨附這個檔案。
 The file	檔案
 %.1f MB   ·   fingerprint %s…%s	%.1f MB   ·   檔案指紋 %s…%s
-Update the game on your Xbox 360	確認你自己的 Xbox 360 遊戲更新檔
-Start it while signed in to Xbox Live and accept the update. If it starts without asking, you already have it	請準備你自己持有、符合這款遊戲的遊戲更新檔
-Copy the update off the console	選擇自己的遊戲更新檔
-It is kept in the Cache folder of the console's hard drive. Reading that drive on a PC needs a tool for Xbox 360 drives	請確認你自己的 Xbox 360 遊戲更新檔符合畫面顯示的版本
 Put it with your game files	準備自己的檔案
 Same folder as your extracted game, with the file name unchanged	請核對要提供的遊戲更新檔名稱
 Choose that folder in Set up	在「安裝設定」選取自己的檔案
@@ -407,11 +397,11 @@ You have the newest version	目前已是最新版本
 Update  	更新  
 Games	遊戲
  needs a newer Emergence Native. Update the app first	 需要較新版的 Emergence Native，請先更新應用程式
-Not on this device yet. Fetch it, then point it at your own copy of the game	這台裝置還沒安裝。請先下載遊戲程式碼，再選取自己的遊戲檔案
+Download the code pack, then locate and provide your own game files	下載程式碼套件，再選取你自己的遊戲檔案
 Get  	取得  
 Up to date	已是最新
 . Press to go back to the version before	。按下可回到上一個版本
-Games update inside the app: nothing else to install, and nothing to close but the game itself. Every download is checked against Emergence Native's own signature before it is used.	關閉遊戲後，就能直接在應用程式內更新。每個下載檔都會先驗證 Emergence Native 的簽章。
+Emergence Native checks the signature of every code, engine and driver update. Close the game before updating it. Locate and provide your own game files, title updates and add-ons.	Emergence Native 會驗證遊戲程式碼、引擎和顯示驅動程式每項更新的簽章。更新前請先關閉遊戲。請自行選取你持有的遊戲、遊戲更新和追加內容檔案。
  was not updated	 未更新
  The version you had is untouched.	 你原本的版本沒有變動。
 Downloading Emergence Native	正在下載 Emergence Native
@@ -436,9 +426,6 @@ This folder holds a disc image. Extract the disc image to a folder first, then c
 No Gears of War 3 files were found here. Choose the folder that contains default.xex and the GearGame folder.	這裡找不到 Gears of War 3 的檔案。請選擇含有 default.xex 和 GearGame 資料夾的資料夾。
 default.xex is here but the GearGame folder beside it is missing. Choose the folder of the complete extracted disc.	這裡有 default.xex，但旁邊缺少 GearGame 資料夾。請選擇完整解開的光碟資料夾。
 This copy of Gears of War 3 is a different pressing or version than this build was made for, and cannot be installed yet. If you report it, include: media ID {0}, {1} bytes, fingerprint {2}.	這份 Gears of War 3 的光碟批次或版本與此版本支援的不同，目前無法安裝。回報時請附上媒體 ID {0}、{1} 位元組和檔案指紋 {2}。
-Title Update 6 was not found. Put the file {0} (3,399,680 bytes, from your console) in the folder you chose and try again.	找不到 Title Update 6。請選取你自己的 {0} 檔案（3,399,680 位元組）後再試一次。
-The title update file is not Title Update 6 for this game, or it is damaged. Copy {0} from the console again.	這個檔案與 Title Update 6 不符，或已損毀。請重新選取你自己的完整檔案 {0}。
-The title update could not be unpacked correctly. Copy {0} from the console again.	無法解開遊戲更新檔。請重新選取你自己的完整檔案 {0}。
 Not enough free space: the game needs {0} GB and {1} GB is free.	可用空間不足：遊戲需要 {0} GB，目前可用 {1} GB。
 A file changed or could not be read completely while copying: {0}	複製時有檔案發生變動或無法完整讀取：{0}
 A copied file did not read back correctly ({0}). The device's storage may be failing or full. Your original files are unchanged.	無法正確讀回複製的檔案（{0}）。裝置的儲存空間可能已滿或發生故障。你的原始檔案維持不變。
@@ -446,7 +433,6 @@ Unknown extra content.	不明的追加內容。
 Install Gears of War 3 first; extra content is added to the installed game.	若要加入你自己的追加內容檔，請先安裝 Gears of War 3。
 That file can no longer be read. Pick it again.	已無法讀取那個檔案。請重新選擇。
 That file could not be opened. Pick it again.	無法開啟那個檔案。請重新選擇。
-This is not an Xbox 360 content package. Pick the {0} file as it was copied from the console, not a .zip or a folder.	這不是 Xbox 360 內容套件。請選取你自己的 {0} 檔案，無須選擇 .zip 或資料夾。
 This package belongs to another game, not Gears of War 3.	這個套件屬於另一款遊戲，不是 Gears of War 3。
 This file is "{0}". Install it from its own entry.	這是「{0}」的檔案。請從對應的項目選取這個檔案。
 This is Gears of War 3 content ("{0}"), but not {1}.	這是 Gears of War 3 的內容（「{0}」），但不是 {1}。
@@ -505,7 +491,6 @@ This build	此版本
 Help for this game	此遊戲的說明
 Setup, save safety and common problems	安裝設定、存檔保護和常見問題
 Emergence Native runs your own copy of the game; no game files are included.	Emergence Native 使用你自己提供的遊戲檔案，不附遊戲資料。
-This version needs {0}, from your console. Set up checks the file before anything is changed.	這個版本需要 {0}。請在「安裝設定」選取你自己的檔案，系統會先確認檔案是否相符。
 Saves are kept per game and survive removing the game when you choose to keep them. Turn on a backup folder in Saves to copy every save by itself.	各款遊戲的存檔分開保存。移除遊戲時可以選擇保留存檔。在「存檔」指定備份資料夾後，每次存檔都會自動備份。
 If it does not start, check the device line on its Set up screen, and send the crash report when Emergence Native offers one.	如果遊戲無法啟動，請先查看「安裝設定」裡的裝置資訊。若 Emergence Native 顯示當機報告，請按「傳送」。
 Paste your API key	貼上你的 API 金鑰
@@ -581,7 +566,6 @@ The Guide button on your controller, or Back, swings in the Emergence Native pan
 Every game's achievements with their pictures and your progress, all four games in one place. When you earn one in a game, it lands on screen with its medal and gamerscore.	四款遊戲的成就、圖片和解鎖進度都在這裡。解鎖成就時，畫面會顯示獎章和玩家分數。
 Menu music is one press away here, or Y on a controller. Settings holds motion, the lower screen, privacy and this walkthrough.	點這裡或按控制器的 Y，即可開關選單音樂。「設定」可以調整動態效果、下螢幕和隱私權，也能重看這段導覽。
 Staying up to date	保持最新
-Settings > Updates keeps Emergence Native and every game current from inside the app. When something new is ready, it says so here. Only the parts that changed are downloaded, everything is checked against Emergence Native's own signature, and if an update misbehaves you can go back to the version before.	在「設定 > 更新」即可更新 Emergence Native 和各款遊戲。有新版本時，這裡會顯示通知。系統只會下載有變更的部分，並驗證 Emergence Native 的簽章。更新後若遇到問題，可以回到上一版。
 You are ready	準備就緒
 Pick a game and press the red button. Everything else can wait until you want it. This walkthrough is in Settings > Help as Fresh Meat.	選一款遊戲，按下紅色按鈕。其他功能等需要時再設定。你可以從「設定 > 說明 > 新兵訓練」重看導覽。
 Fresh Meat	新兵訓練
@@ -607,7 +591,6 @@ Every game's achievements and your progress, in one place. Earn one in a game an
 Bring saves in from other Xbox 360 emulators, or take them out. Choose a backup folder and every save is copied there automatically.	你可以匯入或匯出其他 Xbox 360 模擬器的存檔。選好備份資料夾後，每次存檔都會自動備份。
 Choose backup folder	選擇備份資料夾
 Turn menu music on or off here, or press Y. Everything else is in Settings, including this walkthrough.	點這裡或按 Y 即可開關選單音樂。其他功能都在「設定」裡，也能在那裡重看導覽。
-Settings > Updates keeps the app and your games current. Only what changed is downloaded. If an update causes trouble, you can roll back.	「設定 > 更新」讓應用程式與遊戲保持最新。只下載有變更的部分。若更新出問題，可以還原。
 Squad's ready	小隊就緒
 Pick a game and press the red button. Replay this any time from Settings > Help > Fresh Meat.	選一款遊戲，按下紅色按鈕。隨時可從「設定 > 說明 > 新兵訓練」重看導覽。
 Achievements unlocked	已解鎖多項成就

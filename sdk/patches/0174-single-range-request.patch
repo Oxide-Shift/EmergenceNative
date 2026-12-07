@@ -1,0 +1,102 @@
+Subject: shared memory: single requested range skips the merge (EN_PERDRAW_SINGLE_RANGE)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Emergence Native change, 2026-12-07, from a Codex review patch (perdraw-1-single-range) of 2026-12-06. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: index and vertex requests hand over one range; the merge into a sorted list is work for nothing
+ there. With EN_PERDRAW_SINGLE_RANGE=1 one range goes straight to the residency, check, upload and
+ use-marking path (shared with the merged case). Off unless set, for an A/B with EN_DRAW_PROFILE; the
+ OnRangesRequested hook takes a span instead of a vector either way.
+
+diff --git a/src/gpu/xenos/shared_memory.cpp b/src/gpu/xenos/shared_memory.cpp
+index b22c742..680e607 100644
+--- a/src/gpu/xenos/shared_memory.cpp
++++ b/src/gpu/xenos/shared_memory.cpp
+@@ -548,6 +548,26 @@ bool SharedMemory::RequestRanges(const std::pair<u32, u32>* ranges, size_t count
+     return true;
+   }
+ 
++  // The index and vertex paths request one range at a time. A private stack
++  // copy is already sorted, disjoint and stable for the duration of callbacks.
++  // SDK 0174 (from a Codex review): only with EN_PERDRAW_SINGLE_RANGE=1, for an A/B of the
++  // per-draw CPU cost (EN_DRAW_PROFILE); off, the path is unchanged.
++  static const bool en_single_range = [] {
++    const char* v = std::getenv("EN_PERDRAW_SINGLE_RANGE");
++    return v && v[0] == '1';
++  }();
++  if (en_single_range && count == 1) {
++    const auto range = ranges[0];
++    if (!range.second) {
++      return true;
++    }
++    if (range.first > kBufferSize || range.second > kBufferSize - range.first) {
++      return false;
++    }
++    REX_PROFILE_SCOPE("gpu");
++    return RequestNormalizedRanges({&range, 1}, count);
++  }
++
+   // SDK 0168: the list of merged ranges reuses one vector per thread instead of a heap allocation
+   // per request (one request per vertex buffer of every draw; on the Thor an allocation and free
+   // is a large part of a request). A nested request, if any, gets its own vector.
+@@ -601,7 +621,11 @@ bool SharedMemory::RequestRanges(const std::pair<u32, u32>* ranges, size_t count
+     }
+   }
+   merged_ranges.resize(merged_write + 1);
++  return RequestNormalizedRanges(merged_ranges, count);
++}
+ 
++bool SharedMemory::RequestNormalizedRanges(std::span<const std::pair<u32, u32>> merged_ranges,
++                                           [[maybe_unused]] size_t count) {
+   for (const std::pair<u32, u32>& range : merged_ranges) {
+     if (!AllocateHostGPUMemory(range.first, range.second)) {
+       return false;
+diff --git a/src/gpu/xenos/shared_memory.h b/src/gpu/xenos/shared_memory.h
+index 632c116..90c5986 100644
+--- a/src/gpu/xenos/shared_memory.h
++++ b/src/gpu/xenos/shared_memory.h
+@@ -14,6 +14,7 @@
+ #include <cstdint>
+ #include <memory>
+ #include <mutex>
++#include <span>
+ #include <utility>
+ #include <vector>
+ 
+@@ -156,9 +157,10 @@ class REX_GPU_XENOS_API SharedMemory : public rex::NonCopyable, public IPhysical
+   virtual bool UploadRanges(const std::vector<std::pair<u32, u32>>& upload_page_ranges) = 0;
+   /** Called after a request has been served (and uploaded where needed): byte offset and length
+       of every range the caller is about to use. */
+-  virtual void OnRangesRequested(const std::vector<std::pair<u32, u32>>& /*ranges*/) {}
++  virtual void OnRangesRequested(std::span<const std::pair<u32, u32>> /*ranges*/) {}
+ 
+  private:
++  bool RequestNormalizedRanges(std::span<const std::pair<u32, u32>> merged_ranges, size_t count);
+   IPhysicalMemory& physical_memory_;
+   IPhysicalWriteWatch& write_watch_;
+ 
+diff --git a/src/gpu/xenos/vulkan/shared_memory.cpp b/src/gpu/xenos/vulkan/shared_memory.cpp
+index 3bf172c..dad0839 100644
+--- a/src/gpu/xenos/vulkan/shared_memory.cpp
++++ b/src/gpu/xenos/vulkan/shared_memory.cpp
+@@ -233,7 +233,7 @@ bool VulkanSharedMemory::AnyPageUsed(u32 page_first, u32 page_count) const {
+   return false;
+ }
+ 
+-void VulkanSharedMemory::OnRangesRequested(const std::vector<std::pair<u32, u32>>& ranges) {
++void VulkanSharedMemory::OnRangesRequested(std::span<const std::pair<u32, u32>> ranges) {
+   // gpu.vulkan.hoist_guard_kb: each range counts as used this far past its end as well, so an
+   // upload is not moved ahead of a draw that reads a little beyond the size it declared.
+   const u32 guard = static_cast<u32>(command_processor_.GetVulkanSettings().hoist_guard_kb.Get()) << 10;
+diff --git a/src/gpu/xenos/vulkan/shared_memory.h b/src/gpu/xenos/vulkan/shared_memory.h
+index 7829d64..257d45c 100644
+--- a/src/gpu/xenos/vulkan/shared_memory.h
++++ b/src/gpu/xenos/vulkan/shared_memory.h
+@@ -57,7 +57,7 @@ class VulkanSharedMemory : public SharedMemory {
+   bool AllocateSparseHostGPUMemoryRange(u32 offset_allocations, u32 length_allocations) override;
+ 
+   bool UploadRanges(const std::vector<std::pair<u32, u32>>& upload_page_ranges) override;
+-  void OnRangesRequested(const std::vector<std::pair<u32, u32>>& ranges) override;
++  void OnRangesRequested(std::span<const std::pair<u32, u32>> ranges) override;
+ 
+  private:
+   void GetUsageMasks(Usage usage, VkPipelineStageFlags& stage_mask,

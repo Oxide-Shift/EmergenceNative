@@ -260,6 +260,8 @@ def main():
         args = [str(EXE), f"--app.root={WORK}", f"--title.game_root={WORK / 'game'}",
                 f"--title.update_root={WORK / 'update'}", f"--app.cache_root={WORK / 'cache'}",
                 "--gpu.driver=vulkan", "--hid.mnk_mode=true", "--apu.mute=true",
+                # Tab is Tac-Com (LB) when the owner plays (owner, 2026-12-06); Back keeps Z.
+                "--hid.keybind_left_shoulder=1,Tab", "--hid.keybind_back=Z",
                 # Windowed, not a whole monitor (owner, 2026-11-29). EN_PC_FULLSCREEN=1 for the old way.
                 *([] if __import__("os").environ.get("EN_PC_FULLSCREEN") == "1" else
                   ["--ui.fullscreen=false", "--ui.window_width=960", "--ui.window_height=540"]),
@@ -271,6 +273,11 @@ def main():
             startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
             startup.wShowWindow = 4  # SW_SHOWNOACTIVATE
         child_env = env.tool_env()
+        # As the Android pack line (EN_GOW3_OCCLUSION_PRIMS=auto since 2026-12-03). Without it the PC build
+        # hides objects on late occlusion answers: the owner's PC pop-in of 2026-12-06 (walls and floor
+        # missing for a frame at Hanover; from his 19:40 checkpoint 4 -> 1 black flashes with auto, the
+        # one left a fence). Set the variable to "object" to get the old behaviour back.
+        child_env.setdefault("EN_GOW3_OCCLUSION_PRIMS", "auto")
         if not FOREGROUND:
             KEYFILE.write_text("")  # live input: `do` appends lines, the game host reads them
             child_env["EN_GOW3_KEYFILE"] = str(KEYFILE)

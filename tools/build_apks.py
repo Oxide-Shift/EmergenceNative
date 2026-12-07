@@ -18,6 +18,8 @@ import env  # noqa: E402
 
 R = env.ROOT
 APPS = {"frontend": ("frontend", "EmergenceNative"), "probe": ("tools/thor-probe", "ThorProbe")}
+# Private files a release launcher reads (Packs.java, Reports.java); readable by anyone with the APK.
+RELEASE_PRIVATE_FILES = {"update-index.txt", "packs-host.pem", "report-inbox.txt", "report-inbox.pem"}
 
 
 def main():
@@ -48,6 +50,9 @@ def main():
             raise SystemExit(f"Command failed ({p.returncode}); see {log.name}")
 
     key = R / "private/development.p12"
+    if not key.exists() and args.release:
+        # Every published APK so far is signed with this key; a new one would stop players updating in place.
+        raise SystemExit("--release needs the existing signing key private/development.p12 (restore it from backup)")
     if not key.exists():
         key.parent.mkdir(parents=True, exist_ok=True)
         run([jdk / "keytool.exe", "-genkeypair", "-keystore", key, "-storetype", "PKCS12", "-storepass", "android",
@@ -121,6 +126,11 @@ def main():
             extra = R / "private" / (name + "-assets")
             if extra.is_dir():
                 for f in sorted(extra.iterdir()):
+                    # A release takes only the private files the launcher reads (pack host, report inbox, the UI
+                    # sounds); anything else that lands in the folder, such as service credentials, stays on the PC.
+                    if args.release and not (name == "frontend" and (f.name in RELEASE_PRIVATE_FILES
+                                                                     or (f.name.startswith("ui_") and f.suffix == ".ogg"))):
+                        continue
                     # Notes about where a private file came from stay on the PC.
                     if f.is_file() and not f.name.endswith("_SOURCE.txt"):
                         # Sound files go in uncompressed: Android can only hand a player a file inside the APK

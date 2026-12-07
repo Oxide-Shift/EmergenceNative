@@ -33,7 +33,6 @@ No add-on is included with Emergence Native. Your own files are only read, never
  is installed.	 – zainstalowano.
 Close the game first, then add this.	Zamknij grę, żeby dodać ten dodatek.
 Install the game first. Extra content is added to an installed game.	Najpierw zainstaluj grę. Potem możesz dodać do niej dodatki.
-Choose your own copy of this add-on: one package file, as it comes off the console or from an Xbox 360 emulator's content folder. Emergence Native checks that it is the right one and makes its own copy.	Wskaż własny plik dodatku w formacie Xbox 360. Emergence Native sprawdzi go przed skopiowaniem.
  It needs about 	 Potrzeba około 
 Choose file	Wybierz plik
 Not now	Nie teraz
@@ -94,7 +93,6 @@ The file could not be opened.	Nie udało się otworzyć pliku.
 This is a different file. 	To inny plik. 
  bytes; this one is 	 bajtów; ten ma 
 . Updates for another region or an older update will not work.	. Potrzebujesz aktualizacji gry w odpowiedniej wersji i dla właściwego regionu.
-The size is right but the contents differ, so the file is damaged or has been changed. Copy it from the console again.	Rozmiar pliku się zgadza, ale zawartość jest inna. Wskaż własną, kompletną i niezmodyfikowaną kopię pliku.
 The file could not be read.	Nie udało się odczytać pliku.
 Preview	Podgląd
 No install is running.	Nie trwa teraz żadna instalacja.
@@ -153,7 +151,6 @@ Set my name now	Ustaw pseudonim
 Your four games	Twoje cztery gry
 Emergence Native ships with no game data. Each game is installed from your own copy, in any order you like. There is never a second app to install.	Emergence Native nie zawiera plików gier. Instalujesz gry z własnych kopii, w dowolnej kolejności. Wystarczy jedna aplikacja.
 Installing a game	Instalowanie gry
-Press the red button on a game and pick the folder that holds your game files. You see the stage it is at, the time passed and the time left. Gears of War 3 also needs Title Update 6: you are walked through finding the file, and it is checked before anything is changed.	Naciśnij czerwony przycisk przy grze i wybierz folder z jej plikami. Zobaczysz etap instalacji oraz czas, który upłynął i który pozostał. Gears of War 3 wymaga też aktualizacji gry nr 6. Wskaż własny plik. Aplikacja sprawdzi go przed wprowadzeniem zmian.
 Every game's original achievements with their pictures and your progress, all four games in one place. They fill in from your own game the first time it runs.	Osiągnięcia wszystkich czterech gier, ich ilustracje i twoje postępy znajdziesz w jednym miejscu. Lista osiągnięć każdej gry pojawi się po jej pierwszym uruchomieniu.
 Saves and backups	Zapisy i kopie zapasowe
 Bring saves in from another Xbox 360 emulator, take them back out, and pick one folder where every save and autosave is copied by itself. Your name, settings and achievement progress are backed up beside them.	Importuj zapisy z innego emulatora Xbox 360 lub je eksportuj. Wskaż folder na automatyczne kopie wszystkich zapisów, także autozapisów. W tym samym folderze znajdziesz kopię pseudonimu, ustawień i postępów w zdobywaniu osiągnięć.
@@ -267,7 +264,6 @@ Your files   Your game	Twoje pliki   Twoja gra
 One step at a time	Krok po kroku
 Emergence Native checks your files and makes its own copy. Your originals stay unchanged.	Emergence Native sprawdza twoje pliki i robi własną kopię. Oryginały pozostają bez zmian.
 This version needs 	Ta wersja wymaga pliku: 
-What it is, how to get it, and a check for your file	Wskaż własny plik, żeby go sprawdzić
 No game files are included with Emergence Native.	Emergence Native nie zawiera żadnych plików gier.
 Choose game files	Wybierz pliki gry
 Folder accepted	Folder zaakceptowany
@@ -329,7 +325,7 @@ hero.png (background), logo.png and icon.png are in Pictures > 	hero.png (tło),
  saved just now).	 zapisane przed chwilą).
  Point your launcher at that folder, or pick them from the gallery. They are Emergence Native's own artwork, free to use.	 Wybierz ten folder w swoim launcherze lub wskaż obrazy w galerii. Możesz swobodnie korzystać z tych grafik Emergence Native.
 Updates	Aktualizacje
-Emergence Native and your games, kept current from inside the app	Aktualizuj Emergence Native i swoje gry bezpośrednio w aplikacji
+Updates for Emergence Native, game code, the engine and the graphics driver	Aktualizacje Emergence Native, kodu gier, silnika i sterownika graficznego
 Show the walkthrough	Pokaż przewodnik
 The one-minute tour of names, installs, saves and achievements	W minutę poznasz profil gracza, instalację gier, zapisy i osiągnięcia
 Bring saves in, take them out, choose a backup folder	Importuj i eksportuj zapisy oraz wybierz folder kopii zapasowych
@@ -379,14 +375,8 @@ Achievement unlocked, 	Odblokowano osiągnięcie,
 This game needs no title update in this version.	Ta wersja nie wymaga pliku aktualizacji gry.
 Version 	Wersja 
 The last patch	Aktualizacja gry
-The final update the game received on Xbox Live. Emergence Native is built for exactly this version of the game, so it needs this file and no other.	Wskaż własny plik aktualizacji gry w wersji podanej w Emergence Native.
-It is not included and Emergence Native does not download it. It comes from your own console.	Wskaż w Emergence Native własny plik aktualizacji gry.
 The file	Plik
 %.1f MB   ·   fingerprint %s…%s	%.1f MB   ·   suma kontrolna %s…%s
-Update the game on your Xbox 360	Twój plik aktualizacji gry na Xbox 360
-Start it while signed in to Xbox Live and accept the update. If it starts without asking, you already have it	Wskaż własny plik w podanej wersji
-Copy the update off the console	Wskaż własny plik
-It is kept in the Cache folder of the console's hard drive. Reading that drive on a PC needs a tool for Xbox 360 drives	Wybierz własny plik aktualizacji gry na Xbox 360
 Put it with your game files	Twój plik aktualizacji gry
 Same folder as your extracted game, with the file name unchanged	Wskaż własny, kompletny plik z oryginalną nazwą
 Choose that folder in Set up	Wybierz „Skonfiguruj” i wskaż własny plik
@@ -407,11 +397,11 @@ You have the newest version	Masz najnowszą wersję
 Update  	Aktualizuj  
 Games	Gry
  needs a newer Emergence Native. Update the app first	 wymaga nowszej wersji Emergence Native. Najpierw zaktualizuj aplikację
-Not on this device yet. Fetch it, then point it at your own copy of the game	Kod gry nie jest jeszcze zainstalowany. Pobierz go, a potem wskaż pliki swojej kopii gry
+Download the code pack, then locate and provide your own game files	Pobierz pakiet z kodem, a następnie wskaż własne pliki gry
 Get  	Pobierz  
 Up to date	Aktualna
 . Press to go back to the version before	. Naciśnij, aby wrócić do poprzedniej wersji
-Games update inside the app: nothing else to install, and nothing to close but the game itself. Every download is checked against Emergence Native's own signature before it is used.	Zamknij grę, żeby ją zaktualizować bezpośrednio w aplikacji. Nie musisz niczego dodatkowo instalować. Przed użyciem każdego pobranego pliku aplikacja sprawdza podpis Emergence Native.
+Emergence Native checks the signature of every code, engine and driver update. Close the game before updating it. Locate and provide your own game files, title updates and add-ons.	Emergence Native sprawdza podpis każdej aktualizacji kodu gry, silnika i sterownika graficznego. Przed aktualizacją zamknij grę. Wskaż własne pliki gry, aktualizacji gry i dodatków.
  was not updated	 – nie zaktualizowano
  The version you had is untouched.	 Dotychczasowa wersja pozostała nietknięta.
 Downloading Emergence Native	Pobieranie Emergence Native
@@ -436,9 +426,6 @@ This folder holds a disc image. Extract the disc image to a folder first, then c
 No Gears of War 3 files were found here. Choose the folder that contains default.xex and the GearGame folder.	Nie znaleziono tu plików Gears of War 3. Wybierz folder zawierający default.xex i folder GearGame.
 default.xex is here but the GearGame folder beside it is missing. Choose the folder of the complete extracted disc.	Plik default.xex tu jest, ale brakuje folderu GearGame obok niego. Wybierz folder z całą wypakowaną płytą.
 This copy of Gears of War 3 is a different pressing or version than this build was made for, and cannot be installed yet. If you report it, include: media ID {0}, {1} bytes, fingerprint {2}.	Tej wersji Gears of War 3 nie można jeszcze zainstalować. Może to być inne tłoczenie płyty lub inne wydanie gry. W zgłoszeniu podaj identyfikator nośnika {0}, rozmiar w bajtach {1} i sumę kontrolną {2}.
-Title Update 6 was not found. Put the file {0} (3,399,680 bytes, from your console) in the folder you chose and try again.	Brakuje aktualizacji gry (Title Update 6). Wskaż własny plik {0} (3,399,680 bajtów) i spróbuj ponownie.
-The title update file is not Title Update 6 for this game, or it is damaged. Copy {0} from the console again.	Plik aktualizacji gry jest uszkodzony lub nie odpowiada wersji Title Update 6. Wskaż własną, niezmodyfikowaną kopię pliku {0}.
-The title update could not be unpacked correctly. Copy {0} from the console again.	Nie udało się rozpakować aktualizacji gry. Wskaż własną, niezmodyfikowaną kopię pliku {0}.
 Not enough free space: the game needs {0} GB and {1} GB is free.	Za mało miejsca. Gra wymaga {0} GB. Dostępne miejsce: {1} GB.
 A file changed or could not be read completely while copying: {0}	Plik zmienił się lub nie dał się odczytać w całości podczas kopiowania: {0}
 A copied file did not read back correctly ({0}). The device's storage may be failing or full. Your original files are unchanged.	Nie udało się poprawnie odczytać kopii pliku ({0}). Pamięć urządzenia może być pełna lub uszkodzona. Twoje oryginalne pliki pozostały bez zmian.
@@ -446,7 +433,6 @@ Unknown extra content.	Nieznany dodatek.
 Install Gears of War 3 first; extra content is added to the installed game.	Najpierw zainstaluj Gears of War 3. Potem możesz dodać własny plik dodatku.
 That file can no longer be read. Pick it again.	Tego pliku nie można już odczytać. Wybierz go ponownie.
 That file could not be opened. Pick it again.	Nie udało się otworzyć tego pliku. Wybierz go ponownie.
-This is not an Xbox 360 content package. Pick the {0} file as it was copied from the console, not a .zip or a folder.	To nie jest pakiet zawartości Xbox 360. Wskaż własny plik {0}. Archiwa .zip i foldery nie są obsługiwane.
 This package belongs to another game, not Gears of War 3.	Ten pakiet należy do innej gry, nie do Gears of War 3.
 This file is "{0}". Install it from its own entry.	To plik dodatku „{0}”. Wskaż go na stronie tego dodatku.
 This is Gears of War 3 content ("{0}"), but not {1}.	To zawartość Gears of War 3 („{0}”), ale nie {1}.
@@ -505,7 +491,6 @@ This build	Ta wersja
 Help for this game	Pomoc do tej gry
 Setup, save safety and common problems	Instalacja, bezpieczeństwo zapisów i częste problemy
 Emergence Native runs your own copy of the game; no game files are included.	Emergence Native uruchamia grę z twojej kopii. Aplikacja nie zawiera plików gry.
-This version needs {0}, from your console. Set up checks the file before anything is changed.	Wymagana aktualizacja gry: {0}. Wskaż własny plik. Aplikacja sprawdzi go przed wprowadzeniem zmian.
 Saves are kept per game and survive removing the game when you choose to keep them. Turn on a backup folder in Saves to copy every save by itself.	Każda gra ma osobne zapisy. Możesz je zachować przy odinstalowaniu gry. Aby tworzyć kopie automatycznie, wybierz folder w sekcji Zapisy.
 If it does not start, check the device line on its Set up screen, and send the crash report when Emergence Native offers one.	Jeśli gra się nie uruchamia, sprawdź informacje o zgodności urządzenia na ekranie konfiguracji. Jeśli Emergence Native zaproponuje wysłanie raportu o awarii, możesz go przesłać.
 Paste your API key	Wklej swój klucz API
@@ -581,7 +566,6 @@ The Guide button on your controller, or Back, swings in the Emergence Native pan
 Every game's achievements with their pictures and your progress, all four games in one place. When you earn one in a game, it lands on screen with its medal and gamerscore.	Tu znajdziesz osiągnięcia ze wszystkich czterech gier, ich ilustracje i swoje postępy. Gdy zdobędziesz osiągnięcie, zobaczysz na ekranie medal i punkty gracza.
 Menu music is one press away here, or Y on a controller. Settings holds motion, the lower screen, privacy and this walkthrough.	Przełącz muzykę w menu tutaj albo przyciskiem Y na kontrolerze. W ustawieniach znajdziesz animacje, dolny ekran, prywatność i ten przewodnik.
 Staying up to date	Bądź na bieżąco
-Settings > Updates keeps Emergence Native and every game current from inside the app. When something new is ready, it says so here. Only the parts that changed are downloaded, everything is checked against Emergence Native's own signature, and if an update misbehaves you can go back to the version before.	W sekcji Ustawienia > Aktualizacje sprawdzisz, czy jest nowa wersja Emergence Native lub gry. Pobierane są tylko zmienione pliki. Aplikacja sprawdza podpis Emergence Native. W razie problemów możesz wrócić do poprzedniej wersji.
 You are ready	Gotowe
 Pick a game and press the red button. Everything else can wait until you want it. This walkthrough is in Settings > Help as Fresh Meat.	Wybierz grę i naciśnij czerwony przycisk. Reszta może poczekać. Przewodnik znajdziesz w sekcji Ustawienia > Pomoc > Świeżak.
 Fresh Meat	Świeżak
@@ -607,7 +591,6 @@ Every game's achievements and your progress, in one place. Earn one in a game an
 Bring saves in from other Xbox 360 emulators, or take them out. Choose a backup folder and every save is copied there automatically.	Importuj zapisy z innych emulatorów Xbox 360 lub eksportuj własne. Wybierz folder kopii zapasowych, a każdy zapis trafi tam automatycznie.
 Choose backup folder	Wybierz folder kopii zapasowych
 Turn menu music on or off here, or press Y. Everything else is in Settings, including this walkthrough.	Włącz lub wyłącz muzykę w menu tutaj albo przyciskiem Y. Pozostałe opcje i ten przewodnik znajdziesz w ustawieniach.
-Settings > Updates keeps the app and your games current. Only what changed is downloaded. If an update causes trouble, you can roll back.	W sekcji Ustawienia > Aktualizacje możesz zaktualizować aplikację i gry. Pobierane są tylko zmienione pliki. W razie problemów możesz wrócić do poprzedniej wersji.
 Squad's ready	Oddział gotowy
 Pick a game and press the red button. Replay this any time from Settings > Help > Fresh Meat.	Wybierz grę i naciśnij czerwony przycisk. Do przewodnika wrócisz w sekcji Ustawienia > Pomoc > Świeżak.
 Achievements unlocked	Odblokowane osiągnięcia

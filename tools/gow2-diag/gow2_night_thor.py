@@ -23,6 +23,8 @@ import sys
 import threading
 import time
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import env as project_env
 
 R = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(R / "tools"))
@@ -47,7 +49,7 @@ PY = sys.executable
 # the captures folder at the end.
 OUT = R / "scratch" / time.strftime("gow2-night-%Y%m%d-%H%M")
 OUT.mkdir(parents=True, exist_ok=True)
-FINAL = Path(r"D:\Projects\Emergence Native\captures") / OUT.name
+FINAL = (project_env.load()["bulk_root"] / "captures") / OUT.name
 NAMES = {1: "hospital", 12: "riftworm", 13: "outpost", 17: "leviathan", 22: "nexus", 28: "sinkhole"}
 ALL_ON = ("--gpu.vulkan.pipeline_libraries=true --gpu.vulkan.pipeline_libraries_optimize=false "
           "--gpu.vulkan.hitch_log_ms=100 --en.env=EN_GOW2_EARLY_SHADERS=1 --gpu.vulkan.async_wait_budget_us=4000 "

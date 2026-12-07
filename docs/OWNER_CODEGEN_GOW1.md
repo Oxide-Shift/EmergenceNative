@@ -21,7 +21,7 @@
 ## Where the inputs are
 
 ```
-D:\Projects\Emergence Native\game-inputs\gow1\
+<bulk-root>\game-inputs\gow1\
   disc\          the extracted disc; default.xex at the top level
   tu-zip\        the TU5 package as it came out of the owner's zip
   tu-package\    Title Update 5, extracted; default.xexp at the top level
@@ -39,25 +39,25 @@ D:\Projects\Emergence Native\game-inputs\gow1\
 **1. Identify the executable.** Reads only.
 
 ```powershell
-C:\dev\EmergenceNative\tools\py.cmd C:\dev\EmergenceNative\tools\gow1_xex_info.py "D:\Projects\Emergence Native\game-inputs\gow1\disc\default.xex"
+<repo>\tools\py.cmd <repo>\tools\gow1_xex_info.py "<bulk-root>\game-inputs\gow1\disc\default.xex"
 ```
 
 **2. Check that everything is in place.** This changes nothing.
 
 ```powershell
-C:\dev\EmergenceNative\tools\py.cmd C:\dev\EmergenceNative\tools\gow1_codegen.py --check
+<repo>\tools\py.cmd <repo>\tools\gow1_codegen.py --check
 ```
 
 **3. Generate** (owner's go-ahead required).
 
 ```powershell
-C:\dev\EmergenceNative\tools\py.cmd C:\dev\EmergenceNative\tools\gow1_codegen.py --owner-authorized-private-codegen
+<repo>\tools\py.cmd <repo>\tools\gow1_codegen.py --owner-authorized-private-codegen
 ```
 
 ## Where things end up
 
 ```
-C:\dev\EmergenceNative\private\work\gow1\
+<repo>\private\work\gow1\
   input\               staging copy of default.xex and default.xexp
   gow1_manifest.toml   the filled-in manifest
   generated\           the generated C++

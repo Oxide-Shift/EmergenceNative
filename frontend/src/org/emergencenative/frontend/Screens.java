@@ -998,7 +998,7 @@ final class Screens {
                 Kit.add(col, banner, -1, Ui.dp(64), 14);
             }
             section(one, T.t("Updates"), 0);
-            View upd = Kit.row(a.ui, null, T.t("Updates"), T.t("Emergence Native and your games, kept current from inside the app"),
+            View upd = Kit.row(a.ui, null, T.t("Updates"), T.t("Updates for Emergence Native, game code, the engine and the graphics driver"),
                     waiting == 0 ? T.t("Up to date") : waiting + " " + T.t("ready"), v -> a.go(new UpdatesScreen(a)));
             upd.setTag("tour:updates");
             Kit.add(one, upd, -1, -2, 8);

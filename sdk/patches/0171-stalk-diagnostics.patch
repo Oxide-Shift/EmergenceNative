@@ -1,0 +1,114 @@
+Subject: stalk diagnostics: constant index guard, vertex fetch recheck, missed export log
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-07 (the second and third switch from a Codex review). No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: the Gears 3 stalk's one-frame exploding triangles (Thor only) are not a constant race (0170:
+ 0 changed of 9.25M loads) nor late buffer writes (EN_MEMORY_RACE: 0). Three switches, all off unless set:
+ EN_CONST_INDEX_GUARD=1: a float constant addressed by a0/aL outside 0..255 reads zero, as in D3D
+  (skinned shaders index bones by a0; an out-of-range UBO read is the driver's choice, Turnip may
+  return neighbouring data where desktop returns zero).
+ EN_STALK_REREQUEST_VFETCH=1: recheck the guest pages of a vertex fetch slot already in sync.
+ EN_STALK_LOG_MISSED_EXPORT=1: log the first draw left out per frame that could have exported memory.
+
+diff --git a/src/gpu/xenos/pipeline/shader/spirv_translator.cpp b/src/gpu/xenos/pipeline/shader/spirv_translator.cpp
+index 6ae0b51..a9b0aa8 100644
+--- a/src/gpu/xenos/pipeline/shader/spirv_translator.cpp
++++ b/src/gpu/xenos/pipeline/shader/spirv_translator.cpp
+@@ -14,6 +14,7 @@
+ #include <rex/logging/log_category.h>
+ #include <cstddef>
+ #include <cstdint>
++#include <cstdlib>
+ #include <memory>
+ #include <string>
+ #include <utility>
+@@ -3244,14 +3245,36 @@ spv::Id SPIRVShaderTranslator::LoadOperandStorage(const InstructionOperand& oper
+       vec4_pointer = builder_->createAccessChain(spv::StorageClassFunction, var_main_registers_,
+                                                  id_vector_inner_temp_);
+       break;
+-    case InstructionStorageSource::kConstantFloat:
++    case InstructionStorageSource::kConstantFloat: {
+       REX_ASSERT(uniform_float_constants_ != spv::NoResult);
++      // EN SDK 0171, EN_CONST_INDEX_GUARD=1: a constant addressed by a0 or aL past the 256 the
++      // buffer holds (a0 alone may be -256..255, plus the instruction's offset) reads zero, as a
++      // D3D constant buffer does, instead of whatever the driver's out-of-range read gives (the
++      // Gears 3 stalk test, 2026-12-07: skinned shaders index bones with a0). Off: unchanged.
++      static const bool en_const_index_guard = [] {
++        const char* value = std::getenv("EN_CONST_INDEX_GUARD");
++        return value && value[0] == '1';
++      }();
++      spv::Id en_in_range = spv::NoResult;
++      if (en_const_index_guard &&
++          operand.storage_addressing_mode != InstructionStorageAddressingMode::kAbsolute) {
++        en_in_range = builder_->createBinOp(spv::OpULessThan, type_bool, index,
++                                            builder_->makeIntConstant(256));
++        index = builder_->createTriOp(spv::OpSelect, type_int, en_in_range, index, const_int_0_);
++      }
+       id_vector_inner_temp_.clear();
+       id_vector_inner_temp_.push_back(const_int_0_);
+       id_vector_inner_temp_.push_back(index);
+       vec4_pointer = builder_->createAccessChain(spv::StorageClassUniform, uniform_float_constants_,
+                                                  id_vector_inner_temp_);
++      if (en_in_range != spv::NoResult) {
++        return builder_->createTriOp(
++            spv::OpSelect, type_float4,
++            builder_->smearScalar(spv::NoPrecision, en_in_range, type_bool4),
++            builder_->createLoad(vec4_pointer, spv::NoPrecision), const_float4_0);
++      }
+       break;
++    }
+     default:
+       REX_UNHANDLED_CASE(operand.storage_source);
+   }
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 371ea85..b5c1732 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -5734,6 +5734,25 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     }
+   }
+   if (GetXenosSettings().async_shader_compilation.Get() && pipeline_is_placeholder) {
++    // Record the first omitted potential shared-memory producer in each affected frame.
++    static const bool en_log_missed_export = [] {
++      const char* value = std::getenv("EN_STALK_LOG_MISSED_EXPORT");
++      return value && std::strcmp(value, "1") == 0;
++    }();
++    if (en_log_missed_export && memexport_writes_possible) {
++      static thread_local u64 last_logged_frame = ~u64(0);
++      if (last_logged_frame != frame_current_) {
++        last_logged_frame = frame_current_;
++        const u32 first_byte = memexport_ranges_.empty()
++                                   ? 0u
++                                   : memexport_ranges_.front().base_address_dwords << 2;
++        const u32 first_size = memexport_ranges_.empty() ? 0u : memexport_ranges_.front().size_bytes;
++        REXGPU_INFO("EN missed export frame {} vs {:016X} ps {:016X} ranges {} first byte {} size {}",
++                    frame_current_, vertex_shader->GetUcodeDataHash(),
++                    pixel_shader ? pixel_shader->GetUcodeDataHash() : u64(0),
++                    memexport_ranges_.size(), first_byte, first_size);
++      }
++    }
+     // The draw is left out. A missing full screen pass (they are rectangle lists) would show as
+     // a wrong picture, so that frame is not presented; a missing object of the scene only
+     // appears a few frames late, and holding frames back for it is the hitch this avoids.
+@@ -6169,6 +6188,11 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     }
+   }
+   EnDpMark(8);  // SDK 0167
++  // Recheck the guest page state even when a draw reuses the same vertex fetch slot.
++  static const bool en_rerequest_vfetch = [] {
++    const char* value = std::getenv("EN_STALK_REREQUEST_VFETCH");
++    return value && std::strcmp(value, "1") == 0;
++  }();
+   const Shader::ConstantRegisterMap& constant_map_vertex = vertex_shader->GetConstantRegisterMap();
+   for (u32 i = 0; i < rex::CountOf(constant_map_vertex.vertex_fetch_bitmap); ++i) {
+     u32 vfetch_bits_remaining = constant_map_vertex.vertex_fetch_bitmap[i];
+@@ -6177,7 +6201,8 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+       vfetch_bits_remaining &= ~(static_cast<u32>(1) << j);
+       u32 vfetch_index = i * 32 + j;
+       u64 vfetch_bit = static_cast<u64>(1) << (vfetch_index & 63);
+-      if (vertex_buffers_in_sync_[vfetch_index >> 6] & vfetch_bit) {
++      if (!en_rerequest_vfetch &&
++          (vertex_buffers_in_sync_[vfetch_index >> 6] & vfetch_bit)) {
+         continue;
+       }
+       xenos::VertexFetch vfetch_constant = regs.GetVertexFetch(vfetch_index);

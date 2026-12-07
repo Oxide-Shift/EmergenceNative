@@ -4,12 +4,12 @@
 
 **Play the four Xbox 360 *Gears of War* campaigns natively on Android.** Start at the prison with Marcus and Dom, jump straight into *Gears 3*, or take Kilo Squad through *Judgment*. One app holds whichever games you choose. On a Thor, the firefight fills the upper screen. The lower one stays dark until you want it.
 
-**[Quick start](#quick-start)** · [Getting started](#getting-started) · [The four campaigns](#the-four-campaigns) · [Why play natively?](#why-play-natively) · [Performance on the Thor](#performance-on-the-ayn-thor) · [First start, step by step](#first-start-step-by-step) · [One screen or two](#playing-on-one-screen) · [Saves and backups](#your-checkpoints-achievements-and-backups) · [FAQ](#faq) · [Roadmap](#on-the-roadmap)
+**[Quick start](#quick-start)** · [Help us test](#help-us-test) · [Getting started](#getting-started) · [The four campaigns](#the-four-campaigns) · [Why play natively?](#why-play-natively) · [Performance on the Thor](#performance-on-the-ayn-thor) · [First start, step by step](#first-start-step-by-step) · [One screen or two](#playing-on-one-screen) · [Saves and backups](#your-checkpoints-achievements-and-backups) · [FAQ](#faq) · [Roadmap](#on-the-roadmap)
 
 <p align="center"><img src="docs/screenshots/thor-two-screens-library.jpg" width="560" alt="Emergence Native on both screens of an AYN Thor: Gears of War's artwork with Play now on the upper screen, and the four campaigns as cards on the lower screen."></p>
 <p align="center"><sub>Emergence Native on an AYN Thor: the game you pick fills the upper screen, and all four campaigns wait on the lower one.</sub></p>
 
-**Work in progress.** In campaign testing on the AYN Thor, all four games usually reach the Xbox 360’s original 30 fps cap. Heavy scenes can dip into the mid-20s, and some chapters still have visual faults. The Thor is the only device tested so far. Reports from other players help identify the exact map, shader or device that needs attention.
+**Public test release, not 1.0 yet.** In campaign testing on the AYN Thor, all four games usually reach the Xbox 360’s original 30 fps cap. Heavy scenes can dip into the mid-20s, and some chapters still have visual faults. The Thor is the only device tested so far, so this release is about getting the games into more players’ hands. Every report helps identify the exact map, shader or device that needs attention. See [Help us test](#help-us-test).
 
 ## Quick start
 
@@ -20,6 +20,16 @@
 5. **Pick a game and press Play now.** The first launch prepares shaders for a few minutes; after that it starts quickly.
 
 That’s it. Updates arrive inside the app from then on. More detail is in [Getting started](#getting-started).
+
+## Help us test
+
+This is an early public build, and fixes land through in-app updates, often several a week. The most useful things to send:
+
+- **Something looks wrong:** black shapes, flicker, objects popping in late, missing textures. Open **Report a problem** (from **Settings → Help**, a game’s **Details**, or the panel over a running game) right after it happens, and say where you were. The launcher attaches the map, frame timings and recent logs.
+- **It crashed:** after a crash the launcher offers a crash report. Nothing is sent unless you choose **Send**.
+- **Your device:** if you play on anything other than an AYN Thor, a report from a single session tells us how your chip copes, even if everything worked.
+
+The **Anonymous player count** and **Performance reports** in **Settings → Privacy** also help, and you can switch either off. [What each one sends.](#privacy-and-network-use)
 
 ## At a glance
 
@@ -40,9 +50,9 @@ Every game currently carries an **Experimental build** label on its card. Each g
 
 | Campaign | Title update it needs | Status | Typical frame rate on the Thor | Still rough |
 | --- | :---: | :---: | :---: | --- |
-| *Gears of War* | TU5 | Experimental build | 25–30 fps | Pop-in and late textures, most in the later acts; a few dark frames in one chapter 39 scene |
+| *Gears of War* | TU5 | Experimental build | 25–30 fps | Some pop-in, most in the later acts; a brief flicker in the cutscene after the prison; a rare crash as the resonator cutscene starts |
 | *Gears of War 2* | TU6 | Experimental build | 25–30 fps | Some shadow flicker; pop-in at Sinkhole |
-| *Gears of War 3* + *RAAM’s Shadow* | TU6 | Experimental build | 28–30 fps | Occasional stray triangles and late-loading textures |
+| *Gears of War 3* + *RAAM’s Shadow* | TU6 | Experimental build | 27–30 fps | Late-loading textures; the fix for stray shapes on Locust stalks costs about 2 fps in big fights for now |
 | *Gears of War: Judgment* | TU4 | Experimental build | 25–30 fps | Black rectangles in Act III; pop-in after some camera cuts |
 
 ## Why play natively?

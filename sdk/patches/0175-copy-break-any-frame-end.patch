@@ -1,0 +1,158 @@
+Subject: pass break after copy: any resolve, to the end of the frame, resolve list
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-07. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 1's Thor runs with 0172: breaking inside the shadow-mask groups only partly cures Kim's
+ dark frames (mode 2: 4 dark, mode 1: 10, plain 6-11); only EN_PASS_BREAK_RANGE "600 to the end" cured.
+ EN_PASS_BREAK_AFTER_COPY now takes "any" for the address and a third field k (the k-th matching resolve
+ of the frame), and mode 3 breaks before every draw from that resolve to the end of the frame. Halving k
+ with "any" bisects the frame by resolve number. EN_PASS_BREAK_AFTER_COPY_LOG=1 lists one whole frame's
+ resolves ("draw index:destination") every 5 s, to pick an address or k. Off unless set.
+
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 40f2ea1..81fb09e 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -1114,25 +1114,72 @@ u32 EnBarrierAt() {
+ // open render pass starts a new one instead (once per group; the draw right after the resolve
+ // opens a new pass anyway). Mode 2: every draw of the group starts a new render pass. Logged
+ // "EN pass break after copy 5 s". Diagnostic; off when unset.
++// SDK 0175 (Gears 1: the 1312F000 groups only partly cure Kim; only "every draw from about 600 to
++// the end of the frame" did): EN_PASS_BREAK_AFTER_COPY=<hex address|any>[,<mode>[,<k>]].
++// "any" matches every resolve. Mode 3: from the k-th matching resolve of the frame (default 1) to
++// the end of the frame every draw starts a new render pass, whatever resolves follow; halving k
++// with "any" bisects by resolve number, which the game's re-batching moves less than draw numbers.
++// EN_PASS_BREAK_AFTER_COPY_LOG=1 (also on its own): every 5 s one frame's resolves as
++// "<draw index>:<destination>" (up to 64) and its draw count, to choose an address or k.
+ struct EnCopyBreak {
+   bool on = false;
++  bool any = false;
+   u32 address = 0;
+   u32 mode = 1;
++  u32 k = 1;
++  bool log = false;
+   bool group = false;
+   bool pending = false;
++  u64 frame = ~u64(0);
++  u32 matches = 0, draws = 0;
++  std::vector<std::pair<u32, u32>> resolves;
+   u64 copies = 0, breaks = 0;
+   std::chrono::steady_clock::time_point logged = std::chrono::steady_clock::now();
++  bool log_next = false;   // the next whole frame is to be listed
++  bool recording = false;  // this frame is being listed
++  // Called with the frame number before every draw and resolve.
++  void Frame(u64 f) {
++    if (f == frame) return;
++    if (recording) {
++      std::string list;
++      for (const auto& r : resolves) {
++        list += std::format(" {}:{:08X}", r.first, r.second);
++      }
++      REXGPU_INFO("EN resolve list, frame {}: {} draws, {} resolves:{}", frame, draws,
++                  resolves.size(), list);
++      recording = false;
++    }
++    frame = f;
++    matches = draws = 0;
++    group = pending = false;
++    resolves.clear();
++    if (log_next) {
++      recording = true;
++      log_next = false;
++    }
++  }
+ };
+ EnCopyBreak& EnCopyBreakState() {
+   static EnCopyBreak s = [] {
+     EnCopyBreak b;
+     if (const char* v = std::getenv("EN_PASS_BREAK_AFTER_COPY")) {
+       char* end = nullptr;
+-      b.address = static_cast<u32>(std::strtoul(v, &end, 16)) & 0x1FFFFFFF;
++      if (std::strncmp(v, "any", 3) == 0) {
++        b.any = true;
++        end = const_cast<char*>(v + 3);
++      } else {
++        b.address = static_cast<u32>(std::strtoul(v, &end, 16)) & 0x1FFFFFFF;
++      }
+       if (end && *end == ',') {
+-        b.mode = static_cast<u32>(std::strtoul(end + 1, nullptr, 10));
++        b.mode = static_cast<u32>(std::strtoul(end + 1, &end, 10));
++        if (end && *end == ',') {
++          b.k = std::max<u32>(1, static_cast<u32>(std::strtoul(end + 1, nullptr, 10)));
++        }
+       }
+-      b.on = b.address != 0 && (b.mode == 1 || b.mode == 2);
++      b.on = (b.any || b.address != 0) && b.mode >= 1 && b.mode <= 3;
++    }
++    if (const char* v = std::getenv("EN_PASS_BREAK_AFTER_COPY_LOG")) {
++      b.log = v[0] == '1';
+     }
+     return b;
+   }();
+@@ -5520,17 +5567,27 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+   // SDK 0172, EN_PASS_BREAK_AFTER_COPY (see EnCopyBreak).
+   {
+     EnCopyBreak& cb = EnCopyBreakState();
++    if (cb.on || cb.log) {
++      cb.Frame(frame_current_);
++      ++cb.draws;
++    }
+     if (cb.on) {
+-      if (cb.group && in_render_pass_ && (cb.mode == 2 || cb.pending)) {
++      if (cb.group && in_render_pass_ && (cb.mode != 1 || cb.pending)) {
+         EndRenderPass();
+         cb.pending = false;
+         ++cb.breaks;
+       }
++    }
++    if (cb.on || cb.log) {
+       const auto now = std::chrono::steady_clock::now();
+       if (now - cb.logged >= std::chrono::seconds(5)) {
+-        REXGPU_INFO("EN pass break after copy 5 s: {} resolves to {:08X}, {} draws started a new "
+-                    "render pass (mode {})",
+-                    cb.copies, cb.address, cb.breaks, cb.mode);
++        if (cb.on) {
++          REXGPU_INFO("EN pass break after copy 5 s: {} resolves to {}, {} draws started a new "
++                      "render pass (mode {}, from match {})",
++                      cb.copies, cb.any ? std::string("any") : std::format("{:08X}", cb.address),
++                      cb.breaks, cb.mode, cb.k);
++        }
++        cb.log_next = cb.log;
+         cb.copies = cb.breaks = 0;
+         cb.logged = now;
+       }
+@@ -6983,14 +7040,29 @@ bool VulkanCommandProcessor::IssueCopy() {
+   }
+   {
+     // SDK 0172, EN_PASS_BREAK_AFTER_COPY: a resolve to the address starts a group, any other ends it.
++    // SDK 0175: "any", mode 3 (to the end of the frame from the k-th match) and the resolve list.
+     EnCopyBreak& cb = EnCopyBreakState();
+-    if (cb.on) {
++    if (cb.on || cb.log) {
+       const u32 dest =
+           register_file_->Get<u32>(xenos::Register::RB_COPY_DEST_BASE) & 0x1FFFFFFF;
+-      cb.group = dest == cb.address;
+-      cb.pending = cb.group;
+-      if (cb.group) {
+-        ++cb.copies;
++      cb.Frame(frame_current_);
++      if (cb.recording && cb.resolves.size() < 64) {
++        cb.resolves.emplace_back(cb.draws, dest);
++      }
++      if (cb.on) {
++        const bool match = cb.any || dest == cb.address;
++        if (match) {
++          ++cb.matches;
++          ++cb.copies;
++        }
++        if (cb.mode == 3) {
++          if (match && cb.matches >= cb.k) {
++            cb.group = true;  // to the end of the frame
++          }
++        } else {
++          cb.group = match && cb.matches >= cb.k;
++          cb.pending = cb.group;
++        }
+       }
+     }
+   }

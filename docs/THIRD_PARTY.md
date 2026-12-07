@@ -22,4 +22,13 @@ The new monorepo is independent of COGBox. Original frontend/probe/build tooling
 - **XZ for Java 1.9 (`frontend/libs/xz-1.9.jar`):** public domain (Tukaani), from Maven Central (SHA-1 checked). LZMA and LZMA2 decoding for .7z files, used through Commons Compress. Both jars were added on 2026-12-06 for the owner's request that the launcher find games in "all manners of delivery". RAR is not supported: no free decoder fits the GPL, so the launcher asks the player to unpack those.
 - **Fallback UI sounds (`frontend/assets/ui/`):** Kenney Interface Sounds 1.0, CC0 (`ui/SOURCE.txt`). Official builds swap in a licensed sound pack under a single-user licence; it is never committed or redistributed.
 
+## libmspack in the offline package helper
+
+The build command in `tools/ue3x/README.md` compiles the SDK dependency's
+`mspack/lzxd.c` into the local `xmemlzx` executable. The decoder identifies
+LGPL version 2.1 in its source header. Its license text is at
+`sdk/upstream/thirdparty/libmspack/libmspack/COPYING.LIB` in the pinned
+checkout. Preserve the upstream notices. Review the license's source and
+relinking requirements before distributing a binary containing the decoder.
+
 No game binary, asset, update, generated game code or custom driver is provided. This provenance record is about actual source/dependency use and does not claim permission to redistribute proprietary translated code.

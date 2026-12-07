@@ -1,0 +1,53 @@
+Subject: depth-only class pass breaks for the stalk bisect
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-07. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Thor, set 1530: ps2depth cures Gears 1's Kim (0 dark, 93 passes a frame) but not the Gears 3
+ stalks; notex cures both. EN_STALK_PASS_SPLIT=d:<class> keeps the ps2depth break and adds one before
+ every depth-only draw of a class: d:zw (writes depth), d:nozw, d:st (stencil), d:vs=<hash>. Off unless set.
+
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index d050256..27044e2 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -6465,13 +6465,37 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     // the stalk fight: ~55% of draws are depth-only, but only ~1.2% are such a change.
+     if (!std::strcmp(v, "ps2depth")) return 6;
+     if (!std::strcmp(v, "pschange")) return 7;
++    // SDK 0179: d:<class>: ps2depth (cures Gears 1's Kim) plus a break before every depth-only
++    // draw of one class (the Gears 3 stalks also need breaks between depth-only draws):
++    // d:zw writes depth, d:nozw does not, d:st has stencil on, d:vs=<16 hex> that vertex shader.
++    if (v[0] == 'd' && v[1] == ':') return 8;
+     return 0;
+   }();
+-  if (en_stalk_pass_split == 6 || en_stalk_pass_split == 7) {
++  if (en_stalk_pass_split >= 6 && en_stalk_pass_split <= 8) {
+     static bool c_prev_ps = false;
++    static const int d_class = [] {
++      const char* v = std::getenv("EN_STALK_PASS_SPLIT");
++      if (!std::strcmp(v, "d:zw")) return 1;
++      if (!std::strcmp(v, "d:nozw")) return 2;
++      if (!std::strcmp(v, "d:st")) return 3;
++      if (!std::strncmp(v, "d:vs=", 5)) return 4;
++      return 0;
++    }();
++    static const u64 d_vs = [] {
++      const char* v = std::getenv("EN_STALK_PASS_SPLIT");
++      return !std::strncmp(v, "d:vs=", 5) ? std::strtoull(v + 5, nullptr, 16) : 0ull;
++    }();
+     const bool has_ps = pixel_shader != nullptr;
+-    if (in_render_pass_ && ((en_stalk_pass_split == 6 && c_prev_ps && !has_ps) ||
+-                            (en_stalk_pass_split == 7 && c_prev_ps != has_ps))) {
++    bool brk = false;
++    if (en_stalk_pass_split == 6 || en_stalk_pass_split == 8) brk = c_prev_ps && !has_ps;
++    if (en_stalk_pass_split == 7) brk = c_prev_ps != has_ps;
++    if (en_stalk_pass_split == 8 && !has_ps) {
++      const bool zw = normalized_depth_control.z_enable && normalized_depth_control.z_write_enable;
++      brk = brk || (d_class == 1 && zw) || (d_class == 2 && !zw) ||
++            (d_class == 3 && normalized_depth_control.stencil_enable) ||
++            (d_class == 4 && vertex_shader->GetUcodeDataHash() == d_vs);
++    }
++    if (brk && in_render_pass_) {
+       EndRenderPass();
+     }
+     c_prev_ps = has_ps;

@@ -1,0 +1,136 @@
+Subject: EN_DRAW_PROFILE: command-thread time per draw, by stage of IssueDraw
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-06. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 1 with occlusion hiding off (the owner's pop-in target) draws about 4,700 objects a
+ frame and falls from 30 to 20-22 fps on the Thor, with draws taking 14-20 ms of the command thread.
+ To choose what to make cheaper, EN_DRAW_PROFILE=1 cuts IssueDraw into stages (setup, primitive
+ processing, misc, textures, render target cache, pipeline, dynamic state and system constants,
+ bindings, recording) and logs "EN draw profile 5 s" with microseconds per draw for each.
+ Off when unset: one static bool test per mark.
+ PC, Gears 3 ch3: 2.2-2.7 us a draw, recording 0.8, bindings 0.3, primitive processing 0.3.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 352ff53..24bf669 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -4704,9 +4704,52 @@ EnBoxScale& EnBoxes() {
+ }
+ }  // namespace
+ 
++// SDK 0166, EN_DRAW_PROFILE=1: where the command thread's time per draw goes. IssueDraw is cut
++// into stages by marks; every 5 s "EN draw profile 5 s" gives draws and microseconds per draw for
++// each stage: setup (occlusion bookkeeping, shader lookup, up to the submission loop), prim
++// (primitive processing, index conversion), misc (up to the texture update), tex (textures and
++// samplers), rt (render target cache), pipe (pipeline), dyn (dynamic state, system constants),
++// bind (descriptors and constant uploads), rec (tile merge, recording the draw). Draws that end
++// early count in the stages they reached. Off when unset: one static bool test per mark.
++namespace {
++const bool g_en_dp_on = std::getenv("EN_DRAW_PROFILE") != nullptr;
++std::chrono::steady_clock::time_point g_en_dp_last;
++u64 g_en_dp_ns[9] = {};
++u64 g_en_dp_draws = 0;
++std::chrono::steady_clock::time_point g_en_dp_logged = std::chrono::steady_clock::now();
++inline void EnDpStart() {
++  if (!g_en_dp_on) return;
++  g_en_dp_last = std::chrono::steady_clock::now();
++  ++g_en_dp_draws;
++}
++inline void EnDpMark(int stage) {
++  if (!g_en_dp_on) return;
++  const auto now = std::chrono::steady_clock::now();
++  g_en_dp_ns[stage] += static_cast<u64>(
++      std::chrono::duration_cast<std::chrono::nanoseconds>(now - g_en_dp_last).count());
++  g_en_dp_last = now;
++  if (stage == 8 && now - g_en_dp_logged >= std::chrono::seconds(5)) {
++    const double n = g_en_dp_draws ? static_cast<double>(g_en_dp_draws) : 1.0;
++    u64 total = 0;
++    for (u64 v : g_en_dp_ns) total += v;
++    REXGPU_INFO(
++        "EN draw profile 5 s: {} draws, us per draw: setup {:.2f} prim {:.2f} misc {:.2f} tex {:.2f} "
++        "rt {:.2f} pipe {:.2f} dyn {:.2f} bind {:.2f} rec {:.2f} | total {:.2f}, {:.0f} ms in the window",
++        g_en_dp_draws, g_en_dp_ns[0] / n / 1000.0, g_en_dp_ns[1] / n / 1000.0, g_en_dp_ns[2] / n / 1000.0,
++        g_en_dp_ns[3] / n / 1000.0, g_en_dp_ns[4] / n / 1000.0, g_en_dp_ns[5] / n / 1000.0,
++        g_en_dp_ns[6] / n / 1000.0, g_en_dp_ns[7] / n / 1000.0, g_en_dp_ns[8] / n / 1000.0,
++        total / n / 1000.0, total / 1e6);
++    for (u64& v : g_en_dp_ns) v = 0;
++    g_en_dp_draws = 0;
++    g_en_dp_logged = now;
++  }
++}
++}  // namespace
++
+ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index_count,
+                                        IndexBuffer* index_buffer_info, bool major_mode_explicit) {
+   rex::perf::EventTimer draw_timer(rex::perf::GetFrameEvents().draw_us, rex::perf::GetFrameEvents().draws);
++  EnDpStart();  // SDK 0166
+   if (active_occlusion_query_.valid) {
+     ++active_occlusion_query_.draws;
+     active_occlusion_query_.indices += index_count;
+@@ -5210,6 +5253,7 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+   VulkanShader::VulkanTranslation* pixel_shader_translation;
+   bool memexport_writes_possible = memexport_used_vertex || memexport_used_pixel;
+ 
++  EnDpMark(0);  // SDK 0166
+   // 2 iterations because awaiting a submission on sampler overflow invalidates earlier updates.
+   for (u32 i = 0; i < 2; ++i) {
+     if (!BeginSubmission(true)) {
+@@ -5219,6 +5263,7 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     if (!primitive_processor_->Process(primitive_processing_result)) {
+       return draw_fail("primitive_processing");
+     }
++    EnDpMark(1);  // SDK 0166
+     if (!primitive_processing_result.host_draw_vertex_count) {
+       return true;
+     }
+@@ -5360,6 +5405,7 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     }
+   }
+ 
++  EnDpMark(2);  // SDK 0166
+   // SDK 0165, EN_PASS_BREAK_RANGE=<first>,<last>: a draw whose index within its frame (from 0)
+   // is in [first, last] starts a new render pass, as every draw does under EN_FULL_BARRIERS=2, so
+   // the draws that need the restart can be found by halving the range. Every 5 s it logs "EN pass
+@@ -5588,6 +5634,7 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+   render_target_cache_->SetDrawPixelShaderOpaque(
+       !pixel_shader || (!pixel_shader->DoesKillPixels() && !pixel_shader->IsDepthWritten()));
+   const VulkanPipelineCache::IPipelineLayoutProvider* pipeline_layout_provider;
++  EnDpMark(3);  // SDK 0166
+   if (!render_target_cache_->Update(is_rasterization_done, normalized_depth_control,
+                                     normalized_color_mask, *vertex_shader)) {
+     return draw_fail("render_target_update");
+@@ -5606,6 +5653,7 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+   VkPipeline pipeline;
+   void* pipeline_handle = nullptr;
+   DeferredCommandBuffer::EnDrawState draw_state{};
++  EnDpMark(4);  // SDK 0166
+   if (!pipeline_cache_->ConfigurePipeline(vertex_shader_translation, pixel_shader_translation,
+                                           primitive_processing_result, normalized_depth_control,
+                                           normalized_color_mask,
+@@ -5811,6 +5859,7 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+       host_render_targets_used && render_target_cache_->IsDepthFloat24ConvertedInPixelShader(),
+       host_render_targets_used, pixel_shader && pixel_shader->IsDepthWritten(), viewport_info);
+ 
++  EnDpMark(5);  // SDK 0166
+   UpdateDynamicState(viewport_info, primitive_polygonal, normalized_depth_control);
+ 
+   if (en_tile_action) {
+@@ -5852,9 +5901,11 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+                              normalized_depth_control, normalized_color_mask);
+ 
+   // Uniform buffers and descriptor sets update after binding the pipeline with the new layout.
++  EnDpMark(6);  // SDK 0166
+   if (!UpdateBindings(vertex_shader, pixel_shader)) {
+     return draw_fail("update_bindings");
+   }
++  EnDpMark(7);  // SDK 0166
+ 
+   {
+     // EN_TILE_MERGE=count (step 1, nothing drawn differently): a 1280x720 surface with 2x does not
+@@ -6545,6 +6596,7 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+                                               0, 0, 0);
+   }
+ 
++  EnDpMark(8);  // SDK 0166
+   // SDK 0163, EN_PASS_BREAK_AFTER=<hash hex>[,...] (up to 8, vertex or pixel shader ucode hash):
+   // right after a draw with a listed shader the render pass is ended, so the next draw begins a new
+   // one. The "after" form of EN_PASS_BREAK_SHADER (0161). Logged "EN pass break after 5 s".

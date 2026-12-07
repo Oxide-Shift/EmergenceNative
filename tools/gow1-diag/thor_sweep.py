@@ -242,6 +242,10 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--x", default="", help="extra options for en_args.txt, e.g. \"--en.env=TU_DEBUG=sysmem\"")
     ap.add_argument("--no-hitch", action="store_true", help="leave the hitch log off (no frame times in the rows)")
+    ap.add_argument("--pause", action="store_true", help="after --seconds, open the pause menu and stay paused for --walk seconds "
+                    "(flicker check over a still scene; the owner's Hoffman report 2026-12-07)")
+    ap.add_argument("--save-file", default="", help="device path of a checkpoint to start from instead of the disc's "
+                    "chapter start (e.g. a player's checkpoint pushed to /sdcard/Download); the chapter number is then a label")
     a = ap.parse_args()
     global ARGS
     if a.no_hitch:  # measure frame rate from outside (the hitch log's own timers cost time)
@@ -313,7 +317,8 @@ def main():
             if game_running(serial) and not end_game(serial):
                 rows.append(f"ch{c}: not run, the game did not end")
                 break
-            sh(serial, f"rm -f {slot} && cat {ROOT}/game/WarGame/Checkpoints/chapter{c}.sav > {slot}")
+            src = a.save_file or f"{ROOT}/game/WarGame/Checkpoints/chapter{c}.sav"
+            sh(serial, f"rm -f {slot} && cat {src} > {slot}")
             try:
                 start_game(serial, a.boot)
                 for name, hold, wait in MENU:
@@ -334,6 +339,9 @@ def main():
                 rows.append(f"ch{c}: sleep test: {sleep_test(serial, out / f'ch{c}-sleep.png', start_line)}")
                 say(rows[-1])
             t_end = time.time() + a.walk
+            if a.pause:  # the pause menu over a still scene, for a flicker check: no walking, stay paused
+                key(serial, "start", 150)
+                time.sleep(max(0.0, t_end - time.time()))
             while time.time() < t_end:
                 for name, hold in WALK:
                     if time.time() >= t_end:

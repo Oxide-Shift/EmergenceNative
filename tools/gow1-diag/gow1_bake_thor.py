@@ -18,8 +18,10 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import env as project_env
 
-R = Path(r"C:\dev\EmergenceNative")
+R = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(R / "tools"))
 import adb_client as a  # noqa: E402
 
@@ -35,7 +37,7 @@ args = ap.parse_args()
 PKG = "org.emergencenative.frontend"
 F = f"/sdcard/Android/data/{PKG}/files/gow1"
 T = f"{F}/cache-night-test"
-OUT = Path(r"D:\Projects\Emergence Native\captures") / time.strftime("gow1-night-%Y%m%d-%H%M")
+OUT = (project_env.load()["bulk_root"] / "captures") / time.strftime("gow1-night-%Y%m%d-%H%M")
 OUT.mkdir(parents=True, exist_ok=True)
 # tools/thor_record.ps1 splits an output path that contains a space ("Emergence Native"), so the
 # recordings are made in a folder without one on the fast root and moved to OUT at the end.

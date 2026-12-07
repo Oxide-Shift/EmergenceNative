@@ -98,6 +98,13 @@ PRELOAD = "--en.env=EN_PRELOAD_UPLOADS=1"
 # 28.7; PRELOAD with the driver's choice about 28 with the slab; no PRELOAD 28.0-28.2; tiled forced on
 # the small passes 20.1. PRELOAD goes into a pack line only together with this.
 SYSMEM = "--en.env=TU_DEBUG=sysmem"
+# Gears 3's stalk cure (owner, 2026-12-07: "I think it packs it and we will go public and then work on
+# finding 2fps somewhere"): sysmem plus Turnip's flush of its caches around every draw. Thor, set 1731,
+# stalk-sprout fight from Continue, 240 s recorded and frame-scanned: black zigzags/wedges and the
+# bright stretched shards gone on 2 of 2 runs, 26.5 / 27.1 fps against 28.7 without. Not cured by
+# nolrz, EN_SHMEM_BARRIER=1/2, or a pass break at the depth prepass VS (black only). Heavy scenes not
+# measured. To be replaced by the exact missing flush once found.
+SYSMEM_FLUSHALL = "--en.env=TU_DEBUG=sysmem,flushall"
 # SDK 0101 (from the Gears 2 session): a render pass's area is the union of its draws' scissors, so the
 # tile-based GPU loads and stores only the bins a pass can touch. On for Gears 2 on its Thor run with
 # set 202612041608 (2026-12-04, unrecorded, hitch log off): Sinkhole 27.0 -> 28.0 fps, worst minute
@@ -139,8 +146,12 @@ GAMES = [
      # with and without, frame scan clean in both. Cutscenes recorded with it (chapter 1 opening,
      # Act III chapter 1 convoy with Cole's line): 29.8 / 29.1 fps, full frame scan clean. Whether it
      # also cures the one-frame stalk triangles is not shown (they did not appear in either run).
-     "arguments": [TOAST_OFF, SAVE_OFF, HOIST_OFF, SLOC_OFF, PRELOAD_HOLD, SYSMEM,
-                   "--en.env=EN_GOW3_OCCLUSION_PRIMS=auto", *new_path("EN_GOW3_EARLY_SHADERS")]},
+     "arguments": [TOAST_OFF, SAVE_OFF, HOIST_OFF, SLOC_OFF, PRELOAD_HOLD, SYSMEM_FLUSHALL,
+                   "--en.env=EN_GOW3_OCCLUSION_PRIMS=auto",
+                   # Not here any more: EN_PASS_BREAK_AFTER_VONLY=1 (packed in sets 0350/0352 as the stalk-pod
+                   # cure). The full frame scan of the 10-minute run showed ~6 one-frame stalk smears in 650 s
+                   # with it (2 in 450 s without), so no cure; owner, 2026-12-06: "Yes, take it out".
+                   *new_path("EN_GOW3_EARLY_SHADERS")]},
     # PRELOAD + SYSMEM (Judgment session, Thor, set 202612050651, 2026-12-05): Convoy plaza standing,
     # GPU-bound, 23.5 -> 25.2 fps, passes 473 -> 104 and uploads 585 -> 17 a frame, 0 pages written
     # without notice; title cinematic to the plaza recorded with both, frame scan clean.
@@ -189,7 +200,14 @@ GAMES = [
      # The colour pass draws those meshes again with its own depth test. Cause still open.
      "arguments": [TOAST_OFF, SAVE_OFF, HOIST_OFF, PRELOAD, SYSMEM, AREA, "--en.env=EN_GOW2_OCCLUSION_PRIMS=auto",
                    "--en.env=EN_TILE_MERGE=1", "--en.env=EN_DIRECT_RESOLVE=1", "--en.env=EN_SKIP_NULL_DRAWS=1",
-                   "--en.env=EN_GOW2_OCCLUSION_MAX_AGE_MS=150", "--en.env=EN_SKIP_DEPTH_ONLY_OVER=10000",
+                   # EN_SKIP_DEPTH_ONLY_OVER=-1 + EN_PASS_BREAK_AFTER_VONLY=1 (SDK 0164; Gears 2 session,
+                   # Thor, set 1940, 2026-12-06; owner: "Yes, pack it"): the bar is Turnip state left in
+                   # the render pass after a vertex-only skinned depth draw with dynamic constants; ending
+                   # the pass after such draws cures it with the full prepass back. Landown 0 of 2,732 bar
+                   # frames at 29.5 fps (no cure: 74 of 2,735); Sinkhole walk 27.2 fps, heavy minutes
+                   # 25.0 / 24.5 / 25.5; hospital opening and map 7 recorded: no bar, no black shapes.
+                   "--en.env=EN_GOW2_OCCLUSION_MAX_AGE_MS=150", "--en.env=EN_SKIP_DEPTH_ONLY_OVER=-1",
+                   "--en.env=EN_PASS_BREAK_AFTER_VONLY=1",
                    # EN_GOW2_OCCLUSION_AGE_ALWAYS=1 (Gears 2 session, Thor, set 0054, 2026-12-05; owner:
                    # "Pack it"): the 150 ms age limit applies always, not only with frame-time headroom.
                    # Sinkhole walk: wrong "hidden" 324 -> 22, fps 28.4 -> 26.9, heavy minutes 27.2-28.0 ->
@@ -212,7 +230,11 @@ GAMES = [
      # hide an object seen in the last 3 s. Thor, set 202612040225, chapter 54: 19.8 fps standing
      # and 24.3 roaming (20.4 and 24.9 by object alone), answers "hidden" for visible objects
      # 919 -> 711, no artefacts in the frame scan.
-     "arguments": ["--en.env=EN_GOW1_OCCLUSION=object", "--en.env=EN_GOW1_OCCLUSION_PRIMS=hold", TOAST_OFF,
+     # PRIMS=careful (Gears 1 session, Thor, set 1940, 2026-12-06; owner: "Yes, pack it"): the owner's Act 1
+     # pop-in after the prison was objects coming into view answered hidden from 1-2-frame-late results.
+     # From his checkpoint: wrong hidden 259-736 -> 101 a minute at 30.0 fps; ch54 30.4 / 30.5 fps,
+     # 198 -> 67; ch69 29.6 / 30.1, 980 -> 697; ch39 cutscenes unchanged.
+     "arguments": ["--en.env=EN_GOW1_OCCLUSION=object", "--en.env=EN_GOW1_OCCLUSION_PRIMS=careful", TOAST_OFF,
                    # SDK 0058: Gears 1 ignores the system UI notification but pauses on a lost
                    # controller (PC, 2026-12-01: its own pause menu, the pad back cleanly).
                    # PRELOAD + SYSMEM (Gears 1 session, Thor, set 202612050031, 2026-12-04, merge on):
@@ -253,7 +275,26 @@ GAMES = [
                    # "hidden" 1,984 -> 1,310 a minute, none from results over 300 ms, fps 30.0 / 29.6 ->
                    # 29.9 / 30.0, p95 35 ms; ch69 980 against 1,630, 30.1 / 29.2 fps. PC ch60: 1000 ms
                    # halves it, 300 ms cuts 90% but draws up to 10x more.
-                   "--en.env=EN_GOW1_OCCLUSION_MAX_AGE_MS=500", *new_path("EN_GOW1_EARLY_SHADERS")]},
+                   "--en.env=EN_GOW1_OCCLUSION_MAX_AGE_MS=500",
+                   # EN_GOW1_OCCLUSION_HOLD_MS=10000 + RETURN_MS=100 (Gears 1 session, Thor, set 0057,
+                   # 2026-12-06; owner: "Yes, pack it"): with careful, a seen object stays drawn 10 s and
+                   # one back in view is drawn after a 100 ms gap. Wrong "hidden" a minute: Prison 102 -> 49,
+                   # ch54 67 -> 30 at 30 fps; ch69 697 -> 534 at about 29 fps.
+                   "--en.env=EN_GOW1_OCCLUSION_HOLD_MS=10000", "--en.env=EN_GOW1_OCCLUSION_RETURN_MS=100",
+                   # EN_GOW1_OCCLUSION_PAIR_VISIBLE=1 (Gears 1 session, Thor, set 0352, 2026-12-06; owner: "yes
+                   # try it"): the second occlusion reader (0x824A879C) never hides. Wrong "hidden" a minute:
+                   # ch69 534 -> 299, Prison 49 -> 45, same fps.
+                   "--en.env=EN_GOW1_OCCLUSION_PAIR_VISIBLE=1",
+                   # EN_GOW1_OCCLUSION_CAREFUL_AGE_MS=40 (Gears 1 session, 2026-12-07; owner: "Sure, pack it
+                   # and test it and let me know"): wrong "hidden" a minute Prison 45 -> 21, ch69 312 -> 237,
+                   # about 0.6 fps.
+                   "--en.env=EN_GOW1_OCCLUSION_CAREFUL_AGE_MS=40",
+                   # EN_DEPTH_AFTER_SHADED_BREAK=1 (SDK 0180; Gears 1 session, Thor, 2026-12-07; owner,
+                   # watching ch39: "yep looks considerably better!! pack it"): a depth-only draw after a
+                   # shaded one in an open pass starts a new pass. Kim's dark frames 6-11 -> 0 over 3
+                   # runs, about 93 passes a frame against 85, ch54/ch69 unchanged.
+                   "--en.env=EN_DEPTH_AFTER_SHADED_BREAK=1",
+                   *new_path("EN_GOW1_EARLY_SHADERS")]},
 ]
 
 

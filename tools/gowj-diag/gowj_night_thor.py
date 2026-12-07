@@ -22,6 +22,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import env as project_env
 
 R = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(R / "tools"))
@@ -45,7 +47,7 @@ args = ap.parse_args()
 PKG = "org.emergencenative.frontend"
 F = f"/sdcard/Android/data/{PKG}/files/gowj"
 T = f"{F}/cache-night-test"
-OUT = Path(r"D:\Projects\Emergence Native\captures") / time.strftime("gowj-night-%Y%m%d-%H%M")
+OUT = (project_env.load()["bulk_root"] / "captures") / time.strftime("gowj-night-%Y%m%d-%H%M")
 OUT.mkdir(parents=True, exist_ok=True)
 s = a.pick_device()
 ALL_ON = ("--gpu.vulkan.pipeline_libraries=true --gpu.vulkan.pipeline_libraries_optimize=false "

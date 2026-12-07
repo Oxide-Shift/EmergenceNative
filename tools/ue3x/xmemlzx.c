@@ -9,7 +9,7 @@
  * in the file is decompressed and the results are written one after another, which is the
  * package's data in order. Nothing of the package is interpreted here.
  *
- * Built by tools/ue3x/build.py against the libmspack sources in the SDK tree
+ * Built as shown in tools/ue3x/README.md against the libmspack sources in the SDK tree
  * (sdk/upstream/thirdparty/libmspack, LGPL 2.1: lzxd.c is compiled in unchanged).
  */
 #include <stdint.h>

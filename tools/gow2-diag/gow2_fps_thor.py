@@ -15,6 +15,8 @@ Output: tmp/gow2_fps_<time>.txt (this log), watch CSVs in the captures folder, g
 """
 import os, re, subprocess, sys, threading, time
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import env as project_env
 R = Path(__file__).resolve().parents[2]
 PY = sys.executable
 PKG = "org.emergencenative.frontend"
@@ -362,6 +364,22 @@ VARIANTS = {
                                        ("roam-land-fight", "save:20261205-010218@1", OCC_LOG, 75))
        for suffix, switch in (("-pba", "--en.env=EN_PASS_BREAK_AFTER=16C1AFE183BD5C52"),
                               ("-vo1", "--en.env=EN_PASS_BREAK_AFTER_VONLY=1"))},
+    # Same, five minutes: a new set starts with an empty driver cache and ~4 min of shader preparing (17:00 window)
+    "roam-land-fight-vo1L": ("save:20261205-010218@1", [], OCC_LOG + " --en.env=EN_SKIP_DEPTH_ONLY_OVER=-1"
+                             " --en.env=EN_PASS_BREAK_AFTER_VONLY=1", 300),
+    # The owner's 0509 play (2026-12-07): his Hospital_04 checkpoint, to see whether the area's pipeline parts now come
+    # from the driver cache (log "EN pipeline libraries": ms per new pixel-shader part, ~28 ms when compiled), and
+    # Intervention, where he reported the bar on 12-05 and it was never recorded (recorded roam, vo1 on top)
+    "roam-hosp4-cache": ("save:20261206-235957@1", [], OCC_LOG, 75),
+    "roam-int5-vo1": ("save:20261205-013119@1", [], OCC_LOG + " --en.env=EN_SKIP_DEPTH_ONLY_OVER=-1"
+                      " --en.env=EN_PASS_BREAK_AFTER_VONLY=1", 120),
+    # Sinkhole's heavy minutes (24.5-25.5, GPU-bound) are the price of AGE_ALWAYS=1 at 150 ms: stale "hidden"
+    # answers turned "visible" add ~460 draws a frame. A longer limit, still always on, for the tenths back
+    # while keeping the pop-in fix (baseline: walk-sink-vo1 18:01, 27.2 fps, 25.0/24.5/25.5, wrong-hidden 23)
+    **{f"walk-sink-age{ms}": (28, [], OCC_LOG + f" --en.env=EN_GOW2_OCCLUSION_MAX_AGE_MS={ms}", 90)
+       for ms in (250, 400)},
+    # Warm-up only (no measuring): sits through the ~3.5 min preparing screen of a set whose driver cache is empty
+    "warm": ("save:20261205-010218@1", [], "--en.env=EN_SKIP_DEPTH_ONLY_OVER=-1 --en.env=EN_PASS_BREAK_AFTER_VONLY=1", 200),
     # SDK 0160: hash of the bone palette alone (prepass c9.., colour c12.., 225 registers) per matching draw
     "roam-land-fight-tdraw3": ("save:20261205-010218@1", [], OCC_LOG + " --en.env=EN_SKIP_DEPTH_ONLY_OVER=-1"
                                " --en.env=EN_TRACE_DRAW_IDX=56490,30000"
@@ -415,7 +433,7 @@ VARIANTS = {
 }
 DEFAULT = [n for n in VARIANTS if n.startswith(("frames-", "sink-"))]
 OUT = R / "scratch" / time.strftime("gow2-fps-%Y%m%d-%H%M")  # recordings (thor_record.ps1 wants a path without spaces)
-FINAL = Path(r"D:\Projects\Emergence Native\captures") / OUT.name
+FINAL = (project_env.load()["bulk_root"] / "captures") / OUT.name
 CYCLE = ["up:2500", "look_right:900", "wait:6", "lt+rt:1500", "wait:1", "lt+rt:1500", "x", "wait:2", "b",
          "wait:1", "a+up:1500", "left:700", "right:700", "look_up:400", "look_down:400", "wait:2"]  # about 21 s
 MENU = ["wait:10", "start", "wait:6", "a", "wait:5", "a"]

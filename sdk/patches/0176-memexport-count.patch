@@ -1,0 +1,79 @@
+Subject: memexport count and stalk pass-split diagnostics
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-07. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: the Gears 3 stalk is cured by EN_FULL_BARRIERS=2 (a pass break at every barrier point) and not
+ by barriers. Pending barriers already end the pass, and every memory export pushes one, so the cure
+ must come from breaks where no hazard is tracked. EN_MEMEXPORT_COUNT=1 logs export-capable draws every
+ 5 s; EN_STALK_PASS_SPLIT=tex|notex|mx breaks the pass only before draws that sample textures, sample
+ none, or follow an export-capable draw, to halve the search. Both do no work when unset.
+
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 81fb09e..d9defc7 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -6443,6 +6443,27 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+   if (en_query_pass_break && active_occlusion_query_.valid && !active_occlusion_query_.begun) {
+     EndRenderPass();
+   }
++  // SDK 0176, EN_STALK_PASS_SPLIT=tex|notex|mx: halves of EN_FULL_BARRIERS=2 (a pass break before
++  // every draw cures the Gears 3 stalk; pending barriers already break the pass). tex: break only
++  // before draws that sample a texture; notex: only before draws that sample none; mx: only
++  // before the draw after a draw that could export memory. Off: one load of a static.
++  static const int en_stalk_pass_split = [] {
++    const char* v = std::getenv("EN_STALK_PASS_SPLIT");
++    if (!v) return 0;
++    if (!std::strcmp(v, "tex")) return 1;
++    if (!std::strcmp(v, "notex")) return 2;
++    if (!std::strcmp(v, "mx")) return 3;
++    return 0;
++  }();
++  if (en_stalk_pass_split) {
++    static bool en_split_prev_mx = false;
++    if ((en_stalk_pass_split == 1 && used_texture_mask) ||
++        (en_stalk_pass_split == 2 && !used_texture_mask) ||
++        (en_stalk_pass_split == 3 && en_split_prev_mx)) {
++      EndRenderPass();
++    }
++    en_split_prev_mx = memexport_writes_possible;
++  }
+ 
+   // Barriers submit after all commands that may dispatch or copy, then the render pass resumes.
+   SubmitBarriersAndEnterRenderTargetCacheRenderPass(
+@@ -6796,6 +6817,36 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     }
+   }
+ 
++  {
++    // SDK 0176, EN_MEMEXPORT_COUNT=1: every 5 s, how many drawn draws could export memory, with
++    // the last one's shaders and first range. (Every export already ends the render pass through
++    // the shared memory barrier, see VulkanSharedMemory::Use.) Off: nothing.
++    static const bool en_mx_count = [] {
++      const char* v = std::getenv("EN_MEMEXPORT_COUNT");
++      return v && v[0] == '1';
++    }();
++    if (en_mx_count) {
++      static u64 en_mx_draws = 0;
++      static u64 en_mx_vs = 0, en_mx_ps = 0;
++      static u32 en_mx_base = 0, en_mx_size = 0;
++      static auto en_mx_logged = std::chrono::steady_clock::now();
++      if (memexport_writes_possible) {
++        ++en_mx_draws;
++        en_mx_vs = vertex_shader->GetUcodeDataHash();
++        en_mx_ps = pixel_shader ? pixel_shader->GetUcodeDataHash() : 0;
++        en_mx_base = memexport_ranges_.empty() ? 0 : memexport_ranges_.front().base_address_dwords << 2;
++        en_mx_size = memexport_ranges_.empty() ? 0 : memexport_ranges_.front().size_bytes;
++      }
++      const auto now = std::chrono::steady_clock::now();
++      if (now - en_mx_logged >= std::chrono::seconds(5)) {
++        REXGPU_INFO("EN memexport 5 s: {} draws could export; last vs {:016X} ps {:016X}, first "
++                    "range {:08X} size {}",
++                    en_mx_draws, en_mx_vs, en_mx_ps, en_mx_base, en_mx_size);
++        en_mx_draws = 0;
++        en_mx_logged = now;
++      }
++    }
++  }
+   if (!memexport_ranges_.empty()) {
+     for (const draw_state::MemExportRange& memexport_range : memexport_ranges_) {
+       shared_memory_->RangeWrittenByGPU(memexport_range.base_address_dwords << 2,

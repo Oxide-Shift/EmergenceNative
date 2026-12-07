@@ -75,7 +75,7 @@ final class UpdatesScreen extends Screens.Screen {
                 if (!head) { Kit.add(col, Ui.eyebrow(a.ui, T.t("Games"), Ui.ACCENT_TEXT), -2, -2, 22); head = true; }
                 String sub, value;
                 if (p.needsLauncher()) { sub = T.t("Version ") + p.version + T.t(" needs a newer Emergence Native. Update the app first"); value = T.t("Waiting"); }
-                else if (p.installed == 0) { sub = T.t("Not on this device yet. Fetch it, then point it at your own copy of the game"); value = T.t("Get  ") + Games.size(p.size); }
+                else if (p.installed == 0) { sub = T.t("Download the code pack, then locate and provide your own game files"); value = T.t("Get  ") + Games.size(p.size); }
                 else if (p.newer()) { sub = T.t("Version ") + p.version + (p.notes.isEmpty() ? "" : ": " + p.notes); value = T.t("Update  ") + Games.size(p.size); }
                 else { sub = T.t("Up to date") + (Packs.canRollback(a, p.kind, p.id) ? T.t(". Press to go back to the version before") : ""); value = p.version; }
                 final boolean act = !p.needsLauncher() && (p.installed == 0 || p.newer());
@@ -83,7 +83,7 @@ final class UpdatesScreen extends Screens.Screen {
                         : Packs.canRollback(a, p.kind, p.id) ? v -> undo(p) : null), -1, -2, 8);
             }
         }
-        Kit.add(col, Ui.text(a.ui, T.t("Games update inside the app: nothing else to install, and nothing to close but the game itself. Every download is checked against Emergence Native's own signature before it is used."), 13.5f, Ui.MUTED), -1, -2, 16);
+        Kit.add(col, Ui.text(a.ui, T.t("Emergence Native checks the signature of every code, engine and driver update. Close the game before updating it. Locate and provide your own game files, title updates and add-ons."), 13.5f, Ui.MUTED), -1, -2, 16);
         if (ix == null && Packs.problem == null) { looking(); Packs.check(a, true, () -> { if (!a.isFinishing() && status.isAttachedToWindow()) a.refresh(); }); }
         // A list from a while ago may name versions that were since replaced: look again as the page opens.
         else if (ix != null && Packs.installing == 0 && System.currentTimeMillis() - ix.fetched > Packs.FRESH)

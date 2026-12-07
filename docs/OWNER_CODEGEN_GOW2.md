@@ -32,7 +32,7 @@ Each package is 2,846,720 bytes and extracts with `rexglue vfs dump` to 66 files
 ## Where the inputs are
 
 ```
-D:\Projects\Emergence Native\game-inputs\gow2\
+<bulk-root>\game-inputs\gow2\
   tu-zip\          the owner's TU6 zip, copied unchanged
   tu-packages\     the three STFS packages from the zip
   tu-package\      the 63AF211E package (TU_16L621D_000000K000000.00000000001G5) extracted; default.xexp at the top level
@@ -56,13 +56,13 @@ Copies of Judgment's, not edits: `tools\gow2_codegen.py`, `tools\gow2_build_titl
 **Check** (changes nothing):
 
 ```powershell
-C:\dev\EmergenceNative\tools\py.cmd C:\dev\EmergenceNative\tools\gow2_codegen.py --check
+<repo>\tools\py.cmd <repo>\tools\gow2_codegen.py --check
 ```
 
 **Generate** (owner's go-ahead required):
 
 ```powershell
-C:\dev\EmergenceNative\tools\py.cmd C:\dev\EmergenceNative\tools\gow2_codegen.py --owner-authorized-private-codegen
+<repo>\tools\py.cmd <repo>\tools\gow2_codegen.py --owner-authorized-private-codegen
 ```
 
 Output goes to `private\work\gow2\` (input staging copy, filled manifest, `generated\`, `codegen.log`, `inputs.txt`). Nothing is written to D:.

@@ -433,6 +433,7 @@ void TraceFenceGap(uint32_t query, uint32_t stamp, uint32_t current, uint32_t co
                  static_cast<int>(stamp - u.last_unreached), completed, u.reads);
 }
 
+bool Gow1TurnActive();  // the turn-aware rule, defined with the view hook (sub_824A8638)
 REX_HOOK_RAW(sub_825BA700) {
   if (OcclusionMode() != kOcclusionByObject) {
     __imp__sub_825BA700(ctx, base);
@@ -657,11 +658,24 @@ REX_HOOK_RAW(sub_825BA700) {
       std::fprintf(stderr, "gow1 occlusion late answers: hold\n");
       return mode;  // careful's code path below, without the return gap
     }
+    // EN_GOW1_OCCLUSION_HOLD_MS / EN_GOW1_OCCLUSION_RETURN_MS (2026-12-06, for the owner's "unhide more
+    // within 28-30 fps" line search): the hold (default 3000 ms) and careful's return gap (default 200 ms).
+    // A longer hold keeps recently seen objects drawn longer; a shorter gap treats more objects as coming
+    // back into view (visible until a result from after their return).
+    auto ms_env = [](const char* name, int64_t fallback_us) {
+      const char* v = std::getenv(name);
+      return v && v[0] ? static_cast<int64_t>(std::atoll(v)) * 1000 : fallback_us;
+    };
     if (mode == kPrimsAuto || mode == kPrimsCareful) {
-      rex::perf::OcclusionHoldVisible(3000000);  // 3 s, as Gears 2 and 3 use since 2026-12-03
+      rex::perf::OcclusionHoldVisible(ms_env("EN_GOW1_OCCLUSION_HOLD_MS", 3000000));  // 3 s, as Gears 2 and 3 use since 2026-12-03
     }
     if (mode == kPrimsCareful) {
-      rex::perf::OcclusionReturnGap(200000);
+      rex::perf::OcclusionReturnGap(ms_env("EN_GOW1_OCCLUSION_RETURN_MS", 200000));
+    }
+    if (mode == kPrimsAuto || mode == kPrimsCareful) {
+      std::fprintf(stderr, "gow1 occlusion hold %lld ms, return gap %lld ms\n",
+                   static_cast<long long>(ms_env("EN_GOW1_OCCLUSION_HOLD_MS", 3000000) / 1000),
+                   static_cast<long long>(mode == kPrimsCareful ? ms_env("EN_GOW1_OCCLUSION_RETURN_MS", 200000) / 1000 : 0));
     }
     std::fprintf(stderr, "gow1 occlusion late answers: %s\n",
                  mode == kPrimsVisible ? "never hide" : mode == kPrimsAuto ? "auto"
@@ -726,8 +740,11 @@ REX_HOOK_RAW(sub_825BA700) {
     // EN_GOW1_OCCLUSION_MAX_AGE_MS (test, 2026-12-04): a result older than this does not hide, in hold and
     // in auto while it hides. Off (0) for those two; careful keeps its 120 ms.
     static const long max_age_us = EnvMicros("EN_GOW1_OCCLUSION_MAX_AGE_MS", 0) * 1000L;
+    // EN_GOW1_OCCLUSION_CAREFUL_AGE_MS (test, 2026-12-07): careful's age limit, 120 ms unless set. The owner's 0509
+    // play: the pop-in left is all from results under 150 ms (Prison S06: 376 under 40, 234 at 40-80, 62 at 80-150).
+    static const long careful_age_us = EnvMicros("EN_GOW1_OCCLUSION_CAREFUL_AGE_MS", 120) * 1000L;
     known = rex::perf::OcclusionQueryLookupTimely(tag, &samples, 0,
-                                                  prims_mode == kPrimsCareful ? 120000 : max_age_us, &waited_us);
+                                                  prims_mode == kPrimsCareful ? careful_age_us : max_age_us, &waited_us);
     if (!known) {
       // A rule said "do not hide": drawn, with one sample when its last result was zero.
       uint32_t earlier = 0;
@@ -742,6 +759,18 @@ REX_HOOK_RAW(sub_825BA700) {
   if (!known) {
     samples = 1000;  // not known yet: visible
     how = 2;
+  }
+  if (primitive_reader && samples == 0 && Gow1TurnActive()) {
+    samples = 1;  // turning: not hidden on the word of a late result
+  }
+  // EN_GOW1_OCCLUSION_PAIR_VISIBLE=1 (2026-12-06, after Judgment's per-caller finding: its shadow-table
+  // reader gave nearly all wrong hides; never-hide for that caller alone cut pop-in 72-92% for ~1 fps):
+  // the second reader, 0x824A879C (20-byte entries keyed by three values, a mask bit at +464; ~600 reads
+  // per 5 s on the Thor against ~185,000 for the primitive reader), gets no hold or return rules, so its
+  // objects are answered from 1-2-frame-late results. With this it never hides.
+  static const bool pair_visible = [] { const char* v = std::getenv("EN_GOW1_OCCLUSION_PAIR_VISIBLE"); return v && v[0] == '1'; }();
+  if (pair_visible && samples == 0 && static_cast<uint32_t>(ctx.lr) == 0x824A879C) {
+    samples = 1;
   }
   if (!hiding && samples == 0) {
     samples = 1;
@@ -873,6 +902,102 @@ std::mutex g_early_pixel_lock;
 std::unordered_map<uint32_t, EarlyPixelShader> g_early_pixel;
 
 }  // namespace
+
+// --- View probe (2026-12-06, diagnostic, off unless EN_GOW1_VIEW_PROBE=<file>) -----------------------
+// sub_824A8638 is the visibility pass that asks the occlusion questions (it calls the primitive reader,
+// return address 0x824A88F8); r4 is its view (UE3 FViewInfo: 1288(r4) is read there). For the turn-aware
+// occlusion rule the view's rotation is needed: twice a second this writes the first 2 KiB of r3's and
+// r4's structs as big-endian floats to the file, so the rotation's offset can be found from a turning run.
+REX_EXTERN(__imp__sub_824A8638);
+// The turn-aware rule (EN_GOW1_OCCLUSION_TURN_DEG_S=<deg/s>, off unless set; 2026-12-06): what careful
+// leaves is objects hidden all along that come into view as the camera turns, answered hidden for 1-2
+// frames from late results. While the view rotates faster than the threshold (and EN_GOW1_OCCLUSION_
+// TURN_MS after, default 300), the primitive reader answers "visible" for them. The view's rotation is
+// r4+0x40 (rows of three floats at +0x40, +0x50, +0x60; found with the view probe below, PC ch45).
+std::atomic<int64_t> g_turn_until_us{0};
+int64_t SteadyUs() {
+  return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+bool Gow1TurnActive() { return SteadyUs() < g_turn_until_us.load(std::memory_order_relaxed); }
+void NoteViewTurn(uint8_t* base, uint32_t view) {
+  static const double deg_s = [] { const char* v = std::getenv("EN_GOW1_OCCLUSION_TURN_DEG_S"); return v && v[0] ? std::atof(v) : 0.0; }();
+  static const int64_t tail_us = [] { const char* v = std::getenv("EN_GOW1_OCCLUSION_TURN_MS"); return (v && v[0] ? std::atoll(v) : 300) * 1000LL; }();
+  if (deg_s <= 0 || view < 0x40000000u || view >= 0xA0000000u) {
+    return;
+  }
+  static float prev[9];
+  static int64_t prev_us = 0, window_us = 0;
+  static uint32_t calls = 0, turning = 0, short_gaps = 0;
+  static double max_deg_s = 0;
+  float r[9];
+  for (int i = 0; i < 3; ++i) {
+    for (int j = 0; j < 3; ++j) {
+      const uint32_t w = GuestU32(base, view + 0x40 + i * 16 + j * 4);
+      std::memcpy(&r[i * 3 + j], &w, 4);
+    }
+  }
+  const int64_t now = SteadyUs();
+  ++calls;
+  const int64_t dt = now - prev_us;
+  if (prev_us && dt < 10000) {
+    ++short_gaps;  // a second view in the same frame: compare frame to frame only
+  } else {
+    if (prev_us && dt < 500000) {
+      double tr = 0;  // trace(prev^T r) = 1 + 2 cos(angle)
+      for (int k = 0; k < 9; ++k) {
+        tr += static_cast<double>(prev[k]) * r[k];
+      }
+      const double c = std::max(-1.0, std::min(1.0, (tr - 1.0) / 2.0));
+      const double speed = std::acos(c) * 57.29577951308232 * 1e6 / static_cast<double>(dt);
+      max_deg_s = std::max(max_deg_s, speed);
+      if (speed > deg_s) {
+        ++turning;
+        g_turn_until_us.store(now + tail_us, std::memory_order_relaxed);
+      }
+    }
+    std::memcpy(prev, r, sizeof(prev));
+    prev_us = now;
+  }
+  if (!window_us) {
+    window_us = now;
+  } else if (now - window_us > 5000000) {
+    std::fprintf(stderr, "gow1 turn 5 s: views %u (same-frame %u), turning %u, fastest %.0f deg/s, threshold %.0f\n",
+                 calls, short_gaps, turning, max_deg_s, deg_s);
+    window_us = now;
+    calls = turning = short_gaps = 0;
+    max_deg_s = 0;
+  }
+}
+REX_HOOK_RAW(sub_824A8638) {
+  NoteViewTurn(base, ctx.r4.u32);
+  static const char* probe = std::getenv("EN_GOW1_VIEW_PROBE");
+  if (probe && probe[0]) {
+    static std::mutex m;
+    static auto last = std::chrono::steady_clock::time_point{};
+    const auto now = std::chrono::steady_clock::now();
+    std::lock_guard<std::mutex> hold(m);
+    if (now - last > std::chrono::milliseconds(500)) {
+      last = now;
+      if (FILE* f = std::fopen(probe, "a")) {
+        const uint32_t ptrs[2] = {ctx.r3.u32, ctx.r4.u32};
+        for (int which = 0; which < 2; ++which) {
+          std::fprintf(f, "%lld r%d %08X", static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count()), which + 3, ptrs[which]);
+          if (ptrs[which] >= 0x40000000u && ptrs[which] < 0xA0000000u) {
+            for (uint32_t off = 0; off < 2048; off += 4) {
+              const uint32_t w = GuestU32(base, ptrs[which] + off);
+              float v;
+              std::memcpy(&v, &w, 4);
+              std::fprintf(f, " %g", static_cast<double>(v));
+            }
+          }
+          std::fprintf(f, "\n");
+        }
+        std::fclose(f);
+      }
+    }
+  }
+  __imp__sub_824A8638(ctx, base);
+}
 
 REX_HOOK_RAW(sub_825BA8C8) {
   if (!EarlyShadersMode()) {
@@ -1030,6 +1155,17 @@ REX_HOOK_RAW(sub_82458A88) {
     const std::string text = GuestText(base, args[i]);
     std::fprintf(stderr, "gow1 FATAL: r%d = %08X%s%s%s\n", 3 + i, args[i], text.empty() ? "" : " \"", text.c_str(),
                  text.empty() ? "" : "\"");
+    // The loading-screen abort (2026-12-06, twice) passed r3 = a heap structure ("??y?"): follow its first
+    // two words too, in case the message sits behind a pointer (an FString's data, say).
+    if (!text.empty()) {
+      for (uint32_t k = 0; k < 2; ++k) {
+        const uint32_t inner = GuestU32(base, args[i] + 4 * k);
+        const std::string inner_text = GuestText(base, inner);
+        if (!inner_text.empty()) {
+          std::fprintf(stderr, "gow1 FATAL:   [r%d+%u] = %08X \"%s\"\n", 3 + i, 4 * k, inner, inner_text.c_str());
+        }
+      }
+    }
   }
   std::fflush(stderr);
   __imp__sub_82458A88(ctx, base);

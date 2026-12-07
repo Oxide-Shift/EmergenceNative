@@ -21,7 +21,7 @@
 ## Where the inputs are
 
 ```
-D:\Projects\Emergence Native\game-inputs\gowj\
+<bulk-root>\game-inputs\gowj\
   disc\          the extracted disc; default.xex at the top level
   tu-package\    Title Update 4, extracted; default.xexp at the top level
 ```
@@ -37,31 +37,31 @@ D:\Projects\Emergence Native\game-inputs\gowj\
 **1. Extract the disc image** (done 2026-11-29; repeat only if `game-inputs\gowj\disc` is lost).
 
 ```powershell
-C:\dev\EmergenceNative\build\sdk-host\out\win-amd64\rexglue.exe vfs dump "<your disc image>" "D:\Projects\Emergence Native\game-inputs\gowj\disc"
+<repo>\build\sdk-host\out\win-amd64\rexglue.exe vfs dump "<your disc image>" "<bulk-root>\game-inputs\gowj\disc"
 ```
 
 **2. Identify the executable.** Reads only.
 
 ```powershell
-C:\dev\EmergenceNative\tools\py.cmd C:\dev\EmergenceNative\tools\gowj_xex_info.py "D:\Projects\Emergence Native\game-inputs\gowj\disc\default.xex"
+<repo>\tools\py.cmd <repo>\tools\gowj_xex_info.py "<bulk-root>\game-inputs\gowj\disc\default.xex"
 ```
 
 **3. Check that everything is in place.** This changes nothing.
 
 ```powershell
-C:\dev\EmergenceNative\tools\py.cmd C:\dev\EmergenceNative\tools\gowj_codegen.py --check
+<repo>\tools\py.cmd <repo>\tools\gowj_codegen.py --check
 ```
 
 **4. Generate** (owner's go-ahead required).
 
 ```powershell
-C:\dev\EmergenceNative\tools\py.cmd C:\dev\EmergenceNative\tools\gowj_codegen.py --owner-authorized-private-codegen
+<repo>\tools\py.cmd <repo>\tools\gowj_codegen.py --owner-authorized-private-codegen
 ```
 
 ## Where things end up
 
 ```
-C:\dev\EmergenceNative\private\work\gowj\
+<repo>\private\work\gowj\
   input\               staging copy of default.xex (and default.xexp if there is one)
   gowj_manifest.toml   the filled-in manifest
   generated\           the generated C++

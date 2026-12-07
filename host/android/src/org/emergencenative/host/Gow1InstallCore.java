@@ -24,7 +24,7 @@ import java.util.zip.CRC32;
  * Android side that reads a folder the player picked.
  *
  * In: a folder that holds the extracted disc (the folder with default.xex in it, or a folder
- * above it) and the Title Update 5 package file as it comes from a console
+ * above it) and the Title Update 5 package file the player locates and provides
  * (TU_16L61UL_0000004000000.0000000000181), anywhere in the same folder or among the extra
  * places the caller names.
  *
@@ -51,7 +51,7 @@ public final class Gow1InstallCore {
     /**
      * Other pressings' Title Update 5 packages, so that a player who has one is told it is for another
      * pressing instead of "damaged": media ID, file name, SHA-256. Only one package is known (the one
-     * for the pressing above, from the owner's console), so the list is empty until another pressing
+     * for the pressing above), so the list is empty until another pressing
      * turns up.
      */
     static final String[][] TU_OTHER = {};

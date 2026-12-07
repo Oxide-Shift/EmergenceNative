@@ -1,0 +1,38 @@
+Subject: EN_DEPTH_AFTER_SHADED_BREAK: new pass for a depth-only draw after a shaded one
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-07. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 1's Kim dark frames on the Thor (Turnip): a stencil-only pass over her meshes right after
+ shaded draws in the same render pass. Breaking the pass there (diagnostic EN_STALK_PASS_SPLIT=ps2depth)
+ took ch39 from 6-11 dark frames to 0 over 3 runs, no character dropouts in a whole-frame scan, ch54/ch69
+ fps and passes unchanged, about 93 passes a frame against 85. EN_DEPTH_AFTER_SHADED_BREAK=1 is the
+ same rule under a production name. Off unless set.
+
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 27044e2..11f8a32 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -6500,6 +6500,23 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     }
+     c_prev_ps = has_ps;
+   }
++  // SDK 0180, EN_DEPTH_AFTER_SHADED_BREAK=1: a depth-only draw (no pixel shader) that follows a
++  // draw with one inside an open render pass starts a new pass. On Turnip such a draw (e.g. Gears
++  // 1's stencil-only pass over Kim's meshes in light 2) can lose earlier draws of the pass: Kim's
++  // dark frames, 6-11 per ch39 run, become 0 over 3 runs at about 93 passes a frame against 85.
++  // Same rule as the diagnostic EN_STALK_PASS_SPLIT=ps2depth. Off: one load of a static.
++  static const bool en_depth_after_shaded_break = [] {
++    const char* v = std::getenv("EN_DEPTH_AFTER_SHADED_BREAK");
++    return v && v[0] == '1';
++  }();
++  if (en_depth_after_shaded_break) {
++    static bool prev_shaded = false;
++    const bool shaded = pixel_shader != nullptr;
++    if (in_render_pass_ && prev_shaded && !shaded) {
++      EndRenderPass();
++    }
++    prev_shaded = shaded;
++  }
+   if (en_stalk_pass_split == 5) {
+     static u64 c_draws = 0, c_untex = 0, c_split = 0, c_split_nops = 0, c_split_nocolor = 0,
+                c_split_zwrite = 0, c_split_stencil = 0, c_split_after_tex = 0;

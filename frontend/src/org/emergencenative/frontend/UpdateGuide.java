@@ -8,7 +8,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 /**
- * The title update a game needs: what it is, where the player's own copy comes from, and a check that tells
+ * The title update a game needs: what it is, how to select the player's own file, and a check that tells
  * them straight away whether the file they have is the right one. Nothing is downloaded and nothing is copied.
  */
 final class UpdateGuide extends Screens.Screen {

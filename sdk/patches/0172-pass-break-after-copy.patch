@@ -1,0 +1,101 @@
+Subject: pass break after a resolve to an address (EN_PASS_BREAK_AFTER_COPY)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-07. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 1's Lieutenant Kim dark frames are cured by EN_FULL_BARRIERS=2 (a render pass break at
+ every barrier point), which costs too much to ship. This keys the break on the frame's structure:
+ a resolve to the given address (Gears 1's shadow mask, 1312F000) starts a group that any other resolve
+ ends. Mode 1: one break, before the first draw of the group that would continue an open pass. Mode 2:
+ every draw of the group gets its own pass. Logged every 5 s. Off unless set.
+
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index b5c1732..40f2ea1 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -1105,6 +1105,39 @@ u32 EnBarrierAt() {
+   }();
+   return mask;
+ }
++
++// SDK 0172, EN_PASS_BREAK_AFTER_COPY=<hex address>[,<mode>] (Gears 1, Lieutenant Kim's dark
++// frames: EN_FULL_BARRIERS=2 cures them, so a pass break somewhere in the light pass does; this
++// keys the break on the frame's structure instead of on a shader or a draw number). A resolve
++// whose destination base is the address (Gears 1's shadow mask: 1312F000) starts a group, which
++// any other resolve ends. Mode 1 (default): the first draw of the group that would continue an
++// open render pass starts a new one instead (once per group; the draw right after the resolve
++// opens a new pass anyway). Mode 2: every draw of the group starts a new render pass. Logged
++// "EN pass break after copy 5 s". Diagnostic; off when unset.
++struct EnCopyBreak {
++  bool on = false;
++  u32 address = 0;
++  u32 mode = 1;
++  bool group = false;
++  bool pending = false;
++  u64 copies = 0, breaks = 0;
++  std::chrono::steady_clock::time_point logged = std::chrono::steady_clock::now();
++};
++EnCopyBreak& EnCopyBreakState() {
++  static EnCopyBreak s = [] {
++    EnCopyBreak b;
++    if (const char* v = std::getenv("EN_PASS_BREAK_AFTER_COPY")) {
++      char* end = nullptr;
++      b.address = static_cast<u32>(std::strtoul(v, &end, 16)) & 0x1FFFFFFF;
++      if (end && *end == ',') {
++        b.mode = static_cast<u32>(std::strtoul(end + 1, nullptr, 10));
++      }
++      b.on = b.address != 0 && (b.mode == 1 || b.mode == 2);
++    }
++    return b;
++  }();
++  return s;
++}
+ }  // namespace
+ 
+ // SDK 0155, EN_RESOLVE_SUM=<hex address>,<bytes>[,<hex address>,<bytes>...] (up to 4 ranges):
+@@ -5484,6 +5517,26 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, u32 index
+     }
+   }
+ 
++  // SDK 0172, EN_PASS_BREAK_AFTER_COPY (see EnCopyBreak).
++  {
++    EnCopyBreak& cb = EnCopyBreakState();
++    if (cb.on) {
++      if (cb.group && in_render_pass_ && (cb.mode == 2 || cb.pending)) {
++        EndRenderPass();
++        cb.pending = false;
++        ++cb.breaks;
++      }
++      const auto now = std::chrono::steady_clock::now();
++      if (now - cb.logged >= std::chrono::seconds(5)) {
++        REXGPU_INFO("EN pass break after copy 5 s: {} resolves to {:08X}, {} draws started a new "
++                    "render pass (mode {})",
++                    cb.copies, cb.address, cb.breaks, cb.mode);
++        cb.copies = cb.breaks = 0;
++        cb.logged = now;
++      }
++    }
++  }
++
+   // Textures update before most other work because samplers depend on them.
+   u32 used_texture_mask =
+       vertex_shader->GetUsedTextureMaskAfterTranslation() |
+@@ -6928,6 +6981,19 @@ bool VulkanCommandProcessor::IssueCopy() {
+   if (EnSignature().on) {
+     EnSignature().Copy();
+   }
++  {
++    // SDK 0172, EN_PASS_BREAK_AFTER_COPY: a resolve to the address starts a group, any other ends it.
++    EnCopyBreak& cb = EnCopyBreakState();
++    if (cb.on) {
++      const u32 dest =
++          register_file_->Get<u32>(xenos::Register::RB_COPY_DEST_BASE) & 0x1FFFFFFF;
++      cb.group = dest == cb.address;
++      cb.pending = cb.group;
++      if (cb.group) {
++        ++cb.copies;
++      }
++    }
++  }
+   if (en_frame_trace_.on) {
+     const xenos::RegisterFile& tregs = *register_file_;
+     REXGPU_INFO(

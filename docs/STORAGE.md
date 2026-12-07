@@ -4,8 +4,8 @@ Set up and verified 2026-11-27. The project uses **two roots and nothing else**.
 
 | Root | On this PC | Drive | Used for |
 |---|---|---|---|
-| Fast | `C:\dev\EmergenceNative\` | C:, NTFS, internal | Everything builds read or write often |
-| Bulk | `D:\Projects\Emergence Native\` | D:, **NTFS**, WD My Passport (USB), 1,688.8 GB free of 3,726 GB | Large files written once and rarely read |
+| Fast | `<repo>\` | C:, NTFS, internal | Everything builds read or write often |
+| Bulk | `<bulk-root>\` | D:, **NTFS**, WD My Passport (USB), 1,688.8 GB free of 3,726 GB | Large files written once and rarely read |
 
 The bulk path contains a space. Scripts quote it, and the archive, report and codegen-check paths were all run against it.
 
@@ -28,7 +28,7 @@ The bulk path contains a space. Scripts quote it, and the archive, report and co
 ## Bulk root (`bulk_root`)
 
 ```
-D:\Projects\Emergence Native\
+<bulk-root>\
   game-inputs\        owner's discs/ISOs, extracted game files, title updates (read only during codegen/import)
   archive\apks\       older APK builds          (2026-11-27\: the four step 1 APK files)
   archive\generated\  optional zipped snapshots of generated C++
@@ -91,7 +91,7 @@ Add `--dry-run` to see what would happen. Deletion is only possible inside `buil
 
 ## Signing key
 
-`private/development.p12` was copied to `D:\Projects\Emergence Native\backup\keys\development.p12` and verified: both files have SHA-256 `EF683FAAF8B95E85C0A66B143E3F594380DB4772CB6EC0F4A5926B489EA807E4`.
+`private/development.p12` was copied to `<bulk-root>\backup\keys\development.p12` and verified: both files have SHA-256 `EF683FAAF8B95E85C0A66B143E3F594380DB4772CB6EC0F4A5926B489EA807E4`.
 
 **Keep a third copy somewhere safe that is not this PC and not git** (a password manager attachment or a USB stick). If the key is lost, new APKs cannot install over existing ones: each app would have to be uninstalled first, which deletes its saves and imported game files.
 
@@ -111,8 +111,8 @@ Add `--dry-run` to see what would happen. Deletion is only possible inside `buil
 | Mesa build tools (Python) | `toolchain/host-tools/mesa-pydeps` | meson 1.12.1, mako 1.4.3, pyyaml 6.0.4, packaging 26.4 | PyPI, installed with `pip --no-cache-dir --target`; used only through `PYTHONPATH` by `tools/build_turnip.py`. |
 | winflexbison | `toolchain/host-tools/winflexbison` | 2.5.25 | `github.com/lexxmark/winflexbison` release zip (SHA-256 `8d324b62...2b6ac135`), downloaded 2026-11-27. |
 | glslang (Khronos) | `toolchain/host-tools/glslang` | 16.6.0 | `github.com/KhronosGroup/glslang` release `glslang-16.6.0-windows-x86_64-release.zip` (SHA-256 `82bf434e...694a8d9b`), downloaded 2026-11-27 with the owner's approval. Build-time shader compiler for Mesa; `glslang.exe` is copied to `glslangValidator.exe`. |
-| Android SDK | `C:\Users\<user>\AppData\Local\Android\Sdk` | platform 34, build-tools 36.0.0 | Left in place, recorded in the config |
-| JDK | `C:\Program Files\Java\jdk-24` | 24.0.1 | Left in place, recorded in the config |
+| Android SDK | `<user-home>\AppData\Local\Android\Sdk` | platform 34, build-tools 36.0.0 | Left in place, recorded in the config |
+| JDK | `<program-files>\Java\jdk-24` | 24.0.1 | Left in place, recorded in the config |
 
 Nothing depends on `%TEMP%` or the Codex runtime any more. To rebuild `toolchain/` on another machine: copy `tools/toolchain.example.json` to `tools/toolchain.local.json`, place the NDK, Python, git and llvm-mingw as above, and run `tools\py.cmd tools\bootstrap.py`.
 
