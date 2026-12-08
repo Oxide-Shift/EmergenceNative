@@ -66,27 +66,54 @@ final class PlayerReport {
         LinearLayout p = Screens.panel(a, g == null ? "Emergence Native" : g.title.replace(":", ""), T.t("Report a problem"),
                 T.t("What went wrong? A sentence or two is plenty: what you were doing and what you saw or heard."));
 
+        // The kinds, the note and what is sent scroll between the heading and the buttons, so Send stays on a short
+        // phone screen (a player's could not reach it, 2026-12-07) and above the keyboard.
+        final int reserved = Ui.dp(250);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(a.ui) {
+            @Override protected void onMeasure(int w, int h) {
+                android.graphics.Rect seen = new android.graphics.Rect();
+                getWindowVisibleDisplayFrame(seen);
+                int cap = Math.max(Ui.dp(110), seen.height() - reserved);
+                if (View.MeasureSpec.getMode(h) != View.MeasureSpec.UNSPECIFIED) cap = Math.min(cap, View.MeasureSpec.getSize(h));
+                super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(cap, View.MeasureSpec.AT_MOST));
+            }
+        };
+        scroll.setVerticalScrollBarEnabled(true);
+        scroll.setClipToPadding(false);
+        scroll.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> v.setClipBounds(new android.graphics.Rect(0, 0, r - l, b - t)));
+        final LinearLayout form = Kit.column(a.ui);
+        form.setClipChildren(false);
+        final boolean shortScreen = a.getResources().getConfiguration().screenHeightDp < 420;
+
         // What kind: one press, shown lit. Two rows of three, so it fits the short lower screen.
         final View[] chips = new View[KINDS.length];
         LinearLayout grid = Kit.column(a.ui);
         for (int r = 0; r < 2; r++) {
             LinearLayout row = new LinearLayout(a.ui);
             row.setClipChildren(false);
+            row.setBaselineAligned(false);   // shrunk labels must not push their chip down
             for (int k = 0; k < 3; k++) {
                 final int i = r * 3 + k;
                 View chip = Kit.button(a.ui, KIND_LABELS[i], Plate.SECONDARY, v -> {
                     kind[0] = KINDS[i];
                     for (int j = 0; j < chips.length; j++) chips[j].setBackground(new Plate(j == i ? Plate.PRIMARY : Plate.SECONDARY));
                 });
-                if (chip instanceof TextView) { ((TextView) chip).setSingleLine(true); ((TextView) chip).setTextSize(13.5f); }
+                if (chip instanceof TextView) {
+                    // Long kinds ("Slow or stutter", other languages) shrink to fit instead of being cut off.
+                    TextView t = (TextView) chip;
+                    t.setMaxLines(1); t.setHorizontallyScrolling(false); t.setEllipsize(null);
+                    t.setPadding(Ui.dp(6), 0, Ui.dp(6), 0);
+                    t.setTextSize(13.5f);
+                    t.setAutoSizeTextTypeUniformWithConfiguration(8, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+                }
                 chips[i] = chip;
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(46), 1);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(shortScreen ? 40 : 46), 1);
                 if (k > 0) lp.leftMargin = Ui.dp(8);
                 row.addView(chip, lp);
             }
             Kit.add(grid, row, -1, -2, r == 0 ? 0 : 8);
         }
-        Kit.add(p, grid, -1, -2, 14);
+        Kit.add(form, grid, -1, -2, 0);
 
         final EditText box = new EditText(a.ui);
         box.setHint(T.t("For example: the textures on the bridge in Act 2 flicker when I turn the camera."));
@@ -98,10 +125,12 @@ final class PlayerReport {
         box.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         box.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(NOTE_MAX)});
-        Kit.add(p, box, -1, -2, 12);
+        Kit.add(form, box, -1, -2, 12);
 
         TextView what = Ui.text(a.ui, T.t("Sent with your note: this device's details, Emergence Native's settings, sound and graphics details, and the game's recent logs. No saves, no game files, no account; your player name is taken out of the logs."), 12.5f, Ui.MUTED);
-        Kit.add(p, what, -1, -2, 10);
+        Kit.add(form, what, -1, -2, 10);
+        scroll.addView(form, new android.widget.FrameLayout.LayoutParams(-1, -2));
+        Kit.add(p, scroll, -1, -2, 14);
 
         LinearLayout row = new LinearLayout(a.ui);
         row.setClipChildren(false);
@@ -232,6 +261,7 @@ final class PlayerReport {
                 .put("ram_mib", mem.totalMem >> 20).put("ram_free_mib", mem.availMem >> 20).put("low_memory", mem.lowMemory)
                 .put("memory_class_mib", am == null ? 0 : am.getLargeMemoryClass())
                 .put("device_type", reports.deviceType()).put("displays", reports.displays())
+                .put("driver", Drivers.sign(c)).put("driver_name", Drivers.CUSTOM.equals(Drivers.sign(c)) ? Drivers.customName(c) : "")
                 .put("language", T.tag).put("locale", Locale.getDefault().toLanguageTag())
                 .put("uptime_min", android.os.SystemClock.elapsedRealtime() / 60000)
                 .put("app_version_code", versionCode(c)).put("online", Net.online(c));

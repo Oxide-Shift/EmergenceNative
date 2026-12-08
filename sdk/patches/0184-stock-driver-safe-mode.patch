@@ -1,0 +1,122 @@
+Subject: stock driver safe mode: per-driver cache file, capped start-up pipelines without libraries
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-07. No third-party source.
+License: Same as the files it edits (BSD-3-Clause, Xenia-derived).
+
+SDK 0184: on the Thor's own Qualcomm driver (no pipeline libraries), Judgment loaded Turnip's
+130 MB driver cache, translated 6,515 stored shader variants and then created every stored
+pipeline as a full pipeline on 3/4 of the cores; load average reached 42 and lmkd killed the
+system UI and the game. Now:
+- a driver other than Turnip keeps its driver's cache in its own file
+  (<title>.<path>.<hash of vendor/device/driver/cache UUID>.vk.driver_cache.bin); Turnip keeps
+  the old name, so its early-bake marker stays true;
+- cache data whose header names another device or driver is not handed to the driver;
+- without pipeline libraries only gpu.vulkan.stored_pipelines_without_libraries (default 256)
+  stored pipelines, highest priority first, are created at start-up, on at most 2 threads; the
+  rest are made when a draw needs them. -1 restores the old behaviour.
+Turnip (pipeline libraries on) is unaffected.
+
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_settings.h b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+index 3159c9d..66bd10e 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_settings.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+@@ -209,6 +209,13 @@ class VulkanSettings : public SettingOwner {
+   REX_SETTING(i32, pipeline_creation_threads, -1,
+               "Number of pipeline creation threads for async pipeline creation, -1 for auto",
+               Range{-1, 32}, kRestart);
++  REX_SETTING(i32, stored_pipelines_without_libraries, 256,
++              "Without pipeline libraries (a driver lacking the extension, e.g. a phone's own "
++              "driver): at most this many stored pipelines, the most important first, are created "
++              "at start-up on at most 2 threads; the rest are made when a draw needs them. Every "
++              "stored description becomes a full pipeline there, and the Thor's stock driver ran "
++              "out of memory creating thousands at once (2026-12-07). -1 creates all",
++              Range{-1, 1000000}, kRestart);
+   REX_SETTING(bool, tessellation_wireframe, false, "Render tessellation as wireframe");
+   REX_SETTING(bool, force_expand_point_sprites_in_vs, false,
+               "Force point sprite expansion in the vertex shader, even when geometry shaders are "
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index 8252cd2..f5e2ce6 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -326,10 +326,21 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+   bool edram_fragment_shader_interlock =
+       render_target_cache_.GetPath() == RenderTargetCache::Path::kPixelShaderInterlock;
+ 
+-  LoadDriverPipelineCache(
+-      shader_storage_root / "local" /
+-      std::format("{:08X}.{}.vk.driver_cache.bin", title_id,
+-                  edram_fragment_shader_interlock ? "fsi" : "fbo"));
++  // EN SDK 0184: one driver's cache file per driver. A driver other than Turnip (a phone's own
++  // driver, chosen by the launcher or by the runtime's fallback) gets its own file, so it is
++  // never handed Turnip's data (130 MB on the Thor) and never overwrites it (Turnip's early bake
++  // marker would then claim a bake its cache no longer holds). Turnip keeps the old name.
++  std::string driver_cache_name =
++      std::format("{:08X}.{}", title_id, edram_fragment_shader_interlock ? "fsi" : "fbo");
++  {
++    const auto& device_properties = command_processor_.GetVulkanDevice()->GetProperties();
++    if (device_properties.driverID != VK_DRIVER_ID_MESA_TURNIP) {
++      const std::string id = EnDriverCacheId(*command_processor_.GetVulkanDevice());
++      driver_cache_name += std::format(".{:016X}", XXH3_64bits(id.data(), id.size()));
++    }
++  }
++  LoadDriverPipelineCache(shader_storage_root / "local" /
++                          (driver_cache_name + ".vk.driver_cache.bin"));
+   const auto startup_begin = std::chrono::steady_clock::now();
+ 
+   std::vector<PipelineStoredDescription> pipeline_stored_descriptions;
+@@ -669,6 +680,25 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+     pipeline_creations.push_back(creation_arguments);
+   }
+ 
++  // EN SDK 0184: without pipeline libraries every stored description is a full pipeline; only
++  // the most important few are made now, the rest when a draw needs them.
++  const i32 stored_cap =
++      command_processor_.GetVulkanSettings().stored_pipelines_without_libraries.Get();
++  if (!pipeline_libraries_ && stored_cap >= 0 &&
++      pipeline_creations.size() > static_cast<size_t>(stored_cap)) {
++    std::stable_sort(pipeline_creations.begin(), pipeline_creations.end(),
++                     [](const PipelineCreationArguments& a, const PipelineCreationArguments& b) {
++                       return a.priority > b.priority;
++                     });
++    for (size_t i = static_cast<size_t>(stored_cap); i < pipeline_creations.size(); ++i) {
++      const PipelineDescription key = pipeline_creations[i].pipeline->first;
++      pipelines_.erase(key);
++    }
++    REXGPU_INFO("Without pipeline libraries: {} of {} stored pipelines created at start-up",
++                stored_cap, pipeline_creations.size());
++    pipeline_creations.resize(static_cast<size_t>(stored_cap));
++  }
++
+   if (!pipeline_creations.empty()) {
+     {
+       std::lock_guard<std::mutex> lock(creation_request_lock_);
+@@ -692,6 +722,9 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+       // No deferred pipeline handles at draw time, so preload completes even when not blocking.
+       creation_thread_count = std::max(creation_thread_count, static_cast<size_t>(1));
+     }
++    if (!pipeline_libraries_ && stored_cap >= 0) {
++      creation_thread_count = std::min(creation_thread_count, static_cast<size_t>(2));
++    }
+     creation_thread_count = std::min(creation_thread_count, pipeline_creations.size());
+ 
+     std::atomic<size_t> next_creation_index(0);
+@@ -863,6 +896,19 @@ void VulkanPipelineCache::LoadDriverPipelineCache(const std::filesystem::path& p
+   }
+   const gpu::vulkan::VulkanDevice* const vulkan_device = command_processor_.GetVulkanDevice();
+   const gpu::vulkan::VulkanDevice::Functions& dfn = vulkan_device->GetFunctions();
++  // EN SDK 0184: data whose header names another device or driver is not handed over.
++  if (data.size() >= 32) {
++    u32 header[4];
++    std::memcpy(header, data.data(), sizeof(header));
++    const auto& p = vulkan_device->GetProperties();
++    if (header[1] != VK_PIPELINE_CACHE_HEADER_VERSION_ONE || header[2] != p.vendorID ||
++        header[3] != p.deviceID ||
++        std::memcmp(data.data() + 16, p.pipelineCacheUUID, VK_UUID_SIZE) != 0) {
++      REXGPU_INFO("Driver pipeline cache: {} bytes in {} are for another driver; not used",
++                  data.size(), rex::string::PathToUTF8(path));
++      data.clear();
++    }
++  }
+   VkPipelineCacheCreateInfo create_info = {};
+   create_info.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
+   create_info.initialDataSize = data.size();

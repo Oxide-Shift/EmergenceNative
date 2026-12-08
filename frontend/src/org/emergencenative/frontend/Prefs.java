@@ -86,6 +86,8 @@ final class Prefs {
 
     /** Gears of War 2 drawn at 70% and scaled up: faster in heavy scenes, softer picture. Off unless the player chooses it. */
     static final String GOW2_FAST = "gow2Fast";
+    /** The graphics driver games draw through: auto, emergence, device or custom (see Drivers). */
+    static final String DRIVER = "driver";
     /** The games' own motion blur in cutscenes (never in play). Off unless the player turns it on (owner, 2026-12-04). */
     static final String CINEMATIC_BLUR = "cinematicBlur";
 

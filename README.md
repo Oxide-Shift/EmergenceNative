@@ -52,12 +52,12 @@ Every game currently carries an **Experimental build** label on its card. Each g
 | --- | :---: | :---: | :---: | --- |
 | *Gears of War* | TU5 | Experimental build | 25–30 fps | Some pop-in, most in the later acts; a brief flicker in the cutscene after the prison; a rare crash as the resonator cutscene starts |
 | *Gears of War 2* | TU6 | Experimental build | 25–30 fps | Some shadow flicker; pop-in at Sinkhole |
-| *Gears of War 3* + *RAAM’s Shadow* | TU6 | Experimental build | 27–30 fps | Late-loading textures; the fix for stray shapes on Locust stalks costs about 2 fps in big fights for now |
+| *Gears of War 3* + *RAAM’s Shadow* | TU6 | Experimental build | 27–30 fps | Late-loading textures; a rare one-frame shard can still flash on Locust stalks in fights |
 | *Gears of War: Judgment* | TU4 | Experimental build | 25–30 fps | Black rectangles in Act III; pop-in after some camera cuts |
 
 ## Why play natively?
 
-A general-purpose Xbox 360 emulator has to handle whichever game you load. Emergence Native knows these four games ahead of time. Their original PowerPC CPU code is translated into ARM64 **before you play**, so your handheld runs it directly. A runtime supplies the Xbox services the games expect. The renderer handles Xbox graphics through Vulkan and a bundled Mesa Turnip driver for Adreno GPUs.
+A general-purpose Xbox 360 emulator has to handle whichever game you load. Emergence Native knows these four games ahead of time. Their original PowerPC CPU code is translated into ARM64 **before you play**, so your handheld runs it directly. A runtime supplies the Xbox services the games expect. The renderer handles Xbox graphics through Vulkan and a bundled Mesa Turnip driver for Adreno GPUs. You can switch to your device's own driver or your own driver zip in Settings.
 
 Knowing the games ahead of time lets us fix problems at the point where you feel them.
 
@@ -223,6 +223,12 @@ From your own copies. Locate and provide your own disc images or extracted game 
 <summary><b>Does it work on my device?</b></summary>
 
 It is built and tested on the AYN Thor (Snapdragon 8 Gen 2, Adreno 740). Other 64-bit Snapdragon devices with Adreno graphics, Android 11 or later and about 8 GB of RAM should work, some at lower settings. The launcher checks your GPU before copying anything and picks a graphics preset for it. You need a controller.
+</details>
+
+<details>
+<summary><b>The picture is static or broken. Can I use another graphics driver?</b></summary>
+
+Yes. **Settings → Graphics → Graphics driver** chooses between **Emergence** (our Turnip build, tuned for these games), **this device's own** driver, or a driver you add yourself from a zip made for Android emulators (a `meta.json` and a `.so` file). **Recommended** uses Emergence on Adreno 6xx and 7xx chips, and the device's own driver on newer Adreno 8xx chips (such as the Odin 3's 830 or the Poco F7's 825), where our build doesn't draw correctly yet. If the picture is broken, try another choice or a newer Turnip driver zip. If a driver can't run on your GPU at all, the game falls back to the device's own driver instead of closing. Some fixes, such as the Gears 3 stalk fix, live in the Emergence driver and don't apply with other drivers.
 </details>
 
 <details>

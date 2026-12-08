@@ -339,7 +339,7 @@ final class Reports {
                 .put("model", clean(Build.MODEL, 64))
                 .put("abi", clean(Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "", 64));
         JSONObject device = new JSONObject().put("android_release", clean(Build.VERSION.RELEASE, 16))
-                .put("display_count", displays()).put("device_type", deviceType())
+                .put("display_count", displays()).put("device_type", deviceType()).put("driver", Drivers.sign(app))
                 .put("total_ram_mib", mem.totalMem >> 20).put("available_ram_mib", mem.availMem >> 20)
                 .put("low_memory", mem.lowMemory).put("app_version_code", versionCode).put("language", T.tag)
                 .put("soc", sayable(Device.info(app).soc)).put("gpu", sayable(Device.info(app).gpu));

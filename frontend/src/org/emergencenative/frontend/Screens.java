@@ -1017,6 +1017,20 @@ final class Screens {
             section(one, T.t("Graphics"), 20);
             Kit.add(one, Kit.row(a.ui, null, T.t("Graphics quality"), T.t("High is the full picture. Medium and Low ease the load on the graphics chip. Recommended picks for this device. Used from the next game start"),
                     Graphics.label(a), v -> { Graphics.next(a); a.refresh(); }), -1, -2, 8);
+            Kit.add(one, Kit.row(a.ui, null, T.t("Graphics driver"), T.t("Emergence is tuned for these games, and some fixes only work with it. Newer chips (Adreno 8xx) start on this device's own driver. If the picture is broken, try another choice or add a newer driver of your own. Used from the next game start"),
+                    Drivers.label(a), v -> { Drivers.next(a); a.refresh(); }), -1, -2, 6);
+            Kit.add(one, Kit.row(a.ui, null, Drivers.hasCustom(a) ? T.t("Replace your driver") : T.t("Add your own driver"),
+                    T.t("A driver zip made for Android emulators (a meta.json and a .so file)"), Drivers.hasCustom(a) ? Drivers.customName(a) : T.t("Choose"),
+                    v -> a.pickFile(uri -> new Thread(() -> {
+                        String err = Drivers.add(a, uri);
+                        a.runOnUiThread(() -> {
+                            android.widget.Toast.makeText(a, err == null ? T.t("Driver added. It is used from the next game start.") : err, android.widget.Toast.LENGTH_LONG).show();
+                            a.refresh();
+                        });
+                    }, "driver-add").start())), -1, -2, 6);
+            if (Drivers.hasCustom(a))
+                Kit.add(one, Kit.row(a.ui, null, T.t("Remove your driver"), T.t("Goes back to the recommended driver"), T.t("Remove"),
+                        v -> { Drivers.removeCustom(a); a.refresh(); }), -1, -2, 6);
             Kit.add(one, Kit.row(a.ui, null, T.t("Resolution"), T.t("Every game draws at its own 720p, as on the console"), T.t("Native"), null), -1, -2, 6);
             Kit.add(one, Kit.toggle(a.ui, T.t("Cinematic motion blur"), T.t("The games' own motion blur in cutscenes, never while you play. Used from the next start"),
                     Prefs.CINEMATIC_BLUR, false, null), -1, -2, 6);

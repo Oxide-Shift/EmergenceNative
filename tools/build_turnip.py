@@ -53,6 +53,90 @@ def main():
         top.write_text(text.replace(wincompat, fixed), encoding="utf-8", newline="\n")
         print("patched Mesa meson.build: --wincompat only for Windows targets")
 
+    # EN_TU_FLUSH=<mask> (2026-12-07): adds those tu_cmd_flush_bits at every flush point, a
+    # narrower TU_DEBUG=flushall for finding the one cache a title needs cleaned or invalidated
+    # (flushall cures the Gears 3 stalk and Gears 1 Kim faults at about 2 fps). Unset: one load of
+    # a static and a not-taken branch where the driver already decides its flushes. Logged once.
+    # Release form (2026-12-07): the mask is read by en_tu_flush_mask() and also opens the in-pass
+    # flush point by itself (Turnip skips that per-draw point unless flush bits are pending or
+    # TU_DEBUG is set), so it no longer depends on TU_DEBUG. Tested pairing stays TU_DEBUG=sysmem.
+    cmd_cc = src / "src" / "freedreno" / "vulkan" / "tu_cmd_buffer.cc"
+    text = cmd_cc.read_text(encoding="utf-8")
+    anchor = ("   if (TU_DEBUG(FLUSHALL))\n"
+              "      flushes |= TU_CMD_FLAG_ALL_CLEAN | TU_CMD_FLAG_ALL_INVALIDATE;\n")
+    old_block = ("\n   static const uint32_t en_flush = [] {\n"
+                 "      const char *s = getenv(\"EN_TU_FLUSH\");\n"
+                 "      uint32_t v = s ? (uint32_t) strtoul(s, NULL, 0) : 0u;\n"
+                 "      if (v)\n"
+                 "         mesa_logi(\"EN_TU_FLUSH=0x%x\", v);\n"
+                 "      return v;\n"
+                 "   }();\n"
+                 "   if (unlikely(en_flush))\n"
+                 "      flushes |= (enum tu_cmd_flush_bits) en_flush;\n\n")
+    new_block = ("\n   if (unlikely(en_tu_flush_mask()))\n"
+                 "      flushes |= (enum tu_cmd_flush_bits) en_tu_flush_mask();\n\n")
+    helper = ("static uint32_t\n"
+              "en_tu_flush_mask(void)\n"
+              "{\n"
+              "   static const uint32_t v = [] {\n"
+              "      const char *s = getenv(\"EN_TU_FLUSH\");\n"
+              "      uint32_t m = s ? (uint32_t) strtoul(s, NULL, 0) : 0u;\n"
+              "      if (m)\n"
+              "         mesa_logi(\"EN_TU_FLUSH=0x%x\", m);\n"
+              "      return m;\n"
+              "   }();\n"
+              "   return v;\n"
+              "}\n\n")
+    fn_anchor = "template <chip CHIP>\nstatic void\ntu6_emit_flushes("
+    rp_old = ("   if (!cmd_buffer->state.renderpass_cache.flush_bits &&\n"
+              "       likely(!tu_env.debug))\n")
+    rp_new = ("   if (!cmd_buffer->state.renderpass_cache.flush_bits &&\n"
+              "       likely(!tu_env.debug) && likely(!en_tu_flush_mask()))\n")
+    if "en_tu_flush_mask" not in text:
+        if old_block in text:
+            text = text.replace(old_block, new_block)
+        elif anchor in text:
+            text = text.replace(anchor, anchor + new_block)
+        else:
+            raise SystemExit(f"{cmd_cc}: flushall anchor not found; check the EN_TU_FLUSH patch")
+        for need in (fn_anchor, rp_old):
+            if need not in text:
+                raise SystemExit(f"{cmd_cc}: anchor {need[:40]!r} not found; check the EN_TU_FLUSH patch")
+        text = text.replace(fn_anchor, helper + fn_anchor, 1).replace(rp_old, rp_new)
+        cmd_cc.write_text(text, encoding="utf-8", newline="\n")
+        print("patched Turnip tu_cmd_buffer.cc: EN_TU_FLUSH (per draw on its own)")
+
+    # A8xx opt-out (2026-12-07): an Odin 3 (Adreno 830) player sees only static with this Turnip
+    # (upstream's young a8xx path), but the phone's own driver path ran the Thor out of memory
+    # (director's stock test, 2026-12-07), so A8xx stays enumerated by default. EN_TU_NO_A8XX=1
+    # makes Turnip take no A8xx GPU; EN_TU_REJECT=1 makes it take none at all (for testing the
+    # runtime's fallback, SDK 0183). Read once per instance.
+    dev_cc = src / "src" / "freedreno" / "vulkan" / "tu_device.cc"
+    text = dev_cc.read_text(encoding="utf-8")
+    dev_anchor = ("   const struct fd_dev_info info = fd_dev_info(&device->dev_id);\n"
+                  "   assert(info.chip);\n")
+    old_gate = ("\n   if (getenv(\"EN_TU_REJECT\") ||\n"
+                "       (fd_dev_gen(&device->dev_id) >= 8 && !getenv(\"EN_TU_A8XX\"))) {\n"
+                "      return vk_startup_errorf(instance, VK_ERROR_INCOMPATIBLE_DRIVER,\n"
+                "                               \"device %s steps aside (EN_TU_A8XX=1 to use it)\",\n"
+                "                               fd_name);\n"
+                "   }\n")
+    gate = ("\n   if (getenv(\"EN_TU_REJECT\") ||\n"
+            "       (fd_dev_gen(&device->dev_id) >= 8 && getenv(\"EN_TU_NO_A8XX\"))) {\n"
+            "      return vk_startup_errorf(instance, VK_ERROR_INCOMPATIBLE_DRIVER,\n"
+            "                               \"device %s left to the system driver (EN_TU_NO_A8XX \"\n"
+            "                               \"or EN_TU_REJECT)\", fd_name);\n"
+            "   }\n")
+    if "EN_TU_NO_A8XX" not in text:
+        if old_gate in text:
+            text = text.replace(old_gate, gate)
+        elif dev_anchor in text:
+            text = text.replace(dev_anchor, dev_anchor + gate)
+        else:
+            raise SystemExit(f"{dev_cc}: fd_dev_info anchor not found; check the A8xx patch")
+        dev_cc.write_text(text, encoding="utf-8", newline="\n")
+        print("patched Turnip tu_device.cc: EN_TU_NO_A8XX opt-out, EN_TU_REJECT")
+
     build = R / "build" / "turnip-android"
     build.mkdir(parents=True, exist_ok=True)
     f = lambda p: str(p).replace("\\", "/")

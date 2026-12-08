@@ -197,8 +197,11 @@ def swap_in(dev, save):
     copied and never deleted. Every step stops the chain when it fails: on 2026-11-29 an older
     version ran "rm -rf user" on a folder that held the add-ons and then copied into what was
     left, which deleted RAAM's Shadow from the device and nested the save folders."""
+    # 2026-12-07: user.sweep-base was gone from the Thor; the cp below then failed after the add-ons
+    # were moved out and the player's folder set aside, and the game made an empty profile. Check first.
     return dev.sh(
         f"cd {FILES} || exit 1; "
+        f"if [ ! -d user.{save} ]; then echo SWAP-FAILED no user.{save} on the device; exit 1; fi; "
         f"if [ -d user/{ADDONS} ]; then mv user/{ADDONS} addons.keep || exit 1; fi; "
         f"if [ -d user.player/{ADDONS} ] && [ ! -e addons.keep ]; then mv user.player/{ADDONS} addons.keep || exit 1; fi; "
         f"if [ -d user.player ]; then rm -rf user; else mv user user.player; fi; "
@@ -278,7 +281,13 @@ def run_chapter(dev, chapter, seconds, save, out, profile=False, extra="", tag="
         # thousands in a level or a cutscene.
         counts = dev.sh(f"grep 'OCCLUSION 5 s' $(ls -t {FILES}/logs/gow3_*.log | head -1) | tail -n 4")
         seen = [int(m) for m in re.findall(r"OCCLUSION 5 s: (\d+) results", counts)]
+        # 2026-12-07: with EN_GOW3_OCCLUSION_PRIMS=auto a level can stay under 300 results (the 14:25
+        # sweep called every chapter a menu); the engine's place line names the level outright.
+        in_level = dev.sh(f"grep -c 'place .GearGame_P' $(ls -t {FILES}/logs/gow3_*.log | head -1)").strip()
+        if in_level.isdigit() and int(in_level) > 0:
+            seen = []
         if seen and max(seen) < 300:
+            dev.screenshot(out / f"{label}-menu.png")
             recorder.kill()
             recorder.communicate()
             dev.sh(STOP)

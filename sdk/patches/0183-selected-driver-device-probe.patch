@@ -1,0 +1,62 @@
+Subject: selected driver with no device for this GPU falls back to the system driver
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-07. No third-party source.
+License: Same as the file it edits (BSD-3-Clause, Xenia-derived).
+
+SDK 0183: after AdrenoTools loads the selected driver, the runtime creates a throwaway instance
+and counts its physical devices. With none (our Turnip steps aside on Adreno 8xx unless
+EN_TU_A8XX=1, or the chip is missing from its device table), it logs a warning and loads the
+system libvulkan.so instead of starting with a driver that can draw nothing. Found from an
+Adreno 830 player's report (static on screen, engine running at 30 fps on Turnip's a8xx path).
+One instance create and destroy at start-up; nothing per frame.
+
+
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_instance.cpp b/src/gpu/xenos/host/vulkan/vulkan_instance.cpp
+index eebf667..1fba918 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_instance.cpp
++++ b/src/gpu/xenos/host/vulkan/vulkan_instance.cpp
+@@ -53,7 +53,43 @@ static void* OpenSelectedAndroidDriver() {
+   if (directory.back() != '/') directory += '/';
+   void* handle = open(RTLD_NOW, 1, nullptr, hook_dir, directory.c_str(),
+                       "libvulkan_freedreno.so", nullptr, nullptr);
+-  if (!handle) REXUI_WARN("Selected driver could not load; using system Vulkan");
++  if (!handle) {
++    REXUI_WARN("Selected driver could not load; using system Vulkan");
++    return nullptr;
++  }
++  // The selected driver can load and still take no GPU (a Turnip build that steps aside on chips
++  // it does not support, or a chip its device table lacks). Ask it once for its devices; with none,
++  // use the system driver. The handle stays loaded: hooks may still refer to it.
++  auto gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(handle, "vkGetInstanceProcAddr"));
++  auto create = gipa ? reinterpret_cast<PFN_vkCreateInstance>(gipa(nullptr, "vkCreateInstance"))
++                     : nullptr;
++  uint32_t count = 0;
++  VkResult probe = VK_ERROR_INITIALIZATION_FAILED;
++  if (create) {
++    VkApplicationInfo app = {};
++    app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
++    app.apiVersion = VK_API_VERSION_1_1;
++    VkInstanceCreateInfo info = {};
++    info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
++    info.pApplicationInfo = &app;
++    VkInstance probe_instance = VK_NULL_HANDLE;
++    probe = create(&info, nullptr, &probe_instance);
++    if (probe == VK_SUCCESS) {
++      auto enumerate = reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(
++          gipa(probe_instance, "vkEnumeratePhysicalDevices"));
++      auto destroy =
++          reinterpret_cast<PFN_vkDestroyInstance>(gipa(probe_instance, "vkDestroyInstance"));
++      if (enumerate) probe = enumerate(probe_instance, &count, nullptr);
++      if (destroy) destroy(probe_instance, nullptr);
++    }
++  }
++  if (probe != VK_SUCCESS && probe != VK_INCOMPLETE) count = 0;
++  if (!count) {
++    REXUI_WARN("Selected driver has no device for this GPU (result {}); using system Vulkan",
++               static_cast<int>(probe));
++    return nullptr;
++  }
++  REXUI_INFO("Selected driver loaded, {} device(s)", count);
+   return handle;
+ }
+ #endif

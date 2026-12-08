@@ -10,6 +10,8 @@
 //   game_pack     folder of the game pack (pack.json, the game's library)
 //   runtime_pack  folder of the runtime pack the game was built against
 //   driver_pack   folder of the graphics driver pack; absent = the device's own driver
+//   driver_hooks  optional; folder of the AdrenoTools loader and hooks when driver_pack holds only a
+//                 player's own driver library (default: driver_pack itself)
 //   game_root     folder holding game/ and update/ (the player's data)
 //   files         the game's writable folder: user/, logs/, cache/, achievements/, saves-in/
 //   en.player_name  optional; the name the player chose
@@ -55,6 +57,7 @@ public class GameHostActivity extends SDLActivity {
     private final ArrayList<String> loadOrder = new ArrayList<String>();
     private final ArrayList<String> packArguments = new ArrayList<String>();
     private File driverFolder;
+    private File hookFolder;   // libadrenotools.so and its hooks: the driver pack, also under a player's own driver
     private boolean configured = false;
 
     // ---- start-up ------------------------------------------------------------------------
@@ -79,6 +82,10 @@ public class GameHostActivity extends SDLActivity {
         if (extra("driver_pack") != null) {
             driverFolder = new File(extra("driver_pack"));
             packFolders.add(driverFolder);
+            // A driver the player brought: only its Vulkan library is in driver_pack; the loader and hooks
+            // stay those of the driver pack (driver_hooks).
+            hookFolder = extra("driver_hooks") != null ? new File(extra("driver_hooks")) : driverFolder;
+            if (hookFolder != driverFolder) packFolders.add(hookFolder);
         }
         try {
             JSONObject pack = new JSONObject(new String(
@@ -204,13 +211,13 @@ public class GameHostActivity extends SDLActivity {
             return;
         }
         if (!new File(driverFolder, "libvulkan_freedreno.so").isFile()
-                || !new File(driverFolder, "libadrenotools.so").isFile()) {
+                || !new File(hookFolder, "libadrenotools.so").isFile()) {
             android.util.Log.w(TAG, "Driver pack without a driver; using the device's own");
             return;
         }
         try {
             android.system.Os.setenv("EMERGENCE_DRIVER_DIR", driverFolder.getAbsolutePath(), true);
-            android.system.Os.setenv("EMERGENCE_DRIVER_HOOK_DIR", driverFolder.getAbsolutePath(), true);
+            android.system.Os.setenv("EMERGENCE_DRIVER_HOOK_DIR", hookFolder.getAbsolutePath(), true);
         } catch (android.system.ErrnoException e) {
             android.util.Log.w(TAG, "Could not select the driver pack: " + e);
         }
@@ -232,7 +239,7 @@ public class GameHostActivity extends SDLActivity {
             System.load(library.getAbsolutePath());
         }
         // The runtime opens the driver loader by its bare name; loaded here, that finds it.
-        File loader = driverFolder == null ? null : new File(driverFolder, "libadrenotools.so");
+        File loader = hookFolder == null ? null : new File(hookFolder, "libadrenotools.so");
         if (loader != null && loader.isFile()) {
             System.load(loader.getAbsolutePath());
         }

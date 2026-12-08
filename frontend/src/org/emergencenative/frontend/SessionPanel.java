@@ -99,7 +99,7 @@ final class SessionPanel extends FrameLayout {
         TextView settings = report != null ? fit(Kit.button(c, T.t("Report a problem"), Plate.SECONDARY, v -> report.run()), k)
                 : fit(Kit.button(c, T.t("Settings"), Plate.SECONDARY,
                 v -> note(T.t("Controls, display and audio for this game open here in a coming version."))), k);
-        if (report != null) settings.setSingleLine(true);
+        if (report != null) shrinkToFit(settings);
         if (medals) {
             // One line in a half-width button; the count is on the list it opens.
             // Read again at the press: this panel can stay built through a whole session (the lower screen's), and
@@ -108,8 +108,9 @@ final class SessionPanel extends FrameLayout {
                 Achievements.Set now = Achievements.load(c, game);
                 achievements(now != null && !now.items.isEmpty() ? now : won);
             }), k);
-            ach.setSingleLine(true);
-            pair.addView(ach, new LinearLayout.LayoutParams(0, -1, 1.25f));
+            shrinkToFit(ach);
+            // Equal halves: "Report a problem" is the longer label (it was cut to "REPORT A PRC" at 1.25 : 1, 2026-12-07).
+            pair.addView(ach, new LinearLayout.LayoutParams(0, -1, 1f));
             LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, -1, 1f);
             sp.leftMargin = Ui.dp(10);
             pair.addView(settings, sp);
@@ -142,6 +143,16 @@ final class SessionPanel extends FrameLayout {
     }
 
     /** A button that takes the row height it is given: no minimum height, no padding above and below its label. */
+    /** A one-line label that gets smaller rather than cut off when its half of the row is too narrow (any language). */
+    private static void shrinkToFit(TextView b) {
+        // One line by maxLines (setSingleLine turns on horizontal scrolling, which stops Android's auto-sizing).
+        b.setMaxLines(1);
+        b.setHorizontallyScrolling(false);
+        b.setEllipsize(null);
+        int max = Math.max(9, Math.round(b.getTextSize() / b.getResources().getDisplayMetrics().scaledDensity));
+        b.setAutoSizeTextTypeUniformWithConfiguration(Math.min(9, max), max, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+    }
+
     private static TextView fit(TextView b, float k) {
         b.setMinHeight(0);
         b.setMinimumHeight(0);

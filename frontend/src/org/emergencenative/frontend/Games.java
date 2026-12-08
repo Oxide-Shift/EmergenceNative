@@ -416,7 +416,12 @@ final class Games {
         if (c.getPackageManager().resolveActivity(in, 0) == null) return null;
         in.putExtra("game", g.id).putExtra("game_pack", game.getPath()).putExtra("runtime_pack", runtime.getPath())
                 .putExtra("game_root", home.getPath()).putExtra("files", home.getPath());
-        if (driver != null) in.putExtra("driver_pack", driver.getPath());
+        // The player's driver (Drivers): ours, the device's own (no driver handed over), or theirs with our loader.
+        String use = Drivers.effective(c);
+        if (driver != null && Drivers.EMERGENCE.equals(use)) in.putExtra("driver_pack", driver.getPath());
+        else if (driver != null && Drivers.CUSTOM.equals(use))
+            in.putExtra("driver_pack", Drivers.customDir(c).getPath()).putExtra("driver_hooks", driver.getPath());
+        in.putExtra("en.driver_choice", use);
         in.putExtra(EXTRA_LANGUAGE, language(c, g));
         in.putExtra(Graphics.EXTRA, Graphics.effective(c));
         // Motion blur in cutscenes, only when the player chose it (off everywhere by default, 2026-12-04).

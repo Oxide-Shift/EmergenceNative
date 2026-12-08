@@ -105,6 +105,11 @@ SYSMEM = "--en.env=TU_DEBUG=sysmem"
 # nolrz, EN_SHMEM_BARRIER=1/2, or a pass break at the depth prepass VS (black only). Heavy scenes not
 # measured. To be replaced by the exact missing flush once found.
 SYSMEM_FLUSHALL = "--en.env=TU_DEBUG=sysmem,flushall"
+# The narrower replacement (owner, 2026-12-07: "0x1, smoother"): sysmem plus EN_TU_FLUSH=0x1, the release
+# Turnip's mask ORed in at every flush point (tools/build_turnip.py, works without TU_DEBUG flags).
+# Thor, set 2057 and later, stalk fight, recorded and frame-scanned: black geometry gone at about no fps
+# cost; the bright one-frame shards remain (at least 1 in 12 min; flushall showed 0 in 16.5 min).
+SYSMEM_FLUSH1 = [SYSMEM, "--en.env=EN_TU_FLUSH=0x1"]
 # SDK 0101 (from the Gears 2 session): a render pass's area is the union of its draws' scissors, so the
 # tile-based GPU loads and stores only the bins a pass can touch. On for Gears 2 on its Thor run with
 # set 202612041608 (2026-12-04, unrecorded, hitch log off): Sinkhole 27.0 -> 28.0 fps, worst minute
@@ -146,7 +151,7 @@ GAMES = [
      # with and without, frame scan clean in both. Cutscenes recorded with it (chapter 1 opening,
      # Act III chapter 1 convoy with Cole's line): 29.8 / 29.1 fps, full frame scan clean. Whether it
      # also cures the one-frame stalk triangles is not shown (they did not appear in either run).
-     "arguments": [TOAST_OFF, SAVE_OFF, HOIST_OFF, SLOC_OFF, PRELOAD_HOLD, SYSMEM_FLUSHALL,
+     "arguments": [TOAST_OFF, SAVE_OFF, HOIST_OFF, SLOC_OFF, PRELOAD_HOLD, *SYSMEM_FLUSH1,
                    "--en.env=EN_GOW3_OCCLUSION_PRIMS=auto",
                    # Not here any more: EN_PASS_BREAK_AFTER_VONLY=1 (packed in sets 0350/0352 as the stalk-pod
                    # cure). The full frame scan of the 10-minute run showed ~6 one-frame stalk smears in 650 s

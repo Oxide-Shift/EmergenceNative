@@ -59,6 +59,8 @@ final class SessionReports {
         double medianSum, p95Max;
         int gpuBusySum, gpuSamples, clockMax;
         boolean cinematicOn;   // a "cinematic on" line fell in this minute (game director hooks)
+        int suspendAtS = -1;   // seconds into the session of the first suspend (shade, Home, sleep) in this minute
+        int suspendedMs;       // how long the game was away for suspends that began in this minute
         String place = "";
     }
 
@@ -182,6 +184,8 @@ final class SessionReports {
         long first = -1, last = -1;
         int startupMs = -1, deviceLost = 0, hitches = 0, cinematicSwitches = 0, suspends = 0;
         String place = "";
+        long suspendedSince = -1;   // time of a suspend not yet followed by "Presentation resumed"
+        Minute suspendedIn = null;
         // Worst moments: {offset s, frame ms, draws, passes, cause, place}
         List<Object[]> worst = new ArrayList<>();
         java.util.LinkedHashSet<String> missing = new java.util.LinkedHashSet<>();
@@ -252,6 +256,13 @@ final class SessionReports {
                     mm.cinematicOn = true;
                 } else if (msg.contains("Presentation suspended") || msg.contains("Game hidden")) {
                     suspends++;
+                    if (mm.suspendAtS < 0) mm.suspendAtS = (int) ((t - first) / 1000);
+                    if (suspendedSince < 0) { suspendedSince = t; suspendedIn = mm; }
+                } else if (msg.contains("Presentation resumed")) {
+                    if (suspendedSince >= 0) {
+                        suspendedIn.suspendedMs += (int) Math.min(t - suspendedSince, 10_000_000L);
+                        suspendedSince = -1;
+                    }
                 } else if (msg.contains("Graphics device lost") || msg.contains("VK_ERROR_DEVICE_LOST")) {
                     deviceLost++;
                 } else if (missing.size() < MAX_SHADERS && (x = MISS.matcher(msg)).find()) {
@@ -277,6 +288,10 @@ final class SessionReports {
             if (mm.leftOut > 0) r.put("left_out", mm.leftOut);
             if (mm.cinematicOn) r.put("cutscene_start", 1);
             if (!mm.place.isEmpty()) r.put("place", mm.place);
+            if (mm.suspendAtS >= 0) r.put("suspend_at_s", mm.suspendAtS).put("suspended_ms", mm.suspendedMs);
+            // The inbox takes at most 16 facts a minute: drop the least telling ones if a busy minute has more.
+            for (String drop : new String[]{"cutscene_start", "left_out", "gpu_mhz", "pipelines", "textures_created", "file_kib"})
+                if (r.length() > 16) r.remove(drop);
             rows.put(r);
         }
         JSONArray worstRows = new JSONArray();
@@ -293,7 +308,8 @@ final class SessionReports {
                 .put("minutes_played", (int) ((last - first) / 60000))
                 .put("startup_ms", startupMs).put("slow_frames", hitches).put("device_lost", deviceLost)
                 .put("set", Packs.installed(c, "game", game)).put("runtime", Packs.installed(c, "runtime", "rexglue"))
-                .put("graphics", Prefs.get(c).getString(Prefs.GRAPHICS, "auto"))
+                // The driver rides in this text so the inbox (which takes a fixed set of facts) needs no change.
+                .put("graphics", Prefs.get(c).getString(Prefs.GRAPHICS, "auto") + " driver " + Drivers.sign(c))
                 .put("test_options", args.isFile() && args.length() > 0)
                 .put("soc", Reports.sayable(dev.soc)).put("gpu", Reports.sayable(dev.gpu))
                 .put("ram_mib", (int) (mem.totalMem >> 20)).put("android", android.os.Build.VERSION.SDK_INT);
