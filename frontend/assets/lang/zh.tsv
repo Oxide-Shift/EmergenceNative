@@ -711,3 +711,28 @@ Start a game from another launcher	从其他启动器启动游戏
 Home-screen icons, and the setting for ES-DE, Daijisho or Beacon	主屏幕图标，以及 ES-DE、Daijisho 或 Beacon 的设置
 Home screen: open a game's page and choose Add to home screen, or long-press the Emergence Native icon and drag a game out.	主屏幕：打开游戏页面并选择“添加到主屏幕”，或长按 Emergence Native 图标并拖出一个游戏。
 Frontends: start org.emergencenative.frontend/.MainActivity with the text extra play set to the game:	前端：启动 org.emergencenative.frontend/.MainActivity，并将文本 extra play 设为对应游戏：
+The Xbox 360's processor stored numbers with the most significant byte first. This device does the opposite, so the translated code swaps byte order whenever it touches game memory.	Xbox 360 的處理器以最高有效位元組在前的方式儲存數字。本裝置正好相反，所以翻譯後的程式碼每次存取遊戲記憶體時都要調換位元組順序。
+The Xbox 360 had three processor cores with two threads each: six hardware threads the games were written around.	Xbox 360 有三個處理器核心，每個兩個執行緒：遊戲是圍繞這六個硬體執行緒撰寫的。
+Xenos, the Xbox 360's graphics chip, was the first console GPU with unified shaders: any of its units could run vertex or pixel work.	Xbox 360 的圖形晶片 Xenos 是第一款採用統一著色器的主機 GPU：任何單元都能處理頂點或像素工作。
+All four games ran in 512 MB of memory, shared between the processor and the graphics chip.	四款遊戲都在 512 MB 記憶體中執行，由處理器和圖形晶片共用。
+Xenos did its blending and depth tests inside 10 MB of memory on a separate die. Here that work is redone in ordinary graphics memory.	Xenos 在獨立晶片上的 10 MB 記憶體裡完成混合與深度測試。在這裡，這些工作改在一般顯示記憶體中重新完成。
+Each Xbox 360 shader is translated from its original microcode into SPIR-V, the shader format Vulkan understands.	每個 Xbox 360 著色器都會從原始微碼翻譯成 SPIR-V，也就是 Vulkan 能理解的著色器格式。
+The graphics driver Emergence Native uses by default is a tuned build of Turnip, the open-source Vulkan driver for Adreno chips.	Emergence Native 預設使用的圖形驅動程式是 Turnip 的調校版本，Turnip 是 Adreno 晶片的開放原始碼 Vulkan 驅動程式。
+Gears of War was one of the first games built on Unreal Engine 3. All four games here run on it.	《戰爭機器》是最早以虛幻引擎 3 開發的遊戲之一。這裡的四款遊戲都在它上面執行。
+Gears of War: Judgment was co-developed by People Can Fly, the studio behind Bulletstorm.	《戰爭機器：審判》由《子彈風暴》的開發商 People Can Fly 共同開發。
+The Pendulum Wars between the COG and the Union of Independent Republics lasted 79 years, fought largely over Imulsion.	COG 與獨立共和國聯盟之間的鐘擺戰爭持續了 79 年，主要是為了爭奪伊姆森。
+Weeks after Emergence Day, the COG turned the Hammer of Dawn on its own cities to keep them from the Locust. It is remembered as the Hammer Strikes.	浮現日之後幾週，COG 用黎明之鎚轟擊自己的城市，以免落入獸族手中。這段歷史被稱為「黎明之鎚打擊」。
+Jacinto survived because it stood on a granite plateau the Locust could not tunnel through. For years it was humanity's last city.	傑辛托之所以倖存，是因為它坐落在獸族無法挖穿的花崗岩高原上。多年來它一直是人類最後的城市。
+Marcus Fenix was sentenced to 40 years for leaving his post at Ephyra to save his father. Dom got him out four years in.	馬庫斯·菲尼克斯為了救父親擅離艾菲拉的崗位，被判 40 年徒刑。多姆在四年後把他救了出來。
+Kryll swarms shred anything caught outside the light. General RAAM could bend them into a living shield.	克利爾蟲群會撕碎一切暴露在光線之外的東西。拉姆將軍能讓牠們化作一面活的護盾。
+Berserkers are blind. They hunt by sound and smell, and every one ever seen has been female.	狂暴獸是瞎的。牠們靠聲音和氣味獵捕，至今見過的每一隻都是雌性。
+The Sires found at New Hope Research Facility were what remained of COG experiments on people, decades before Emergence Day.	在新希望研究所發現的「始祖」，是 COG 在浮現日數十年前對人類進行實驗所留下的產物。
+Imulsion is not just fuel. It is a living organism, and its spread into Locust and human bodies created the Lambent.	伊姆森不只是燃料。它是一種活的生物，在獸族與人類體內的擴散造就了螢光獸。
+To flood the Locust's tunnels, the COG sank Jacinto, its last stronghold, into the Hollow.	為了淹沒獸族的隧道，COG 把最後的據點傑辛托沉入了地底深淵。
+Adam Fenix's device on Azura destroyed all Imulsion, the Lambent and the Locust with it. He was infected himself, so it killed him too.	亞當·菲尼克斯在阿祖拉啟動的裝置消滅了所有伊姆森與螢光獸，獸族也隨之滅亡。他自己也已受到感染，因此一同死去。
+Before he was a Gear, Augustus Cole was a Thrashball star for the Cougars.	成為齒輪兵之前，奧古斯都·科爾是美洲獅隊的劈球明星。
+Judgment is told as testimony: Kilo Squad on trial for firing an experimental Lightmass Missile without orders.	《審判》以證詞的形式講述：基洛小隊因未經命令發射實驗型光質飛彈而受審。
+Queen Myrrah looks entirely human, and she knew Adam Fenix long before the war.	獸族女王米拉看起來完全是人類，而且她早在戰爭之前就認識亞當·菲尼克斯。
+The Retro Lancer is the Pendulum Wars rifle that came before the chainsaw Lancer. Its bayonet charge dates from that war.	復古型蘭瑟是鐘擺戰爭時期的步槍，早於電鋸蘭瑟。它的刺刀衝鋒就來自那場戰爭。
+Dom searched Locust prisons for years for his wife Maria, taken in the chaos after Emergence Day.	多姆多年來在獸族監獄中尋找妻子瑪麗亞，她在浮現日後的混亂中被擄走。
+The Riftworm swallowed whole cities, Ilima among them. Delta stopped it from the inside by cutting through its hearts.	裂隙巨蟲吞沒了整座城市，伊利馬也在其中。德爾塔小隊從牠體內切斷心臟，才阻止了牠。

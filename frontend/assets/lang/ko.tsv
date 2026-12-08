@@ -711,3 +711,28 @@ Start a game from another launcher	다른 런처에서 게임 시작
 Home-screen icons, and the setting for ES-DE, Daijisho or Beacon	홈 화면 아이콘, ES-DE·Daijisho·Beacon용 설정
 Home screen: open a game's page and choose Add to home screen, or long-press the Emergence Native icon and drag a game out.	홈 화면: 게임 페이지를 열고 홈 화면에 추가를 선택하거나, Emergence Native 아이콘을 길게 눌러 게임을 끌어다 놓으세요.
 Frontends: start org.emergencenative.frontend/.MainActivity with the text extra play set to the game:	프런트엔드: org.emergencenative.frontend/.MainActivity를 텍스트 extra play에 게임을 넣어 시작하세요:
+The Xbox 360's processor stored numbers with the most significant byte first. This device does the opposite, so the translated code swaps byte order whenever it touches game memory.	Xbox 360 프로세서는 숫자를 가장 큰 자리 바이트부터 저장했습니다. 이 기기는 반대라서, 변환된 코드는 게임 메모리를 다룰 때마다 바이트 순서를 뒤집습니다.
+The Xbox 360 had three processor cores with two threads each: six hardware threads the games were written around.	Xbox 360에는 코어 세 개에 각각 스레드 두 개, 모두 여섯 개의 하드웨어 스레드가 있었고 게임은 이에 맞춰 만들어졌습니다.
+Xenos, the Xbox 360's graphics chip, was the first console GPU with unified shaders: any of its units could run vertex or pixel work.	Xbox 360의 그래픽 칩 Xenos는 통합 셰이더를 쓴 최초의 콘솔 GPU로, 어느 유닛이든 정점이나 픽셀 작업을 할 수 있었습니다.
+All four games ran in 512 MB of memory, shared between the processor and the graphics chip.	네 게임 모두 프로세서와 그래픽 칩이 함께 쓰는 512MB 메모리에서 돌아갔습니다.
+Xenos did its blending and depth tests inside 10 MB of memory on a separate die. Here that work is redone in ordinary graphics memory.	Xenos는 블렌딩과 깊이 테스트를 별도 다이의 10MB 메모리 안에서 처리했습니다. 여기서는 그 작업을 일반 그래픽 메모리에서 다시 합니다.
+Each Xbox 360 shader is translated from its original microcode into SPIR-V, the shader format Vulkan understands.	Xbox 360 셰이더는 각각 원래의 마이크로코드에서 Vulkan이 이해하는 셰이더 형식인 SPIR-V로 변환됩니다.
+The graphics driver Emergence Native uses by default is a tuned build of Turnip, the open-source Vulkan driver for Adreno chips.	Emergence Native가 기본으로 쓰는 그래픽 드라이버는 Adreno 칩용 오픈소스 Vulkan 드라이버 Turnip을 다듬은 빌드입니다.
+Gears of War was one of the first games built on Unreal Engine 3. All four games here run on it.	Gears of War는 언리얼 엔진 3로 만든 최초의 게임 중 하나입니다. 여기 있는 네 게임 모두 이 엔진으로 돌아갑니다.
+Gears of War: Judgment was co-developed by People Can Fly, the studio behind Bulletstorm.	Gears of War: Judgment는 Bulletstorm을 만든 People Can Fly가 공동 개발했습니다.
+The Pendulum Wars between the COG and the Union of Independent Republics lasted 79 years, fought largely over Imulsion.	COG와 독립 공화국 연합 사이의 진자 전쟁은 79년 동안 이어졌고, 주로 이멀전을 두고 벌어졌습니다.
+Weeks after Emergence Day, the COG turned the Hammer of Dawn on its own cities to keep them from the Locust. It is remembered as the Hammer Strikes.	엠어전스 데이 몇 주 뒤, COG는 로커스트에게 넘기지 않으려고 자기 도시들에 새벽의 망치를 쏘았습니다. 이는 '망치 공격'으로 기억됩니다.
+Jacinto survived because it stood on a granite plateau the Locust could not tunnel through. For years it was humanity's last city.	자신토는 로커스트가 뚫지 못하는 화강암 고원 위에 있었기에 살아남았습니다. 오랫동안 인류의 마지막 도시였습니다.
+Marcus Fenix was sentenced to 40 years for leaving his post at Ephyra to save his father. Dom got him out four years in.	마커스 피닉스는 아버지를 구하려고 에피라에서 자리를 떠난 죄로 40년형을 받았습니다. 돔은 4년 만에 그를 꺼내 주었습니다.
+Kryll swarms shred anything caught outside the light. General RAAM could bend them into a living shield.	크릴 떼는 빛 밖에 있는 것은 무엇이든 찢어 버립니다. 램 장군은 이들을 살아 있는 방패로 부릴 수 있었습니다.
+Berserkers are blind. They hunt by sound and smell, and every one ever seen has been female.	버서커는 앞을 보지 못합니다. 소리와 냄새로 사냥하며, 지금까지 목격된 개체는 모두 암컷이었습니다.
+The Sires found at New Hope Research Facility were what remained of COG experiments on people, decades before Emergence Day.	뉴 호프 연구 시설에서 발견된 사이어는 엠어전스 데이 수십 년 전 COG가 사람에게 한 실험의 잔재였습니다.
+Imulsion is not just fuel. It is a living organism, and its spread into Locust and human bodies created the Lambent.	이멀전은 단순한 연료가 아닙니다. 살아 있는 유기체이며, 로커스트와 인간의 몸에 퍼지면서 램버트를 만들어 냈습니다.
+To flood the Locust's tunnels, the COG sank Jacinto, its last stronghold, into the Hollow.	로커스트의 터널을 물에 잠기게 하려고 COG는 마지막 거점인 자신토를 할로우 속으로 가라앉혔습니다.
+Adam Fenix's device on Azura destroyed all Imulsion, the Lambent and the Locust with it. He was infected himself, so it killed him too.	아주라에서 작동한 애덤 피닉스의 장치는 모든 이멀전과 램버트, 그리고 로커스트까지 없앴습니다. 그 자신도 감염되어 있었기에 함께 숨졌습니다.
+Before he was a Gear, Augustus Cole was a Thrashball star for the Cougars.	기어가 되기 전, 오거스터스 콜은 쿠거스의 스래시볼 스타였습니다.
+Judgment is told as testimony: Kilo Squad on trial for firing an experimental Lightmass Missile without orders.	Judgment는 증언 형식으로 진행됩니다. 킬로 분대가 명령 없이 실험용 라이트매스 미사일을 쏜 혐의로 재판을 받습니다.
+Queen Myrrah looks entirely human, and she knew Adam Fenix long before the war.	여왕 미라는 완전히 인간처럼 보이며, 전쟁 훨씬 전부터 애덤 피닉스를 알고 있었습니다.
+The Retro Lancer is the Pendulum Wars rifle that came before the chainsaw Lancer. Its bayonet charge dates from that war.	레트로 랜서는 전기톱 랜서 이전에 쓰인 진자 전쟁 시절 소총입니다. 총검 돌격도 그 전쟁에서 비롯됐습니다.
+Dom searched Locust prisons for years for his wife Maria, taken in the chaos after Emergence Day.	돔은 엠어전스 데이 이후 혼란 속에 끌려간 아내 마리아를 찾아 수년간 로커스트 감옥을 뒤졌습니다.
+The Riftworm swallowed whole cities, Ilima among them. Delta stopped it from the inside by cutting through its hearts.	리프트웜은 일리마를 비롯한 도시들을 통째로 삼켰습니다. 델타 분대는 안에서 심장들을 끊어 이를 멈췄습니다.

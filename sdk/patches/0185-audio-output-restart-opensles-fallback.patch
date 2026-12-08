@@ -1,0 +1,426 @@
+Subject: Audio output: no AAudio close on SDL's audio thread; start the output again after a loss; OpenSL ES fallback
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-08. No third-party source. Edits SDL3's
+ AAudio back end (zlib licence, the notice kept) inside the SDL submodule.
+License: edits to the upstream files stay under their BSD-3-Clause terms; the SDL3 edit stays
+ under SDL's zlib licence.
+Reason: A player's Odin 3 Portal had no game sound on set 0242 with either driver. Its AAudio
+ output asked for nothing for about 2.2 s and then reported AAUDIO_ERROR_TIMEOUT (-885), every
+ 4.5 s, and after about ten cycles the game aborted inside AAudioStream_close (pthread_join
+ EINVAL), called by SDL's AAUDIO_PlayDevice on SDL's own audio thread while it rebuilt the stream.
+ - SDL3 AAudio: an error no longer closes and rebuilds the stream on SDL's audio thread; the
+   device is reported lost. SDL's default device is then a zombie that opens without playing.
+ - The SDL3 audio driver (Android) watches for a removed playback device; the device counts as
+   lost until the output starts again. IAudioDriver::RestartOutput(fallback) quits and starts
+   SDL's audio again on the UI thread, so the stream is closed from the mix thread and never from
+   SDL's. The log names the output at start ("audio output: AAudio").
+ - The mix thread starts the output again after each loss. A loss of a device that had not played
+   5 s without a gap since it opened moves the output to OpenSL ES at once, for the rest of the
+   session, on any device (detection only, no model list): "audio: AAudio kept timing out on
+   <maker> <model>, switched to OpenSL ES". A loss after a steady run (a route change) only starts
+   AAudio again; a second, quick one then switches. Plain pauses (0090's reopen after a gap: the
+   app in the background, Bluetooth) never count, and work as before.
+ - Test switches, nothing done when unset: EN_AUDIO_DRIVER=opensles plays through OpenSL ES from
+   the start; EN_AUDIO_TEST_STALL=1 makes each AAudio stream act wedged 1.5 s after it starts
+   (2.2 s without requests, then AAUDIO_ERROR_TIMEOUT).
+ Other platforms: unchanged (RestartOutput does nothing there; the removal watch is Android only).
+diff --git a/include/rex/apu/audio_driver.h b/include/rex/apu/audio_driver.h
+--- a/include/rex/apu/audio_driver.h
++++ b/include/rex/apu/audio_driver.h
+@@ -52,6 +52,19 @@
+   virtual void CloseDevice() = 0;
+ 
+   virtual bool IsDeviceLost() const = 0;
++
++  /**
++   * Starts the platform's audio output again from nothing after the device was lost, with the
++   * device closed. With fallback the output moves to the platform's fallback (on Android, OpenSL
++   * ES in place of AAudio) and stays there.
++   *
++   * @return True when the output was started again; false when the driver has no such step, and
++   *         the device is then opened again on the output as it is.
++   */
++  virtual bool RestartOutput(bool fallback) {
++    (void)fallback;
++    return false;
++  }
+ };
+ 
+ }  // namespace rex::apu
+diff --git a/src/apu/audio_system.cpp b/src/apu/audio_system.cpp
+--- a/src/apu/audio_system.cpp
++++ b/src/apu/audio_system.cpp
+@@ -30,6 +30,11 @@
+ // to the delay from then on, which Bluetooth outputs in particular keep, so the device is closed
+ // and opened again: a new output stream starts with the smallest delay it can have.
+ constexpr auto kStallReset = std::chrono::milliseconds(300);
++// A device that played this long without a gap before it was lost ran normally, and the output
++// only starts again. One lost sooner (a player's AAudio output timed out every 4.5 s and never
++// played again) moves the output to the fallback at once, on any device: detection, no model list.
++constexpr auto kSteadyRun = std::chrono::seconds(5);
++constexpr u32 kLossesBeforeFallback = 1;
+ 
+ struct QueuedFrame {
+   std::array<f32, rex::apu::kAudioFrameSamples> samples;
+@@ -68,6 +73,10 @@
+   std::atomic<u32> latency_us{0};
+   std::atomic<i64> last_fill_ns{0};
+   std::atomic<i64> stall_ms{0};
++  std::atomic<i64> stall_began_ns{0};
++  i64 opened_ns = 0;     // the mix thread's own: when the device last opened
++  u32 quick_losses = 0;  // losses in a row without a steady run between them
++  bool on_fallback = false;
+ 
+   std::mutex mix_mutex;
+   std::array<f32, rex::apu::kAudioFrameSamples> planar{};
+@@ -276,6 +285,7 @@
+       if (before_ns != 0 && now_ns - before_ns >=
+                                 std::chrono::nanoseconds(kStallReset).count()) {
+         s.stall_ms = (now_ns - before_ns) / 1'000'000;
++        s.stall_began_ns = before_ns;
+       }
+       std::lock_guard lock(s.mix_mutex);
+       s.pad = false;
+@@ -296,6 +306,7 @@
+     if (auto opened = s.driver->OpenDevice(rex::apu::kAudioFrameChannels, make_fill())) {
+       s.channels = *opened;
+       s.device_open = true;
++      s.opened_ns = Clock::now().time_since_epoch().count();
+     } else {
+       REXAPU_WARN("the audio device did not open, {}", opened.error().message);
+       s.reopen_failed = true;
+@@ -318,10 +329,21 @@
+           REXAPU_WARN("the audio device was lost");
+           s.driver->CloseDevice();
+           s.device_open = false;
++          // How long it played before the loss: up to the start of a gap if one came first.
++          const i64 began = s.stall_began_ns.exchange(0);
++          const i64 ran_until = began > s.opened_ns ? began : s.last_fill_ns.load();
++          const bool steady =
++              s.opened_ns != 0 && ran_until - s.opened_ns >=
++                                      std::chrono::nanoseconds(kSteadyRun).count();
++          s.quick_losses = steady ? 0 : s.quick_losses + 1;
++          const bool fallback = !s.on_fallback && s.quick_losses >= kLossesBeforeFallback;
++          s.on_fallback = s.on_fallback || fallback;
+           s.last_fill_ns = 0;
+           s.stall_ms = 0;
+           s.channels = 2;
+-          s.reopen_wait = kReopenPeriods;
++          // Android: SDL's lost device opens again without ever playing, so the output itself
++          // starts again (on the fallback output after a quick loss).
++          s.reopen_wait = s.driver->RestartOutput(fallback) ? 0 : kReopenPeriods;
+           next = Clock::now() + kPeriod;
+         } else if (const i64 stalled = s.stall_ms.exchange(0); stalled != 0) {
+           REXAPU_INFO("the audio device paused for {} ms, opening it again", stalled);
+@@ -348,6 +370,8 @@
+                          s.driver->OpenDevice(rex::apu::kAudioFrameChannels, make_fill())) {
+             s.channels = *opened;
+             s.device_open = true;
++            s.opened_ns = Clock::now().time_since_epoch().count();
++            s.stall_began_ns = 0;
+             if (s.reopen_failed) {
+               REXAPU_INFO("the audio device opened");
+             }
+diff --git a/src/apu/sdl3/sdl3_audio_driver.cpp b/src/apu/sdl3/sdl3_audio_driver.cpp
+--- a/src/apu/sdl3/sdl3_audio_driver.cpp
++++ b/src/apu/sdl3/sdl3_audio_driver.cpp
+@@ -2,9 +2,15 @@
+ 
+ #include <algorithm>
+ #include <array>
++#include <cstdlib>
+ #include <format>
++#include <string>
+ 
+ #include <SDL3/SDL.h>
++
++#if defined(__ANDROID__)
++#include <sys/system_properties.h>
++#endif
+ 
+ #include <rex/apu/audio_driver.h>
+ #include <rex/logging/log_category.h>
+@@ -25,6 +31,24 @@
+   static_cast<SDL3AudioDriver*>(userdata)->Pull(stream, additional_amount);
+ }
+ 
++bool SDLCALL OnEvent(void* userdata, SDL_Event* event) {
++  if (event->type == SDL_EVENT_AUDIO_DEVICE_REMOVED && !event->adevice.recording) {
++    static_cast<SDL3AudioDriver*>(userdata)->NoteDeviceRemoved();
++  }
++  return true;
++}
++
++// SDL's names for the outputs, as the log shows them.
++std::string OutputName(const char* sdl_name) {
++  if (!sdl_name) {
++    return "none";
++  }
++  if (SDL_strcasecmp(sdl_name, "openslES") == 0) {
++    return "OpenSL ES";
++  }
++  return sdl_name;
++}
++
+ constexpr std::array<DriverRegistration, 1> kDrivers = {
+     DriverRegistration{DriverType::kAudio, "sdl3", {}, &CreateDriver}};
+ 
+@@ -37,23 +61,47 @@
+ Result<void> SDL3AudioDriver::Initialize(IDriverContext& context) {
+   context_ = &context;
+   Result<void> result = Ok();
+-  const Result<void> ran = context.RunOnUIThread([&result] {
++  std::string output;
++  const Result<void> ran = context.RunOnUIThread([this, &result, &output] {
+     SDL_SetHint(SDL_HINT_AUDIO_CATEGORY, "playback");
++#if defined(__ANDROID__)
++    // Test switch: EN_AUDIO_DRIVER=opensles plays through OpenSL ES from the start.
++    if (const char* want = std::getenv("EN_AUDIO_DRIVER");
++        want && SDL_strcasecmp(want, "opensles") == 0) {
++      SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "openslES");
++    }
++#endif
+     if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+       result = Err(ErrorCategory::kPlatform,
+                    std::format("SDL_InitSubSystem(SDL_INIT_AUDIO) failed: {}", SDL_GetError()));
+-    }
++      return;
++    }
++#if defined(__ANDROID__)
++    // Only Android starts its output again on a removal (RestartOutput); elsewhere SDL moves the
++    // stream to the new default device itself.
++    watching_ = SDL_AddEventWatch(&OnEvent, this);
++#endif
++    output = OutputName(SDL_GetCurrentAudioDriver());
+   });
+   if (!ran) {
+     return ran;
+   }
++  if (result) {
++    REXAPU_INFO("audio output: {}", output);
++  }
+   return result;
+ }
+ 
+ void SDL3AudioDriver::Shutdown() {
+   CloseDevice();
+   if (context_) {
+-    if (const auto quit = context_->RunOnUIThread([] { SDL_QuitSubSystem(SDL_INIT_AUDIO); });
++    if (const auto quit = context_->RunOnUIThread([this] {
++          if (watching_) {
++            SDL_RemoveEventWatch(&OnEvent, this);
++            watching_ = false;
++          }
++          SDL_QuitSubSystem(SDL_INIT_AUDIO);
++        });
+         !quit) {
+       REXAPU_WARN("SDL audio was not stopped, {}", quit.error().message);
+     }
+@@ -118,7 +166,67 @@
+ }
+ 
+ bool SDL3AudioDriver::IsDeviceLost() const {
+-  return stream_ && SDL_GetAudioStreamDevice(stream_) == 0;
++  return stream_ && (removed_ || SDL_GetAudioStreamDevice(stream_) == 0);
++}
++
++bool SDL3AudioDriver::RestartOutput(bool fallback) {
++#if defined(__ANDROID__)
++  if (!context_) {
++    return false;
++  }
++  CloseDevice();
++  bool started = false;
++  std::string from;
++  std::string to;
++  std::string why;
++  const Result<void> ran = context_->RunOnUIThread([&] {
++    const char* before = SDL_GetCurrentAudioDriver();
++    from = OutputName(before);
++    // Only AAudio has a fallback; any other output starts again as it was.
++    const bool switching = fallback && before && SDL_strcasecmp(before, "AAudio") == 0;
++    SDL_QuitSubSystem(SDL_INIT_AUDIO);
++    if (switching) {
++      SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "openslES");
++    }
++    started = SDL_InitSubSystem(SDL_INIT_AUDIO);
++    if (!started && switching) {
++      why = SDL_GetError();
++      SDL_ResetHint(SDL_HINT_AUDIO_DRIVER);
++      started = SDL_InitSubSystem(SDL_INIT_AUDIO);
++    }
++    if (!started) {
++      why = SDL_GetError();
++    }
++    to = OutputName(SDL_GetCurrentAudioDriver());
++    removed_ = false;
++  });
++  if (!ran) {
++    REXAPU_WARN("audio output was not started again, {}", ran.error().message);
++    return false;
++  }
++  if (!started) {
++    REXAPU_WARN("audio output did not start again, {}", why);
++    return false;
++  }
++  if (fallback && from != to) {
++    // The device names go into the line so player reports show which devices need the fallback.
++    char maker[PROP_VALUE_MAX] = {};
++    char model[PROP_VALUE_MAX] = {};
++    __system_property_get("ro.product.manufacturer", maker);
++    __system_property_get("ro.product.model", model);
++    REXAPU_WARN("audio: {} kept timing out on {} {}, switched to {}", from,
++                std::string_view(maker), std::string_view(model), to);
++  } else {
++    if (fallback && !why.empty()) {
++      REXAPU_WARN("audio: the fallback output did not start ({}), staying on {}", why, to);
++    }
++    REXAPU_INFO("audio output started again: {}", to);
++  }
++  return true;
++#else
++  (void)fallback;
++  return false;
++#endif
+ }
+ 
+ void SDL3AudioDriver::Pull(SDL_AudioStream* stream, int additional_amount) {
+diff --git a/src/apu/sdl3/sdl3_audio_driver.h b/src/apu/sdl3/sdl3_audio_driver.h
+--- a/src/apu/sdl3/sdl3_audio_driver.h
++++ b/src/apu/sdl3/sdl3_audio_driver.h
+@@ -12,6 +12,7 @@
+ #pragma once
+ 
+ #include <array>
++#include <atomic>
+ #include <vector>
+ 
+ #include <rex/apu/audio_driver.h>
+@@ -33,12 +34,21 @@
+   [[nodiscard]] Result<u32> OpenDevice(u32 channels, AudioFill fill) override;
+   void CloseDevice() override;
+   bool IsDeviceLost() const override;
++  bool RestartOutput(bool fallback) override;
+ 
+   /** Runs on the SDL audio thread when the stream needs more data. */
+   void Pull(SDL_AudioStream* stream, int additional_amount);
+ 
++  /** Runs on the UI thread when SDL reports a playback device removed. */
++  void NoteDeviceRemoved() { removed_ = true; }
++
+  private:
+   IDriverContext* context_ = nullptr;
++  // A playback device was removed (on Android also an AAudio error, which SDL no longer recovers
++  // from on its own thread). Stays set until the output is started again: SDL's default device is
++  // then a zombie that opens without ever playing.
++  std::atomic<bool> removed_{false};
++  bool watching_ = false;
+   SDL_AudioStream* stream_ = nullptr;
+   u32 channels_ = 0;
+   AudioFill fill_;
+diff --git a/thirdparty/sdl3/src/audio/aaudio/SDL_aaudio.c b/thirdparty/sdl3/src/audio/aaudio/SDL_aaudio.c
+--- a/thirdparty/sdl3/src/audio/aaudio/SDL_aaudio.c
++++ b/thirdparty/sdl3/src/audio/aaudio/SDL_aaudio.c
+@@ -42,6 +42,7 @@
+     size_t processed_bytes;
+     SDL_Semaphore *semaphore;
+     SDL_AtomicInt error_callback_triggered;
++    Uint64 en_test_stall_at;  // Emergence Native test switch EN_AUDIO_TEST_STALL; 0 when off.
+ };
+ 
+ // Debug
+@@ -175,6 +176,17 @@
+ 
+ static bool AAUDIO_WaitDevice(SDL_AudioDevice *device)
+ {
++    struct SDL_PrivateAudioData *hidden = device->hidden;
++    if (hidden->en_test_stall_at && SDL_GetTicksNS() >= hidden->en_test_stall_at) {
++        // Emergence Native test switch: act like the wedged output seen on a player's device, which
++        // asked for nothing for about 2.2 s and then reported AAUDIO_ERROR_TIMEOUT.
++        hidden->en_test_stall_at = 0;
++        for (int i = 0; i < 220 && !SDL_GetAtomicInt(&device->shutdown); ++i) {
++            SDL_Delay(10);
++        }
++        SDL_SetAtomicInt(&hidden->error_callback_triggered, (int) AAUDIO_ERROR_TIMEOUT);
++        return true;
++    }
+     while (!SDL_GetAtomicInt(&device->shutdown)) {
+         // this semaphore won't fire when the app is in the background (AAUDIO_PauseDevices was called).
+         if (SDL_WaitSemaphoreTimeout(device->hidden->semaphore, 100)) {
+@@ -185,46 +197,6 @@
+     return true;
+ }
+ 
+-static bool BuildAAudioStream(SDL_AudioDevice *device);
+-
+-static bool RecoverAAudioDevice(SDL_AudioDevice *device)
+-{
+-    struct SDL_PrivateAudioData *hidden = device->hidden;
+-
+-    // attempt to build a new stream, in case there's a new default device.
+-    ctx.AAudioStream_requestStop(hidden->stream);
+-    ctx.AAudioStream_close(hidden->stream);
+-    hidden->stream = NULL;
+-
+-    SDL_aligned_free(hidden->mixbuf);
+-    hidden->mixbuf = NULL;
+-
+-    SDL_DestroySemaphore(hidden->semaphore);
+-    hidden->semaphore = NULL;
+-
+-    const int prev_sample_frames = device->sample_frames;
+-    SDL_AudioSpec prevspec;
+-    SDL_copyp(&prevspec, &device->spec);
+-
+-    if (!BuildAAudioStream(device)) {
+-        return false;  // oh well, we tried.
+-    }
+-
+-    // we don't know the new device spec until we open the new device, so we saved off the old one and force it back
+-    // so SDL_AudioDeviceFormatChanged can set up all the important state if necessary and then set it back to the new spec.
+-    const int new_sample_frames = device->sample_frames;
+-    SDL_AudioSpec newspec;
+-    SDL_copyp(&newspec, &device->spec);
+-
+-    device->sample_frames = prev_sample_frames;
+-    SDL_copyp(&device->spec, &prevspec);
+-    if (!SDL_AudioDeviceFormatChangedAlreadyLocked(device, &newspec, new_sample_frames)) {
+-        return false;  // ugh
+-    }
+-    return true;
+-}
+-
+-
+ static bool AAUDIO_PlayDevice(SDL_AudioDevice *device, const Uint8 *buffer, int buflen)
+ {
+     struct SDL_PrivateAudioData *hidden = device->hidden;
+@@ -234,9 +206,11 @@
+     if (err) {
+         SDL_LogError(SDL_LOG_CATEGORY_AUDIO, "aaudio: Audio device triggered error %d (%s)", (int) err, ctx.AAudio_convertResultToText(err));
+ 
+-        if (!RecoverAAudioDevice(device)) {
+-            return false;  // oh well, we went down hard.
+-        }
++        // Emergence Native: the stream is no longer closed and rebuilt here, on SDL's own audio
++        // thread. After repeated AAUDIO_ERROR_TIMEOUT that close aborted the process inside
++        // AAudioStream_close (pthread_join EINVAL) on a player's device. The device is reported
++        // lost instead; the app closes it from its own thread and starts the output again.
++        return false;
+     } else {
+         SDL_MemoryBarrierRelease();
+         hidden->processed_bytes += buflen;
+@@ -436,6 +410,14 @@
+ 
+     LOGI("SDL AAudioStream_requestStart OK");
+ 
++    hidden->en_test_stall_at = 0;
++    if (!recording) {
++        const char *en_stall = SDL_getenv_unsafe("EN_AUDIO_TEST_STALL");
++        if (en_stall && SDL_strcmp(en_stall, "1") == 0) {
++            hidden->en_test_stall_at = SDL_GetTicksNS() + SDL_NS_PER_SECOND * 3 / 2;
++        }
++    }
++
+     return true;
+ }
+ 

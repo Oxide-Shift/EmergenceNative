@@ -71,6 +71,11 @@ final class Packs {
          * order, title, requirements by content), never its build number or notes. Empty in lists made before it.
          */
         String content = "";
+        /**
+         * The same without what the pack requires ({@link #own(JSONObject)}): equal on the device and in the list
+         * means only the runtime or driver it names is new, and that comes on its own. Empty in older lists.
+         */
+        String own = "";
         final ArrayList<String[]> requires = new ArrayList<>();   // {kind, id, build}
         long installed;   // build on this device, 0 when absent
         /** The build on this device does exactly what this one does: a newer number alone is nothing to fetch. */
@@ -186,6 +191,62 @@ final class Packs {
         } catch (IOException | JSONException e) { return ""; }
     }
 
+    /** The "own" hash of the build in use, worked out from its pack.json ("" when absent or unreadable). */
+    static String installedOwn(Context c, String kind, String id) {
+        File dir = current(c, kind, id);
+        if (dir == null) return "";
+        try {
+            return own(new JSONObject(new String(java.nio.file.Files.readAllBytes(new File(dir, "pack.json").toPath()), StandardCharsets.UTF_8)));
+        } catch (IOException | JSONException | RuntimeException e) { return ""; }
+    }
+
+    // Kept identical to own_hash in tools/build_pack.py: a difference only ever costs a download, never skips one
+    // that is needed (the files are hashed one by one, so changed code always changes it).
+    private static final java.util.Set<String> OWN_SKIP = new java.util.HashSet<>(java.util.Arrays.asList(
+            "format", "version", "build", "content", "own", "notes", "requires", "files"));
+
+    /** A pack's files and settings as one hash, leaving out what it requires (see build_pack.py). */
+    static String own(JSONObject m) throws JSONException {
+        StringBuilder t = new StringBuilder();
+        JSONArray files = m.getJSONArray("files");
+        for (int i = 0; i < files.length(); i++) {
+            JSONObject f = files.getJSONObject(i);
+            t.append(f.getString("path")).append('\n').append(f.getString("sha256")).append('\n');
+        }
+        ArrayList<String> keys = new ArrayList<>();
+        for (java.util.Iterator<String> it = m.keys(); it.hasNext(); ) { String k = it.next(); if (!OWN_SKIP.contains(k)) keys.add(k); }
+        java.util.Collections.sort(keys);
+        for (String k : keys) t.append(k).append('=').append(canon(m.get(k))).append('\n');
+        try {
+            byte[] h = java.security.MessageDigest.getInstance("SHA-256").digest(t.toString().getBytes(StandardCharsets.UTF_8));
+            StringBuilder s = new StringBuilder();
+            for (int i = 0; i < 8; i++) s.append(String.format("%02x", h[i] & 0xff));
+            return s.toString();
+        } catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+    }
+
+    private static String canon(Object v) throws JSONException {
+        if (v == null || v == JSONObject.NULL) return "null";
+        if (v instanceof Boolean) return ((Boolean) v) ? "true" : "false";
+        if (v instanceof Integer || v instanceof Long) return v.toString();
+        if (v instanceof Number) return String.valueOf(((Number) v).doubleValue());
+        if (v instanceof String) { String s = (String) v; return "s" + s.codePointCount(0, s.length()) + ":" + s; }
+        if (v instanceof JSONArray) {
+            JSONArray a = (JSONArray) v; StringBuilder b = new StringBuilder("[");
+            for (int i = 0; i < a.length(); i++) { if (i > 0) b.append(','); b.append(canon(a.get(i))); }
+            return b.append(']').toString();
+        }
+        if (v instanceof JSONObject) {
+            JSONObject o = (JSONObject) v; ArrayList<String> ks = new ArrayList<>();
+            for (java.util.Iterator<String> it = o.keys(); it.hasNext(); ) ks.add(it.next());
+            java.util.Collections.sort(ks);
+            StringBuilder b = new StringBuilder("{");
+            for (int i = 0; i < ks.size(); i++) { if (i > 0) b.append(','); b.append(ks.get(i)).append(':').append(canon(o.get(ks.get(i)))); }
+            return b.append('}').toString();
+        }
+        throw new JSONException("unexpected value in pack.json");
+    }
+
     /** The build in use's maturity ("stage" in pack.json): "experimental" when absent or unreadable, else as written. */
     static String installedStage(Context c, String kind, String id) {
         File dir = current(c, kind, id);
@@ -231,6 +292,12 @@ final class Packs {
                 for (Pack p : ix.packs) {
                     p.installed = installed(app, p.kind, p.id);
                     p.same = p.installed > 0 && !p.content.isEmpty() && p.content.equalsIgnoreCase(installedContent(app, p.kind, p.id));
+                    // A game whose own files and settings are unchanged, in a list where only the runtime it names
+                    // is new: the game stays, the runtime is fetched by itself (8 MB instead of every game again).
+                    if (!p.same && p.installed > 0 && !p.own.isEmpty() && p.own.equalsIgnoreCase(installedOwn(app, p.kind, p.id))) {
+                        p.same = true;
+                        Journal.note("pack unchanged", p.key() + " " + p.build + ": only what it requires is new");
+                    }
                     p.url = new URL(base, p.url).toString();
                 }
                 if (ix.launcherUrl != null && !ix.launcherUrl.isEmpty()) ix.launcherUrl = new URL(base, ix.launcherUrl).toString();
@@ -272,6 +339,7 @@ final class Packs {
             p.version = j.optString("version", ""); p.build = j.getLong("build"); p.hostApi = j.optInt("host_api", 1);
             p.size = j.optLong("size"); p.sha256 = j.getString("sha256"); p.url = j.getString("url");
             p.content = j.optString("content", "");
+            p.own = j.optString("own", "");
             p.notes = j.optString("notes", ""); p.minFree = j.optLong("min_free_bytes", p.size * 4);
             JSONArray r = j.optJSONArray("requires");
             for (int k = 0; r != null && k < r.length(); k++) {

@@ -39,10 +39,13 @@ final class LoadingView extends View {
     private final String[] text;
     /** Things worth knowing, one at a time while shaders are prepared, so the wait is not just a bar (may be null). */
     private final String[] facts;
-    private static final long FACT_MS = 9000, FACT_FADE = 600;
+    // Each fact stays long enough to read twice, with an unhurried fade either side (owner, 2026-12-08: hold longer,
+    // change more slowly).
+    private static final long FACT_MS = 15000, FACT_FADE = 1400;
     private long factsFrom = -1;
     private int factShown = -1;
-    private String factA = "", factB = "";
+    private String[] factLines = new String[0];
+    private float factSize;
     private final Paint factPaint = new Paint(Paint.ANTI_ALIAS_FLAG), eyebrow = new Paint(Paint.ANTI_ALIAS_FLAG),
             lead = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Bitmap bg, logo;
@@ -66,7 +69,12 @@ final class LoadingView extends View {
     LoadingView(Context c, Bitmap bg, Bitmap logo, float[] logoAt, String[] text, String[] facts) {
         super(c);
         this.bg = bg; this.logo = logo; this.logoAt = logoAt; this.text = text;
-        this.facts = facts != null && facts.length > 0 ? facts : null;
+        // A different order every start, so a long first preparation and the next short one do not repeat the same few.
+        if (facts != null && facts.length > 0) {
+            java.util.List<String> l = new java.util.ArrayList<>(java.util.Arrays.asList(facts));
+            java.util.Collections.shuffle(l);
+            this.facts = l.toArray(new String[0]);
+        } else this.facts = null;
         java.util.Locale lc = java.util.Locale.getDefault();
         captionPrep = text[0].toUpperCase(lc); captionStart = text[1].toUpperCase(lc);
         labelLeft = text[2]; labelPrepared = text[4];
@@ -210,7 +218,9 @@ final class LoadingView extends View {
         }
         fit(hint, text[5], 21 * u, textW);
         c.drawText(text[5], cx, base + 148 * u, hint);
-        drawFact(c, cx, base + 236 * u, u, textW * 0.86f);
+        // Near the foot of the screen, apart from the numbers: its last line sits a fixed margin above the bottom edge,
+        // and never climbs into the explanation above it.
+        drawFact(c, cx, h - 70 * u, base + 190 * u, u, textW * 0.86f);
     }
 
     /** Shrinks a paint's size from want until s fits in maxW. */
@@ -221,7 +231,7 @@ final class LoadingView extends View {
     }
 
     /** One fact at a time, fading in and out, changing every FACT_MS. Frames are asked for only while it fades. */
-    private void drawFact(Canvas c, float cx, float y, float u, float maxW) {
+    private void drawFact(Canvas c, float cx, float bottom, float top, float u, float maxW) {
         if (facts == null || phase != PREPARING) return;
         long now = android.os.SystemClock.uptimeMillis();
         if (factsFrom < 0) factsFrom = now;
@@ -229,30 +239,54 @@ final class LoadingView extends View {
         int i = (int) ((t / FACT_MS) % facts.length);
         long in = t % FACT_MS;
         float a = in < FACT_FADE ? in / (float) FACT_FADE : in > FACT_MS - FACT_FADE ? (FACT_MS - in) / (float) FACT_FADE : 1f;
-        factPaint.setTextSize(24 * u);
+        a = a * a * (3f - 2f * a);   // eased, so the fade starts and settles softly
         if (i != factShown) {
             factShown = i;
-            // Two lines at most, broken at a space.
-            String s = facts[i];
-            int n = factPaint.breakText(s, true, maxW, null);
-            if (n >= s.length()) { factA = s; factB = ""; }
-            else {
-                int cut = s.lastIndexOf(' ', n);
-                if (cut <= 0) cut = n;
-                factA = s.substring(0, cut).trim();
-                factB = s.substring(cut).trim();
+            // Up to three lines, broken at spaces; a longer fact gets a slightly smaller size rather than a fourth line.
+            for (factSize = 24 * u; ; factSize -= 1.5f * u) {
+                factPaint.setTextSize(factSize);
+                factLines = wrap(factPaint, facts[i], maxW);
+                if (factLines.length <= 3 || factSize <= 17 * u) break;
+            }
+            // Even lines rather than a full line and a lone word: narrow the measure while the count holds.
+            if (factLines.length > 1) {
+                int n = factLines.length;
+                for (float w = maxW * 0.95f; w > maxW * 0.5f; w -= maxW * 0.03f) {
+                    String[] t2 = wrap(factPaint, facts[i], w);
+                    if (t2.length != n) break;
+                    factLines = t2;
+                }
             }
         }
+        factPaint.setTextSize(factSize);
+        float step = factSize * 1.36f;
+        float first = bottom - (factLines.length - 1) * step;   // baseline of the first line
+        float head = Math.max(top, first - 40 * u);
+        first = head + 40 * u;
         if (text.length > 11 && text[11] != null) {
             eyebrow.setTextSize(17 * u);
             eyebrow.setAlpha(Math.round(255 * a));
-            c.drawText(text[11].toUpperCase(java.util.Locale.getDefault()), cx, y, eyebrow);
+            c.drawText(text[11].toUpperCase(java.util.Locale.getDefault()), cx, head, eyebrow);
         }
         factPaint.setAlpha(Math.round(255 * a));
-        c.drawText(factA, cx, y + 40 * u, factPaint);
-        if (!factB.isEmpty()) c.drawText(factB, cx, y + 72 * u, factPaint);
+        for (int k = 0; k < factLines.length; k++) c.drawText(factLines[k], cx, first + k * step, factPaint);
         if (in < FACT_FADE || in > FACT_MS - FACT_FADE) postInvalidateOnAnimation();
         else postInvalidateDelayed(FACT_MS - FACT_FADE - in);
+    }
+
+    /** s broken at spaces into lines no wider than maxW (a word longer than a line is cut where it must be). */
+    private static String[] wrap(Paint p, String s, float maxW) {
+        java.util.ArrayList<String> out = new java.util.ArrayList<>();
+        String rest = s.trim();
+        while (!rest.isEmpty()) {
+            int n = p.breakText(rest, true, maxW, null);
+            if (n >= rest.length()) { out.add(rest); break; }
+            int cut = rest.lastIndexOf(' ', n);
+            if (cut <= 0) cut = Math.max(1, n);
+            out.add(rest.substring(0, cut).trim());
+            rest = rest.substring(cut).trim();
+        }
+        return out.toArray(new String[0]);
     }
 
     /** The game has the screen now: the pictures go, and nothing here asks for frames again. */

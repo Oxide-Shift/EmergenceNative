@@ -181,3 +181,4 @@
 0182-c412-census.patch
 0183-selected-driver-device-probe.patch
 0184-stock-driver-safe-mode.patch
+0185-audio-output-restart-opensles-fallback.patch

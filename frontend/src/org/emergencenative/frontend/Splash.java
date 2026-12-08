@@ -43,7 +43,34 @@ final class Splash {
                 T.t("New areas get their shaders built while the level loads, before you walk in."),
                 T.t("Press Home during play to pause, change brightness, or end your session."),
                 T.t("Your achievements from all four games live together in Emergence Native."),
-                T.t("The menu music, Year Zero, was made for Emergence Native.")};
+                T.t("The menu music, Year Zero, was made for Emergence Native."),
+                // How it is made.
+                T.t("The Xbox 360's processor stored numbers with the most significant byte first. This device does the opposite, so the translated code swaps byte order whenever it touches game memory."),
+                T.t("The Xbox 360 had three processor cores with two threads each: six hardware threads the games were written around."),
+                T.t("Xenos, the Xbox 360's graphics chip, was the first console GPU with unified shaders: any of its units could run vertex or pixel work."),
+                T.t("All four games ran in 512 MB of memory, shared between the processor and the graphics chip."),
+                T.t("Xenos did its blending and depth tests inside 10 MB of memory on a separate die. Here that work is redone in ordinary graphics memory."),
+                T.t("Each Xbox 360 shader is translated from its original microcode into SPIR-V, the shader format Vulkan understands."),
+                T.t("The graphics driver Emergence Native uses by default is a tuned build of Turnip, the open-source Vulkan driver for Adreno chips."),
+                T.t("Gears of War was one of the first games built on Unreal Engine 3. All four games here run on it."),
+                T.t("Gears of War: Judgment was co-developed by People Can Fly, the studio behind Bulletstorm."),
+                // The world.
+                T.t("The Pendulum Wars between the COG and the Union of Independent Republics lasted 79 years, fought largely over Imulsion."),
+                T.t("Weeks after Emergence Day, the COG turned the Hammer of Dawn on its own cities to keep them from the Locust. It is remembered as the Hammer Strikes."),
+                T.t("Jacinto survived because it stood on a granite plateau the Locust could not tunnel through. For years it was humanity's last city."),
+                T.t("Marcus Fenix was sentenced to 40 years for leaving his post at Ephyra to save his father. Dom got him out four years in."),
+                T.t("Kryll swarms shred anything caught outside the light. General RAAM could bend them into a living shield."),
+                T.t("Berserkers are blind. They hunt by sound and smell, and every one ever seen has been female."),
+                T.t("The Sires found at New Hope Research Facility were what remained of COG experiments on people, decades before Emergence Day."),
+                T.t("Imulsion is not just fuel. It is a living organism, and its spread into Locust and human bodies created the Lambent."),
+                T.t("To flood the Locust's tunnels, the COG sank Jacinto, its last stronghold, into the Hollow."),
+                T.t("Adam Fenix's device on Azura destroyed all Imulsion, the Lambent and the Locust with it. He was infected himself, so it killed him too."),
+                T.t("Before he was a Gear, Augustus Cole was a Thrashball star for the Cougars."),
+                T.t("Judgment is told as testimony: Kilo Squad on trial for firing an experimental Lightmass Missile without orders."),
+                T.t("Queen Myrrah looks entirely human, and she knew Adam Fenix long before the war."),
+                T.t("The Retro Lancer is the Pendulum Wars rifle that came before the chainsaw Lancer. Its bayonet charge dates from that war."),
+                T.t("Dom searched Locust prisons for years for his wife Maria, taken in the chaos after Emergence Day."),
+                T.t("The Riftworm swallowed whole cities, Ilima among them. Delta stopped it from the inside by cutting through its hearts.")};
     }
 
     final Bitmap bg, logo;

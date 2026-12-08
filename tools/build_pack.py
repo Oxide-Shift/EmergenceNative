@@ -327,6 +327,35 @@ def java(*args):
     return done.stdout.strip()
 
 
+# Manifest fields left out of "own": bookkeeping that changes with every run, the files (hashed one by one
+# instead), and "requires", so a game whose own files and settings are unchanged keeps its "own" when only
+# the runtime or driver it names is new. The launcher computes the same value from an installed pack.json
+# (Packs.own in frontend/) and then fetches only the new runtime. Keep the two recipes identical.
+OWN_SKIP = {"format", "version", "build", "content", "own", "notes", "requires", "files"}
+
+
+def _canon(v):
+    if v is None:
+        return "null"
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return str(v)
+    if isinstance(v, str):
+        return f"s{len(v)}:{v}"
+    if isinstance(v, list):
+        return "[" + ",".join(_canon(x) for x in v) + "]"
+    if isinstance(v, dict):
+        return "{" + ",".join(f"{k}:{_canon(v[k])}" for k in sorted(v)) + "}"
+    raise SystemExit(f"pack.json value of unexpected type: {type(v).__name__}")
+
+
+def own_hash(manifest):
+    text = "".join(f"{f['path']}\n{f['sha256']}\n" for f in manifest["files"])
+    text += "".join(f"{k}={_canon(manifest[k])}\n" for k in sorted(manifest) if k not in OWN_SKIP)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
 def make_pack(apk, kind, pack_id, names, build, extra, key, from_files=None):
     files = []
     data = {name: (from_files[name].read_bytes() if from_files and name in from_files else library(apk, name))
@@ -343,6 +372,7 @@ def make_pack(apk, kind, pack_id, names, build, extra, key, from_files=None):
     manifest = {"format": 1, "kind": kind, "id": pack_id, "version": time.strftime("%Y.%m.%d", time.gmtime()),
                 "build": build, "content": content, "host_api": HOST_API, "abi": "arm64-v8a", "files": files}
     manifest.update(extra)
+    manifest["own"] = own_hash(json.loads(json.dumps(manifest)))   # hashed as the launcher reads it back
     archive = OUT / f"{kind}-{pack_id}-{build}.zip"
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.writestr("pack.json", json.dumps(manifest, indent=1))
@@ -475,7 +505,7 @@ def main():
                              "sha256": sha256(launcher), "url": args.launcher_url, "notes": args.launcher_notes}
         print(f"launcher {m.group(2)} (code {m.group(1)}): {launcher.stat().st_size:,} bytes -> {args.launcher_url}")
     for manifest, archive in made:
-        entry = {k: manifest[k] for k in ("kind", "id", "version", "build", "content", "host_api")}
+        entry = {k: manifest[k] for k in ("kind", "id", "version", "build", "content", "own", "host_api")}
         entry.update(size=archive.stat().st_size, sha256=sha256(archive), url=args.url_base + archive.name,
                      unpacked=sum(f["size"] for f in manifest["files"]), requires=manifest.get("requires", []),
                      notes=manifest.get("notes", ""))
