@@ -99,7 +99,10 @@ final class Kit {
         LinearLayout r = row(c, null, title, sub, null, null);
         Toggle t = new Toggle(c);
         t.set(Prefs.get(c).getBoolean(pref, def), false);
-        r.addView(t, new LinearLayout.LayoutParams(Ui.dp(52), Ui.dp(30)));
+        // A gap before the switch: long lines under the title ran right up to it.
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(Ui.dp(52), Ui.dp(30));
+        tp.leftMargin = Ui.dp(14);
+        r.addView(t, tp);
         pressable(r);
         r.setOnClickListener(v -> {
             boolean on = !t.on;
@@ -151,6 +154,8 @@ final class Kit {
             t.setTypeface(Ui.MEDIUM); t.setTextSize(11); t.setLetterSpacing(0.1f);
         }
         t.setPadding(Ui.dp(8), Ui.dp(4), Ui.dp(8), Ui.dp(4));
+        // A tag is one line, never broken mid-word ("EXPERIM / ENTAL" on a narrow screen, 2026-12-08).
+        t.setSingleLine(true);
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
         g.setColor(Ui.alpha(color, 0.1f));
         g.setStroke(Ui.dp(1), Ui.alpha(color, 0.55f));
@@ -328,7 +333,8 @@ final class Kit {
 
         private View target() {
             View f = getRootView().findFocus();
-            boolean want = f != null && !f.isInTouchMode() && f.getBackground() instanceof Plate && f.isShown() && f.getAlpha() > 0.5f;
+            boolean want = f != null && !f.isInTouchMode() && (f.getBackground() instanceof Plate || f instanceof BrightnessBar)
+                    && f.isShown() && f.getAlpha() > 0.5f;
             // A cursor on something that has faded out with its parent (the deck when the lights go down) is no cursor.
             for (android.view.ViewParent up = want ? f.getParent() : null; up instanceof View; up = up.getParent())
                 if (((View) up).getAlpha() < 0.5f) { want = false; break; }
@@ -356,7 +362,8 @@ final class Kit {
                 float o = Ui.dpf(4.5f), sx = f.getScaleX(), sy = f.getScaleY();
                 float fl = it[0] - me[0] - o, ft = it[1] - me[1] - o;
                 float fr = fl + f.getWidth() * sx + o * 2, fb = ft + f.getHeight() * sy + o * 2;
-                float fc = ((Plate) f.getBackground()).cutPx() + o * 0.6f;
+                // Not every target wears a Plate (the overlay's brightness and volume bars draw their own): those get a small cut.
+                float fc = (f.getBackground() instanceof Plate ? ((Plate) f.getBackground()).cutPx() : Ui.dpf(6)) + o * 0.6f;
                 if (!placed || show < 0.05f) { l = fl; t = ft; rr = fr; b = fb; cut = fc; placed = true; }
                 else { l += (fl - l) * k; t += (ft - t) * k; rr += (fr - rr) * k; b += (fb - b) * k; cut += (fc - cut) * k; }
                 moving = Math.abs(fl - l) + Math.abs(ft - t) + Math.abs(fr - rr) + Math.abs(fb - b) > 1f;

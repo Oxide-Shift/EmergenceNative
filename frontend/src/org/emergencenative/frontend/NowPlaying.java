@@ -97,6 +97,13 @@ final class NowPlaying extends View {
         invalidate();
     }
 
+    /** Takes the card away at once: a dialog has opened, and the card must never sit over its title or buttons. */
+    void away() {
+        if (since < 0) return;
+        since = -1;
+        invalidate();
+    }
+
     private static float clamp(float v) { return Math.max(0f, Math.min(1f, v)); }
     private static float ease(float v) { return Ui.OUT.getInterpolation(clamp(v)); }
     /** Out past the mark and back onto it: for things that land. */

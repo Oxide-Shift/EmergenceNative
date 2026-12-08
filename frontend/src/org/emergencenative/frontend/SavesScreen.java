@@ -46,7 +46,10 @@ final class SavesScreen extends Screens.Screen {
         Kit.add(one, folder, -1, -2, 8);
         focus = folder;
         if (where != null) {
-            Kit.add(one, Kit.toggle(a.ui, T.t("Back up automatically"), T.t("Off: only when you press Back up now"), Prefs.BACKUP_AUTO, true, null), -1, -2, 6);
+            // The line under the switch says what the switch is doing now (it used to read "Off: ..." while on).
+            boolean auto = Prefs.get(a).getBoolean(Prefs.BACKUP_AUTO, true);
+            Kit.add(one, Kit.toggle(a.ui, T.t("Back up automatically"), auto ? T.t("On: each save is copied a few seconds after the game writes it")
+                    : T.t("Off: only when you press Back up now"), Prefs.BACKUP_AUTO, true, a::refresh), -1, -2, 6);
             long last = Prefs.get(a).getLong(Prefs.BACKUP_LAST, 0);
             Kit.add(one, Kit.row(a.ui, null, T.t("Back up now"), last == 0 ? T.t("Nothing has been backed up yet")
                             : T.t("Last backup ") + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date(last)), null,
@@ -83,7 +86,7 @@ final class SavesScreen extends Screens.Screen {
         how.setPadding(Ui.dp(18), Ui.dp(14), Ui.dp(18), Ui.dp(14));
         Kit.add(two, how, -1, -2, 12);
 
-        Kit.add(col, Kit.split(a.ui, a.wide, one, 1f, two, 1f, 28), -1, -2, 14);
+        Kit.add(col, Kit.split(a.ui, a.columns, one, 1f, two, 1f, 28), -1, -2, 14);
         return s[0];
     }
 

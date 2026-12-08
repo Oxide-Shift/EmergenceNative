@@ -67,7 +67,7 @@ final class UpdateGuide extends Screens.Screen {
         Kit.add(right, check, -1, -2, 12);
         focus = check;
 
-        Kit.add(col, Kit.split(a.ui, a.wide, left, 1.1f, right, 1f, 44), -1, -2, 10);
+        Kit.add(col, Kit.split(a.ui, a.columns, left, 1.1f, right, 1f, 44), -1, -2, 10);
         return s[0];
     }
 

@@ -42,6 +42,8 @@ final class BrightnessBar extends View {
         label = volume ? T.t("Volume") : T.t("Brightness");
         setFocusable(true);
         setClickable(true);
+        // The launcher's own cursor ring goes round it (Kit.FocusRing), not Android's thin green outline.
+        setDefaultFocusHighlightEnabled(false);
         text.setTypeface(Ui.MEDIUM); text.setColor(Ui.TEXT); text.setTextSize(Ui.dpf(15));
         level = read();
         setContentDescription(label);

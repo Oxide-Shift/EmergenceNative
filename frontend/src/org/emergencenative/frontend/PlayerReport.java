@@ -79,8 +79,8 @@ final class PlayerReport {
             }
         };
         scroll.setVerticalScrollBarEnabled(true);
-        scroll.setClipToPadding(false);
-        scroll.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> v.setClipBounds(new android.graphics.Rect(0, 0, r - l, b - t)));
+        scroll.setVerticalFadingEdgeEnabled(true);
+        scroll.setFadingEdgeLength(Ui.dp(24));
         final LinearLayout form = Kit.column(a.ui);
         form.setClipChildren(false);
         final boolean shortScreen = a.getResources().getConfiguration().screenHeightDp < 420;
@@ -99,9 +99,11 @@ final class PlayerReport {
                     for (int j = 0; j < chips.length; j++) chips[j].setBackground(new Plate(j == i ? Plate.PRIMARY : Plate.SECONDARY));
                 });
                 if (chip instanceof TextView) {
-                    // Long kinds ("Slow or stutter", other languages) shrink to fit instead of being cut off.
+                    // Long kinds ("Slow or stutter", other languages) take a second line before they shrink, so the
+                    // six read at one size (on one line each they shrank one by one to three different sizes).
                     TextView t = (TextView) chip;
-                    t.setMaxLines(1); t.setHorizontallyScrolling(false); t.setEllipsize(null);
+                    t.setMaxLines(2); t.setHorizontallyScrolling(false); t.setEllipsize(null);
+                    t.setLineSpacing(0, 0.92f);
                     t.setPadding(Ui.dp(6), 0, Ui.dp(6), 0);
                     t.setTextSize(13.5f);
                     t.setAutoSizeTextTypeUniformWithConfiguration(8, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
@@ -130,7 +132,7 @@ final class PlayerReport {
         TextView what = Ui.text(a.ui, T.t("Sent with your note: this device's details, Emergence Native's settings, sound and graphics details, and the game's recent logs. No saves, no game files, no account; your player name is taken out of the logs."), 12.5f, Ui.MUTED);
         Kit.add(form, what, -1, -2, 10);
         scroll.addView(form, new android.widget.FrameLayout.LayoutParams(-1, -2));
-        Kit.add(p, scroll, -1, -2, 14);
+        Kit.add(p, Screens.clipped(a, scroll), -1, -2, 14);
 
         LinearLayout row = new LinearLayout(a.ui);
         row.setClipChildren(false);

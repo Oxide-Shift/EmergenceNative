@@ -35,7 +35,19 @@ final class Screens {
 
         /** Scrolling page with the standard margins; top-level pages leave room for the navigation. */
         LinearLayout page(ScrollView[] out) {
-            ScrollView s = new ScrollView(a.ui);
+            // The page runs under the section bar (lower screen, phones held upright) and the status line. The
+            // controller's cursor must never land on a row hidden behind them, so a row it moves to is scrolled
+            // clear of both, not only into the page's full height (2026-12-08: Graphics driver sat behind the bar).
+            final int under = Ui.dp(14) + (top() && !a.wide ? a.navInset() : 0), over = Ui.dp(58);
+            ScrollView s = new ScrollView(a.ui) {
+                @Override protected int computeScrollDeltaToGetChildRectOnScreen(android.graphics.Rect rect) {
+                    if (getChildCount() == 0) return super.computeScrollDeltaToGetChildRectOnScreen(rect);
+                    android.graphics.Rect r = new android.graphics.Rect(rect);
+                    r.top = Math.max(0, r.top - over);
+                    r.bottom = Math.min(getChildAt(0).getHeight(), r.bottom + under);
+                    return super.computeScrollDeltaToGetChildRectOnScreen(r);
+                }
+            };
             s.setFillViewport(true);
             s.setVerticalScrollBarEnabled(false);
             s.setClipToPadding(false);
@@ -669,9 +681,15 @@ final class Screens {
             state.setGravity(Gravity.CENTER_VERTICAL);
             state.addView(Kit.status(a.ui, st.label(), st.color(), st.busy()));
             // The version is on its own row below; on the narrow lower screen it would crowd the state line.
-            if (st.version != null && !a.dual) { View v = Kit.chip(a.ui, st.version, Ui.MUTED); state.addView(v); Ui.margins(v, 14, 0, 0, 0); }
-            if (st.badge() != null) { View e = Kit.chip(a.ui, st.badge(), Ui.WARN); state.addView(e); Ui.margins(e, 8, 0, 0, 0); }
+            // Only with room for both tags: beside the rail on a narrower screen the second tag was cut off.
+            if (st.version != null && !a.dual && a.columns) { View v = Kit.chip(a.ui, st.version, Ui.MUTED); state.addView(v); Ui.margins(v, 14, 0, 0, 0); }
+            // The maturity tag shares the state line only with room to spare: beside Play now on the lower screen it
+            // was cut to "EXPERIMENTAL BUIL" (2026-12-08), so there it gets a line of its own.
+            boolean tagBelow = a.dual || !a.columns;
+            View tag = st.badge() == null ? null : Kit.chip(a.ui, st.badge(), Ui.WARN);
+            if (tag != null && !tagBelow) { state.addView(tag); Ui.margins(tag, 8, 0, 0, 0); }
             Kit.add(id, state, -2, -2, a.dual ? 0 : 10);
+            if (tag != null && tagBelow) Kit.add(id, tag, -2, -2, 8);
             if (st.problem != null) Kit.add(id, Ui.text(a.ui, st.problem, 14, Ui.ERR), -2, -2, 6);
             band.addView(id, new LinearLayout.LayoutParams(0, -2, 1));
             View primary = Kit.button(a.ui, st.action(), Plate.PRIMARY, v -> primaryAction(a, g, st));
@@ -728,7 +746,7 @@ final class Screens {
             if (has && (st.state != Games.State.NEEDS_SETUP || st.needsUpdate))
                 Kit.add(two, Kit.row(a.ui, Art.ALERT, T.t("Remove game"), T.t("Frees its space on this device. Your own game files are not touched"), null, v -> removeDialog(a, g)), -1, -2, 6);
 
-            Kit.add(col, Kit.split(a.ui, a.wide && !a.dual, one, 1f, two, 1f, 28), -1, -2, 4);
+            Kit.add(col, Kit.split(a.ui, a.columns, one, 1f, two, 1f, 28), -1, -2, 4);
             // The cursor starts on the first thing to manage: Play now is one press away on Start or the band.
             focus = saves;
             return s[0];
@@ -744,8 +762,8 @@ final class Screens {
             String name = g.title.replace(":", "");
             String body = T.t("Emergence Native runs your own copy of the game; no game files are included.")
                     + (tu != null ? " " + T.t("This version needs {0}. Set up checks the file before anything is changed.").replace("{0}", tu.name) : "")
-                    + " " + T.t("Saves are kept per game and survive removing the game when you choose to keep them. Turn on a backup folder in Saves to copy every save by itself.")
-                    + " " + T.t("If it does not start, check the device line on its Set up screen, and send the crash report when Emergence Native offers one.");
+                    + "\n\n" + T.t("Saves are kept per game and survive removing the game when you choose to keep them. Turn on a backup folder in Saves to copy every save by itself.")
+                    + "\n\n" + T.t("If it does not start, check the device line on its Set up screen, and send the crash report when Emergence Native offers one.");
             info(a, name, body);
         }
 
@@ -830,7 +848,7 @@ final class Screens {
             // The lit step looks like something to press, and on a short screen the button is below it, out of
             // sight: a touch on the step does what the button does.
             if (now != null) now.setOnClickListener(v -> go.performClick());
-            Kit.add(col, Kit.split(a.ui, a.wide, left, 1.25f, right, 1f, 44), -1, -2, 12);
+            Kit.add(col, Kit.split(a.ui, a.columns, left, 1.25f, right, 1f, 44), -1, -2, 12);
             return s[0];
         }
 
@@ -908,12 +926,15 @@ final class Screens {
                 sub.setPadding(0, Ui.dp(3), 0, 0);
                 name.addView(sub);
                 r.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+                // Sizes only for a game that has files to measure: a game not set up yet showed "Not reported" three
+                // times over, which read like something had gone wrong.
                 boolean present = st.state != Games.State.COMING;
-                if (present && a.wide) {
+                boolean measured = present && st.gameBytes >= 0;
+                if (measured && a.columns) {
                     r.addView(figure(T.t("Game files"), Games.size(st.gameBytes)));
                     r.addView(figure(T.t("Saves"), Games.size(st.saveBytes)));
                     r.addView(figure(T.t("Shader cache"), Games.size(st.cacheBytes)));
-                } else if (present) r.addView(Ui.text(a.ui, Games.size(st.gameBytes), 14, Ui.SECOND));
+                } else if (measured) r.addView(Ui.text(a.ui, Games.size(st.gameBytes), 14, Ui.SECOND));
                 r.addView(new Kit.Glyph(a.ui, Art.CHEVRON, Ui.MUTED), new LinearLayout.LayoutParams(Ui.dp(16), Ui.dp(16)));
                 r.setAlpha(present ? 1f : 0.7f);
                 r.setContentDescription(g.title + ", " + st.label());
@@ -1013,39 +1034,34 @@ final class Screens {
                     () -> { if (Prefs.get(a).getBoolean(Prefs.UI_SOUNDS, true)) UiFeedback.preview(a); }), -1, -2, 6);
             Kit.add(one, Kit.toggle(a.ui, T.t("Controller rumble"), T.t("A light rumble as you move and select in the menus"), Prefs.UI_RUMBLE, true,
                     () -> { if (Prefs.get(a).getBoolean(Prefs.UI_RUMBLE, true)) UiFeedback.preview(a); }), -1, -2, 6);
-            Kit.add(one, Kit.row(a.ui, null, T.t("Animation"), T.t("How smoothly the menus, scenes and embers move. 60 is smooth, 120 for screens that can; 30 and 15 are easier on the battery"), Ui.fps + " fps", v -> a.nextRate()), -1, -2, 6);
+            Kit.add(one, Kit.row(a.ui, null, T.t("Animation"), T.t("How smoothly the menus move. Lower is easier on the battery"), Ui.fps + " fps", v -> rateDialog(a)), -1, -2, 6);
             section(one, T.t("Graphics"), 20);
-            Kit.add(one, Kit.row(a.ui, null, T.t("Graphics quality"), T.t("High is the full picture. Medium and Low ease the load on the graphics chip. Recommended picks for this device. Used from the next game start"),
-                    Graphics.label(a), v -> { Graphics.next(a); a.refresh(); }), -1, -2, 8);
-            Kit.add(one, Kit.row(a.ui, null, T.t("Graphics driver"), T.t("Emergence is tuned for these games, and some fixes only work with it. Newer chips (Adreno 8xx) start on this device's own driver. If the picture is broken, try another choice or add a newer driver of your own. Used from the next game start"),
-                    Drivers.label(a), v -> { Drivers.next(a); a.refresh(); }), -1, -2, 6);
-            Kit.add(one, Kit.row(a.ui, null, Drivers.hasCustom(a) ? T.t("Replace your driver") : T.t("Add your own driver"),
-                    T.t("A driver zip made for Android emulators (a meta.json and a .so file)"), Drivers.hasCustom(a) ? Drivers.customName(a) : T.t("Choose"),
-                    v -> a.pickFile(uri -> new Thread(() -> {
-                        String err = Drivers.add(a, uri);
-                        a.runOnUiThread(() -> {
-                            android.widget.Toast.makeText(a, err == null ? T.t("Driver added. It is used from the next game start.") : err, android.widget.Toast.LENGTH_LONG).show();
-                            a.refresh();
-                        });
-                    }, "driver-add").start())), -1, -2, 6);
-            if (Drivers.hasCustom(a))
-                Kit.add(one, Kit.row(a.ui, null, T.t("Remove your driver"), T.t("Goes back to the recommended driver"), T.t("Remove"),
-                        v -> { Drivers.removeCustom(a); a.refresh(); }), -1, -2, 6);
+            Kit.add(one, Kit.row(a.ui, null, T.t("Graphics quality"), T.t("How much the games ask of the graphics chip"),
+                    Graphics.label(a), v -> qualityDialog(a)), -1, -2, 8);
+            Kit.add(one, Kit.row(a.ui, null, T.t("Graphics driver"), T.t("Which driver the games draw with. If the picture is broken, try another"),
+                    Drivers.label(a), v -> driverDialog(a)), -1, -2, 6);
             Kit.add(one, Kit.row(a.ui, null, T.t("Resolution"), T.t("Every game draws at its own 720p, as on the console"), T.t("Native"), null), -1, -2, 6);
             Kit.add(one, Kit.toggle(a.ui, T.t("Cinematic motion blur"), T.t("The games' own motion blur in cutscenes, never while you play. Used from the next start"),
                     Prefs.CINEMATIC_BLUR, false, null), -1, -2, 6);
             Kit.add(one, Kit.toggle(a.ui, T.t("Gears of War 2: faster picture"), T.t("Draws at about 70% and scales up: smoother in the heaviest scenes, a softer picture. Used from the next start"),
                     Prefs.GOW2_FAST, false, null), -1, -2, 6);
             section(one, T.t("While playing"), 20);
-            Kit.add(one, Kit.row(a.ui, null, T.t("Preview the in-game overlay"), T.t("Swings in over a game on the Home button or Back"), null, v -> previewOverlay(a, a.selected)), -1, -2, 8);
-            Kit.add(one, Kit.toggle(a.ui, T.t("Overlay on the right"), T.t("The in-game overlay swings in from the right edge instead of the left"), Prefs.OVERLAY_RIGHT, false, null), -1, -2, 6);
+            Kit.add(one, Kit.toggle(a.ui, T.t("Overlay on the right"), T.t("The in-game overlay swings in from the right edge instead of the left"), Prefs.OVERLAY_RIGHT, false, null), -1, -2, 8);
             Kit.add(one, Kit.row(a.ui, null, T.t("Clear shader cache"), T.t("For every game: the next start of each prepares its shaders again"), null,
                     v -> clearShadersDialog(a, null)), -1, -2, 6);
-            Kit.add(one, Kit.toggle(a.ui, T.t("Lower screen goes black"), T.t("Instead of the dimmed Emergence mark"), Prefs.LOWER_BLACK, false, null), -1, -2, 6);
-            Kit.add(one, Kit.toggle(a.ui, T.t("Always show session controls"), T.t("Keep Return, Controller and End session visible"), Prefs.LOWER_ALWAYS_CONTROLS, false, null), -1, -2, 6);
+            // Lower-screen choices only where there is a lower screen: on one screen they changed nothing.
+            final boolean second = a.dual || secondDisplay(a);
+            if (second) {
+                Kit.add(one, Kit.toggle(a.ui, T.t("Lower screen goes black"), T.t("Instead of the dimmed Emergence mark"), Prefs.LOWER_BLACK, false, null), -1, -2, 6);
+                Kit.add(one, Kit.toggle(a.ui, T.t("Always show session controls"), T.t("Keep Return, Controller and End session visible"), Prefs.LOWER_ALWAYS_CONTROLS, false, null), -1, -2, 6);
+            }
+            // The look-but-change-nothing rows together, apart from the settings (2026-12-08: they were mixed in).
+            section(one, T.t("Try it out"), 20);
+            Kit.add(one, Kit.row(a.ui, null, T.t("Preview the in-game overlay"), T.t("Swings in over a game on the Home button or Back"), null, v -> previewOverlay(a, a.selected)), -1, -2, 8);
             Kit.add(one, Kit.row(a.ui, null, T.t("Preview an achievement unlock"), T.t("The card and its sound, as they appear when you earn one"), null, v -> a.previewUnlock()), -1, -2, 6);
             Kit.add(one, Kit.row(a.ui, null, T.t("Preview an install"), T.t("A pretend install. Nothing is read or copied"), null, v -> a.previewInstall(a.selected)), -1, -2, 6);
-            Kit.add(one, Kit.row(a.ui, null, T.t("Preview the lower screen"), T.t("Shows on the second display when there is one"), null, v -> previewLower(a, a.selected, false)), -1, -2, 6);
+            if (second)
+                Kit.add(one, Kit.row(a.ui, null, T.t("Preview the lower screen"), T.t("Shows on the second display when there is one"), null, v -> previewLower(a, a.selected, false)), -1, -2, 6);
 
             section(two, T.t("Player"), 0);
             final String who = Prefs.cleanName(Prefs.get(a).getString(Prefs.PLAYER_NAME, ""));
@@ -1085,7 +1101,7 @@ final class Screens {
             Kit.add(two, Kit.row(a.ui, null, "Emergence Native", T.t("A home for native Android ports of four games you already own"), a.version(), null), -1, -2, 8);
             Kit.add(two, Kit.row(a.ui, null, T.t("Licences and credits"), T.t("GPL-3.0. Built on the rexglue SDK."), null,
                     v -> info(a, T.t("Licences and credits"), T.t("Emergence Native is free software under the GNU General Public License v3. It is built on the rexglue static recompilation SDK and Mesa's Turnip driver. It is an independent project and is not affiliated with or endorsed by the games' publisher. No game files are included."))), -1, -2, 6);
-            Kit.add(col, Kit.split(a.ui, a.wide, one, 1f, two, 1f, 28), -1, -2, 14);
+            Kit.add(col, Kit.split(a.ui, a.columns, one, 1f, two, 1f, 28), -1, -2, 14);
             return s[0];
         }
 
@@ -1107,7 +1123,27 @@ final class Screens {
 
     static void info(MainActivity a, String title, String body) {
         UiFeedback.error(a);
-        LinearLayout p = panel(a, null, title, body);
+        LinearLayout p = panel(a, null, title, null);
+        // The text scrolls inside the panel, so Close always stays on screen: a long one (the performance report,
+        // help on the short lower screen) pushed Close out of sight, cursor and all (2026-12-08). When it does not
+        // fit, the text takes the cursor too and the arrows scroll it; past its end the cursor goes on to Close.
+        final ScrollView scroll = new ScrollView(a.ui) {
+            @Override protected void onMeasure(int w, int h) {
+                android.graphics.Rect seen = new android.graphics.Rect();
+                getWindowVisibleDisplayFrame(seen);
+                int cap = Math.max(Ui.dp(120), seen.height() - Ui.dp(210));
+                if (View.MeasureSpec.getMode(h) != View.MeasureSpec.UNSPECIFIED) cap = Math.min(cap, View.MeasureSpec.getSize(h));
+                super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(cap, View.MeasureSpec.AT_MOST));
+            }
+        };
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setClipToPadding(true);
+        scroll.setVerticalFadingEdgeEnabled(true);
+        scroll.setFadingEdgeLength(Ui.dp(28));
+        scroll.setFocusable(false);
+        scroll.addView(Ui.text(a.ui, body, 15.5f, Ui.SECOND), new android.widget.FrameLayout.LayoutParams(-1, -2));
+        Kit.add(p, clipped(a, scroll), -1, -2, 10);
+        scroll.post(() -> { if (scroll.getChildCount() > 0 && scroll.getChildAt(0).getHeight() > scroll.getHeight()) scroll.setFocusable(true); });
         View ok = Kit.button(a.ui, T.t("Close"), Plate.SECONDARY, v -> a.closeDialog());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.topMargin = Ui.dp(20); lp.gravity = Gravity.END;
@@ -1188,12 +1224,21 @@ final class Screens {
         View send = Kit.button(a.ui, T.t("Send"), Plate.PRIMARY, v -> { if (onSend != null) onSend.run(); a.closeDialog(); });
         // All three on one line, Copy on the left: a separate line for it cost height the short lower screen does not
         // have. (Checked on the emulator at the Thor's lower-screen size.)
-        row.addView(copy);
-        View grow = new View(a.ui);
-        row.addView(grow, new LinearLayout.LayoutParams(0, 1, 1));
-        row.addView(skip);
-        row.addView(send);
-        Ui.margins(send, 10, 0, 0, 0);
+        if (a.dual || !a.columns) {
+            // Narrow: the three share the width. At their own widths they ran past the panel's left edge (2026-12-08).
+            row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1.6f));
+            row.addView(skip, new LinearLayout.LayoutParams(0, -2, 0.75f));
+            row.addView(send, new LinearLayout.LayoutParams(0, -2, 1f));
+            Ui.margins(skip, 8, 0, 0, 0);
+            Ui.margins(send, 8, 0, 0, 0);
+        } else {
+            row.addView(copy);
+            View grow = new View(a.ui);
+            row.addView(grow, new LinearLayout.LayoutParams(0, 1, 1));
+            row.addView(skip);
+            row.addView(send);
+            Ui.margins(send, 10, 0, 0, 0);
+        }
         Kit.add(p, row, -1, -2, 8);
         a.dialog(p, send);
     }
@@ -1245,15 +1290,108 @@ final class Screens {
     }
 
     /**
+     * The driver list: every choice on one screen with what it is for, the one in use marked, and adding, replacing
+     * or removing your own driver beside them. (It was a row that stepped to the next choice on every press, with
+     * nothing saying what came next: hard to steer with a controller, owner 2026-12-07.)
+     */
+    static void driverDialog(final MainActivity a) {
+        final String now = Drivers.chosen(a);
+        LinearLayout p = panel(a, null, T.t("Graphics driver"), T.t("Used from the next game start. Picture broken, or a game closes? Try another."));
+        LinearLayout list = Kit.column(a.ui);
+        list.setClipChildren(false);
+        View[] first = {null};
+        java.util.function.BiConsumer<View, Boolean> add = (row, current) -> {
+            Kit.add(list, row, -1, -2, first[0] == null ? 0 : 6);
+            if (first[0] == null || current) first[0] = row;
+        };
+        java.util.function.Function<String, View.OnClickListener> choose = d -> v -> {
+            Prefs.get(a).edit().putString(Prefs.DRIVER, d).apply();
+            a.closeDialog();
+            a.refresh();
+        };
+        String inUse = T.t("In use");
+        add.accept(Kit.row(a.ui, null, T.t("Recommended"), T.t("Picks for this device: ") + Drivers.name(a, Drivers.recommended(a)),
+                Drivers.AUTO.equals(now) ? inUse : null, choose.apply(Drivers.AUTO)), Drivers.AUTO.equals(now));
+        add.accept(Kit.row(a.ui, null, T.t("Emergence"), T.t("Tuned for these games; some fixes need it"),
+                Drivers.EMERGENCE.equals(now) ? inUse : null, choose.apply(Drivers.EMERGENCE)), Drivers.EMERGENCE.equals(now));
+        add.accept(Kit.row(a.ui, null, T.t("This device's own"), T.t("The device's own; best on Adreno 8xx"),
+                Drivers.DEVICE.equals(now) ? inUse : null, choose.apply(Drivers.DEVICE)), Drivers.DEVICE.equals(now));
+        if (Drivers.hasCustom(a)) {
+            add.accept(Kit.row(a.ui, null, Drivers.customName(a).isEmpty() ? T.t("Your driver") : Drivers.customName(a), T.t("The driver you added"),
+                    Drivers.CUSTOM.equals(now) ? inUse : null, choose.apply(Drivers.CUSTOM)), Drivers.CUSTOM.equals(now));
+        }
+        add.accept(Kit.row(a.ui, null, Drivers.hasCustom(a) ? T.t("Replace your driver") : T.t("Add your own driver"),
+                T.t("A zip made for Android emulators"), null, v -> {
+                    a.closeDialog();
+                    a.pickFile(uri -> new Thread(() -> {
+                        String err = Drivers.add(a, uri);
+                        a.runOnUiThread(() -> {
+                            android.widget.Toast.makeText(a, err == null ? T.t("Driver added and chosen. It is used from the next game start.") : err, android.widget.Toast.LENGTH_LONG).show();
+                            a.refresh();
+                        });
+                    }, "driver-add").start());
+                }), false);
+        if (Drivers.hasCustom(a)) {
+            add.accept(Kit.row(a.ui, null, T.t("Remove your driver"), T.t("Back to Recommended"), null, v -> {
+                Drivers.removeCustom(a);
+                a.closeDialog();
+                a.refresh();
+            }), false);
+        }
+        listInto(a, p, list);
+        a.dialog(p, first[0]);
+    }
+
+    /** Graphics quality as a list with what each level does, instead of a row that changes on every press. */
+    static void qualityDialog(final MainActivity a) {
+        final String now = Graphics.chosen(a);
+        LinearLayout p = panel(a, null, T.t("Graphics quality"), T.t("One setting for every game. Used from the next game start."));
+        LinearLayout list = Kit.column(a.ui);
+        list.setClipChildren(false);
+        View first = null;
+        String[][] levels = {
+                {Graphics.AUTO, T.t("Recommended"), T.t("Picks for this device: ") + Graphics.name(Graphics.recommended(a))},
+                {Graphics.HIGH, T.t("High"), T.t("The full picture, as the games were tested")},
+                {Graphics.MEDIUM, T.t("Medium"), T.t("Softer texture filtering, a lighter load")},
+                {Graphics.LOW, T.t("Low"), T.t("The lightest load, for older chips")}};
+        for (final String[] l : levels) {
+            View row = Kit.row(a.ui, null, l[1], l[2], l[0].equals(now) ? T.t("In use") : null, v -> {
+                Prefs.get(a).edit().putString(Prefs.GRAPHICS, l[0]).apply();
+                a.closeDialog();
+                a.refresh();
+            });
+            Kit.add(list, row, -1, -2, first == null ? 0 : 6);
+            if (first == null || l[0].equals(now)) first = row;
+        }
+        listInto(a, p, list);
+        a.dialog(p, first);
+    }
+
+    /** How smoothly the menus move, as a list. */
+    static void rateDialog(final MainActivity a) {
+        LinearLayout p = panel(a, null, T.t("Animation"), T.t("How smoothly the menus, scenes and embers move."));
+        LinearLayout list = Kit.column(a.ui);
+        list.setClipChildren(false);
+        View first = null;
+        int[] rates = {60, 120, 30, 15};
+        String[] notes = {T.t("Smooth. Right for most screens"), T.t("For screens that can show 120"), T.t("Easier on the battery"), T.t("Easiest on the battery")};
+        for (int i = 0; i < rates.length; i++) {
+            final int r = rates[i];
+            View row = Kit.row(a.ui, null, r + " fps", notes[i], r == Ui.fps ? T.t("In use") : null, v -> { a.closeDialog(); a.setRate(r); });
+            Kit.add(list, row, -1, -2, first == null ? 0 : 6);
+            if (first == null || r == Ui.fps) first = row;
+        }
+        listInto(a, p, list);
+        a.dialog(p, first);
+    }
+
+    /**
      * The language list: every language Emergence Native speaks, plus any other an installed game has. Each
      * is shown in its own name. Choosing one restarts the app, which takes a moment and loses nothing.
      */
     static void languageDialog(final MainActivity a) {
         final String now = T.chosen(a);
         LinearLayout p = panel(a, null, T.t("Language"), T.t("Emergence Native restarts to change it. A game uses it the next time it starts, when its copy has that language."));
-        ScrollView scroll = new ScrollView(a.ui);
-        scroll.setVerticalScrollBarEnabled(false);
-        scroll.setClipToPadding(false);
         LinearLayout list = Kit.column(a.ui);
         list.setClipChildren(false);
         View first = null;
@@ -1266,13 +1404,45 @@ final class Screens {
             Kit.add(list, row, -1, -2, first == null ? 0 : 6);
             if (first == null || tag.equals(now)) first = row;
         }
-        scroll.addView(list, new android.widget.FrameLayout.LayoutParams(-1, -2));
-        // Rows outside the list's own box must not show through the panel (dialogs draw unclipped for the focus ring).
-        scroll.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> v.setClipBounds(new android.graphics.Rect(0, 0, r - l, b - t)));
-        // Room for a few rows; the rest scrolls. A short screen must still show the title and Close.
-        Kit.add(p, scroll, -1, Ui.dp(Math.max(130, Math.min(300, a.getResources().getConfiguration().screenHeightDp - 300))), 14);
-        Kit.add(p, Kit.button(a.ui, T.t("Close"), Plate.SECONDARY, v -> a.closeDialog()), -1, Ui.dp(50), 10);
+        listInto(a, p, list);
         a.dialog(p, first);
+    }
+
+    /**
+     * A dialog's list of choices, then Close. The list takes the height the screen has left (every row on a tall
+     * screen, as many as fit on a phone held sideways) and fades at an edge that has more rows beyond it, so a
+     * player can see there is more to scroll to.
+     */
+    /**
+     * A scroll view inside a frame that clips it. Dialog panels draw unclipped, and a scroll view without padding does
+     * not clip itself, so its rows showed over the dialog's title once scrolled (seen with GPU drawing, 2026-12-08).
+     * The cursor ring is on its own layer above the dialogs, so nothing in the list needs to spill out.
+     */
+    static View clipped(MainActivity a, ScrollView scroll) {
+        android.widget.FrameLayout f = new android.widget.FrameLayout(a.ui);
+        f.setClipChildren(true);
+        f.addView(scroll, new android.widget.FrameLayout.LayoutParams(-1, -2));
+        return f;
+    }
+
+    static void listInto(MainActivity a, LinearLayout p, LinearLayout list) {
+        final int reserved = Ui.dp(262);   // the panel's title, a two-line note, Close and the margins round it
+        ScrollView scroll = new ScrollView(a.ui) {
+            @Override protected void onMeasure(int w, int h) {
+                android.graphics.Rect seen = new android.graphics.Rect();
+                getWindowVisibleDisplayFrame(seen);
+                int cap = Math.max(Ui.dp(120), seen.height() - reserved);
+                if (View.MeasureSpec.getMode(h) != View.MeasureSpec.UNSPECIFIED) cap = Math.min(cap, View.MeasureSpec.getSize(h));
+                super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(cap, View.MeasureSpec.AT_MOST));
+            }
+        };
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setClipToPadding(true);   // the visible window clips the rows; the cursor ring has its own layer
+        scroll.setVerticalFadingEdgeEnabled(true);
+        scroll.setFadingEdgeLength(Ui.dp(28));
+        scroll.addView(list, new android.widget.FrameLayout.LayoutParams(-1, -2));
+        Kit.add(p, clipped(a, scroll), -1, -2, 14);
+        Kit.add(p, Kit.button(a.ui, T.t("Close"), Plate.SECONDARY, v -> a.closeDialog()), -1, Ui.dp(50), 10);
     }
 
     /** Removing a game: say exactly what goes and what stays, keep the safe choice under the cursor. */
@@ -1376,6 +1546,12 @@ final class Screens {
     }
 
     /** Opens the lower-screen surface on the second display when there is one, otherwise on this one. */
+    /** A second display the lower screen can show on (a dual-screen handheld, or one plugged in). */
+    static boolean secondDisplay(MainActivity a) {
+        android.hardware.display.DisplayManager dm = a.getSystemService(android.hardware.display.DisplayManager.class);
+        return dm != null && dm.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION).length > 0;
+    }
+
     static void previewLower(MainActivity a, Games.Game g, boolean panel) {
         android.content.Intent in = new android.content.Intent(a, LowerScreenActivity.class)
                 .putExtra("game", g.id).putExtra("panel", panel).putExtra("preview", true);

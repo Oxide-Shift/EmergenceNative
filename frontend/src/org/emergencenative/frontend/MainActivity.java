@@ -36,7 +36,7 @@ public final class MainActivity extends Activity {
     Reports reports;
     Games.Game selected;
     BreachView breach;
-    boolean wide, dual;
+    boolean wide, dual, columns;
     /** Context for every control: the lower screen's on a dual-screen device, this activity otherwise. */
     Context ui;
 
@@ -285,6 +285,9 @@ public final class MainActivity extends Activity {
             catch (RuntimeException e) { deck = null; ui = this; }
         }
         wide = !dual && getResources().getConfiguration().screenWidthDp >= 600;
+        // Pages split into two columns only with room for both: at 620 dp beside the rail each column was so narrow
+        // that a one-line note wrapped to five or six lines. Narrower wide screens get one easy column.
+        columns = wide && getResources().getConfiguration().screenWidthDp >= 840;
 
         root = new FrameLayout(this);
         breach = new BreachView(this);
@@ -350,10 +353,13 @@ public final class MainActivity extends Activity {
         nav.setGravity(wide ? Gravity.CENTER_HORIZONTAL : Gravity.CENTER);
         String[] names = {T.t("Library"), T.t("Achievements"), T.t("Storage"), T.t("Settings")};
         String[] glyphs = {Art.LIBRARY, Art.TROPHY, Art.STORAGE, Art.SETTINGS};
+        // A phone held sideways is about 410 dp tall: the full rail (about 470 dp) put the music switch off the
+        // bottom of the screen. Short screens get a tighter rail with every control on it.
+        final boolean shortRail = wide && ui.getResources().getConfiguration().screenHeightDp < 500;
         if (wide) {
             Kit.Seal mark = new Kit.Seal(ui, Art.TALONS, Ui.BLOOD);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44));
-            lp.topMargin = Ui.dp(18); lp.bottomMargin = Ui.dp(22);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(shortRail ? 38 : 44), Ui.dp(shortRail ? 38 : 44));
+            lp.topMargin = Ui.dp(shortRail ? 10 : 18); lp.bottomMargin = Ui.dp(shortRail ? 10 : 22);
             nav.addView(mark, lp);
         }
         for (int i = 0; i < tabs.length; i++) {
@@ -391,7 +397,7 @@ public final class MainActivity extends Activity {
             }
             Kit.pressable(item);
             item.setOnClickListener(v -> tab(index));
-            nav.addView(item, wide ? new LinearLayout.LayoutParams(-1, Ui.dp(74)) : new LinearLayout.LayoutParams(0, -1, 1));
+            nav.addView(item, wide ? new LinearLayout.LayoutParams(-1, Ui.dp(shortRail ? 66 : 74)) : new LinearLayout.LayoutParams(0, -1, 1));
             tabs[i] = item;
             tabLabels[i] = t;
         }
@@ -414,10 +420,10 @@ public final class MainActivity extends Activity {
         note.addView(musicOff, new FrameLayout.LayoutParams(Ui.dp(22), Ui.dp(22), Gravity.CENTER));
         Kit.pressable(note);
         note.setOnClickListener(v -> toggleMusic());
-        nav.addView(note, wide ? new LinearLayout.LayoutParams(-1, Ui.dp(58)) : new LinearLayout.LayoutParams(Ui.dp(66), -1));
+        nav.addView(note, wide ? new LinearLayout.LayoutParams(-1, Ui.dp(shortRail ? 50 : 58)) : new LinearLayout.LayoutParams(Ui.dp(66), -1));
         musicItem = note;
         musicGlyph();
-        if (wide) {
+        if (wide && !shortRail) {
             View grow = new View(ui);
             nav.addView(grow, new LinearLayout.LayoutParams(1, 0, 1));
             TextView v = Ui.medium(ui, version(), 11, Ui.DIVIDER);
@@ -440,9 +446,11 @@ public final class MainActivity extends Activity {
         // A page scrolled up under the line: it takes its dark plate, so the rows passing beneath never show through
         // the clock and the battery. At the top of the page the line sits bare again.
         shell.getViewTreeObserver().addOnScrollChangedListener(this::stripPlate);
-        shell.addView(new Kit.FocusRing(ui), Kit.fill());
         dialogs = new FrameLayout(ui);
         shell.addView(dialogs, Kit.fill());
+        // The cursor goes above the dialog layer: under it, a dialog's rows took the cursor with no ring to show
+        // where it was, and a controller player could not tell what A would press (2026-12-08).
+        shell.addView(new Kit.FocusRing(ui), Kit.fill());
 
         // The now-playing card: a corner of the upper screen (or of the one screen), under the lights-down veil.
         // With the rail along the foot of the stage, the card comes in from the right and rests just above the
@@ -914,7 +922,17 @@ public final class MainActivity extends Activity {
         }
         s.entered(old == null);
         // Keep the cursor on the rail while the player is walking along it; otherwise land on the screen's main action.
-        v.post(() -> { if (dialogs.getChildCount() == 0 && !(nav.hasFocus() && top)) s.focus(); });
+        // On the rail the cursor follows the open section (L1/R1 used to leave it on the tab it started from), and
+        // a page without a main action still takes the cursor, so it never stays on the page that is going away.
+        v.post(() -> {
+            if (dialogs.getChildCount() > 0) return;
+            if (nav.hasFocus() && top) { if (!tabs[tab].hasFocus()) tabs[tab].requestFocus(); return; }
+            s.focus();
+            View f = uiFocus();
+            if (!v.isInTouchMode() && (f == null || (old != null && isInside(f, old)))) {
+                if (!v.requestFocus(View.FOCUS_DOWN) && top) tabs[tab].requestFocus();
+            }
+        });
     }
 
     boolean back() {
@@ -1146,8 +1164,9 @@ public final class MainActivity extends Activity {
     // ---- Player name and animation rate ----
 
     /** 15, 30, 60, 120 and round again. Takes effect at once on both screens. */
-    void nextRate() {
-        int next = Ui.fps == 60 ? 120 : Ui.fps == 120 ? 15 : Ui.fps == 15 ? 30 : 60;
+    void nextRate() { setRate(Ui.fps == 60 ? 120 : Ui.fps == 120 ? 15 : Ui.fps == 15 ? 30 : 60); }
+
+    void setRate(int next) {
         Prefs.get(this).edit().putInt(Prefs.ANIM_FPS, next).apply();
         Ui.fps = next;
         Ui.calm(getWindow());
@@ -1431,13 +1450,26 @@ public final class MainActivity extends Activity {
         // a long page must not throw them back to the top.
         final android.widget.ScrollView was = scroller(old);
         final int at = was == null ? 0 : was.getScrollY();
+        // The controller's cursor stays on the same control too (counted among the page's controls), instead of
+        // going back to the top of the page after every change.
+        int cursor = -1;
+        View had = uiFocus();
+        if (old != null && had != null && !had.isInTouchMode() && isInside(had, old)) cursor = old.getFocusables(View.FOCUS_FORWARD).indexOf(had);
+        final int keep = cursor;
         final View fresh = s.view();
         host.addView(fresh, Kit.fill());
         if (old != null) host.removeView(old);
         if (dual) stage(selected, games.status(selected), false);
         scene(s);
         s.entered(false);
-        if (at > 0) fresh.post(() -> { android.widget.ScrollView now = scroller(fresh); if (now != null) now.scrollTo(0, at); });
+        if (at > 0 || keep >= 0) fresh.post(() -> {
+            android.widget.ScrollView now = scroller(fresh);
+            if (now != null && at > 0) now.scrollTo(0, at);
+            if (keep >= 0) {   // refused by itself while a dialog still holds the cursor
+                java.util.ArrayList<View> all = fresh.getFocusables(View.FOCUS_FORWARD);
+                if (keep < all.size()) all.get(keep).requestFocus();
+            }
+        });
     }
 
     /**
@@ -1806,6 +1838,11 @@ public final class MainActivity extends Activity {
         else if (!stack.isEmpty()) stack.get(stack.size() - 1).focus();
     }
 
+    private static boolean isInside(View v, View root) {
+        for (android.view.ViewParent p = v.getParent(); p != null; p = p.getParent()) if (p == root) return true;
+        return false;
+    }
+
     // ---- Dialog layer ----
 
     void dialog(View panel, View focus) {
@@ -1817,7 +1854,9 @@ public final class MainActivity extends Activity {
                 ui.getResources().getDisplayMetrics().widthPixels - Ui.dp(32)), -2, Gravity.CENTER);
         panel.setClickable(true);
         scrim.addView(panel, lp);
+        scrim.setTag(uiFocus());   // where the cursor goes back to when the dialog closes
         dialogs.addView(scrim, Kit.fill());
+        if (card != null) card.away();   // the music card lives above the dialog layer and would cover the panel
         UiFeedback.dialog(this);
         host.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         nav.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
@@ -1839,7 +1878,10 @@ public final class MainActivity extends Activity {
             nav.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         }
         scrim.animate().alpha(0).setDuration(Ui.ms(140)).withEndAction(() -> dialogs.removeView(scrim)).start();
-        home();
+        // Back on the control that opened the dialog (a controller player lost their place when it went to the
+        // top of the page); the page's own first control if that one has gone.
+        View back = scrim.getTag() instanceof View ? (View) scrim.getTag() : null;
+        if (back == null || !back.isAttachedToWindow() || !back.isShown() || !back.requestFocus()) home();
     }
 
     // ---- Controller: A selects, B goes back, LB/RB change section ----
