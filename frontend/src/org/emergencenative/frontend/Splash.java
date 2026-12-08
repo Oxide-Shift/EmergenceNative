@@ -64,13 +64,31 @@ final class Splash {
                 T.t("The Sires found at New Hope Research Facility were what remained of COG experiments on people, decades before Emergence Day."),
                 T.t("Imulsion is not just fuel. It is a living organism, and its spread into Locust and human bodies created the Lambent."),
                 T.t("To flood the Locust's tunnels, the COG sank Jacinto, its last stronghold, into the Hollow."),
-                T.t("Adam Fenix's device on Azura destroyed all Imulsion, the Lambent and the Locust with it. He was infected himself, so it killed him too."),
+                T.t("Adam Fenix's device on Azura destroyed all Imulsion, the Lambent and the Locust with it. He was infected himself, so it killed him too. Not every Locust was gone: 25 years later they returned as the Swarm."),
                 T.t("Before he was a Gear, Augustus Cole was a Thrashball star for the Cougars."),
                 T.t("Judgment is told as testimony: Kilo Squad on trial for firing an experimental Lightmass Missile without orders."),
                 T.t("Queen Myrrah looks entirely human, and she knew Adam Fenix long before the war."),
                 T.t("The Retro Lancer is the Pendulum Wars rifle that came before the chainsaw Lancer. Its bayonet charge dates from that war."),
                 T.t("Dom searched Locust prisons for years for his wife Maria, taken in the chaos after Emergence Day."),
-                T.t("The Riftworm swallowed whole cities, Ilima among them. Delta stopped it from the inside by cutting through its hearts.")};
+                T.t("The Riftworm swallowed whole cities, Ilima among them. Delta stopped it from the inside by cutting through its hearts."),
+                // From the books and comics, and after the trilogy.
+                T.t("Before Emergence Day, Vold RAAM led the Bloodied Vanguard against the Lambent in the Hollow. In the comic The Rise of RAAM, he went around Uzil Sraak, his own general, to tell Queen Myrrah the war was being lost."),
+                T.t("Myrrah rewarded RAAM by making him Uzil, the Horde's highest general, and demoted Sraak to RAAM's old rank of Vold. RAAM had started out as a common Drone."),
+                T.t("Skorge trained as a Kantus acolyte under Ketor Vrol. When Vrol died, Skorge became Ketor himself: High Priest of the Trinity of Worms."),
+                T.t("RAAM chose Skorge as his successor. As Ketor and Uzil at once, Skorge was the first Locust to hold the Horde's highest religious and military ranks together: its pope and its commander in one."),
+                T.t("Michael Barrick first appeared in the comics as the lone survivor of a squad lost in the Pirnah Badlands. He returned in Gears 3's RAAM's Shadow, evacuating Ilima with Zeta Squad."),
+                T.t("Alex Brand was put into the COG's birthing program and abused there for years. When she was declared barren, she was sent to boot camp at eighteen and became a front-line Gear."),
+                T.t("During the Locust War, the COG expected every fertile woman to bear children for the war effort. Women found unable to conceive were sent to other war work, including combat."),
+                T.t("After the war, Mina Jinn ran a fertility program for women who could not conceive. Anya, by then First Minister, volunteered, and JD Fenix was born."),
+                T.t("Anya Stroud became First Minister of the rebuilt COG. She died when JD was six; Gears 5 hints it was complications from trying for a second child."),
+                T.t("Sofia Hendrik was training as an Onyx Guard cadet when the Locust hit Halvo Bay. In Aftermath, Paduk tells Baird and Cole she was taken by rogue Gears, and hints that they assaulted and killed her."),
+                T.t("Damon Baird went on to build the DeeBee robots that keep order in the cities of Gears 4. The name comes from his initials."),
+                T.t("The Locust bodies left after Azura sealed themselves in cocoons the COG could not destroy, so it buried them by the thousands."),
+                T.t("At Aspho Point, the COG raided a UIR research base and came away with the plans for the Hammer of Dawn, the weapon that decided the Pendulum Wars."),
+                T.t("Carlos Santiago, Dom's older brother, died at Aspho Fields. Marcus won the Embry Star there, and for years would not tell Dom how Carlos died."),
+                T.t("Major Helena Stroud, Anya's mother, was also killed at Aspho Fields."),
+                T.t("When Marcus left his post during the fall of Ephyra, the position he was meant to hold was lost. Hoffman pushed for his court-martial and held it against him for years."),
+                T.t("Marcus went to prison for a father who was still alive: the Onyx Guard had pulled Adam Fenix from the rubble and hidden him on Azura.")};
     }
 
     final Bitmap bg, logo;

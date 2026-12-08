@@ -1,0 +1,50 @@
+Subject: Leave EN_TU_FLUSH out on Adreno 6xx
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-08. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 3's pack line sets EN_TU_FLUSH=0x1 (extra cache flushes in our Turnip at every flush
+ point, the cure for the stalk's black geometry), tested on A7xx only. Players with an Adreno 650
+ (SM8250, Retroid Pocket 5) get a black Gears 3 menu on our driver while it is drawn (388 draws,
+ GPU 88%, 30 fps); the device's own driver shows it. Gears 3 is the only game whose line adds the
+ flush; the others run with TU_DEBUG=sysmem alone. On Android, before the device is made, a
+ Qualcomm GPU named "Adreno (TM) 6.." has EN_TU_FLUSH removed from the environment (Turnip reads it
+ at its first flush, later), logged once. EN_TU_FLUSH_A6XX=1 keeps it for tests. A7xx and A8xx,
+ other GPUs and runs without the variable: unchanged.
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_device.cpp b/src/gpu/xenos/host/vulkan/vulkan_device.cpp
+--- a/src/gpu/xenos/host/vulkan/vulkan_device.cpp
++++ b/src/gpu/xenos/host/vulkan/vulkan_device.cpp
+@@ -10,8 +10,10 @@
+  */
+ 
+ #include <algorithm>
++#include <cstdlib>
+ #include <cstring>
+ #include <string>
++#include <string_view>
+ #include <unordered_map>
+ #include <vector>
+ 
+@@ -495,6 +497,23 @@
+       std::string_view{properties.deviceName}, VK_VERSION_MAJOR(properties.apiVersion),
+       VK_VERSION_MINOR(properties.apiVersion), VK_VERSION_PATCH(properties.apiVersion),
+       properties.vendorID, properties.deviceID, properties.driverVersion);
++#if REX_PLATFORM_ANDROID
++  // EN_TU_FLUSH (a mask of extra cache flushes in our Turnip, which reads it at its first flush,
++  // after this) was tested on A7xx only. On an Adreno 650 with it, Gears 3's menu stayed black
++  // while drawn (players' reports, 2026-12-08). Adreno 6xx: left out, unless EN_TU_FLUSH_A6XX=1.
++  if (properties.vendorID == 0x5143 && std::getenv("EN_TU_FLUSH") &&
++      std::string_view{properties.deviceName}.find("Adreno (TM) 6") != std::string_view::npos) {
++    const char* keep = std::getenv("EN_TU_FLUSH_A6XX");
++    if (keep && keep[0] == '1') {
++      REXUI_INFO("EN_TU_FLUSH={} kept on an Adreno 6xx (EN_TU_FLUSH_A6XX=1)",
++                 std::getenv("EN_TU_FLUSH"));
++    } else {
++      REXUI_INFO("EN_TU_FLUSH={} left out on an Adreno 6xx (tested on A7xx only)",
++                 std::getenv("EN_TU_FLUSH"));
++      unsetenv("EN_TU_FLUSH");
++    }
++  }
++#endif
+   if (unclamped_api_version != properties.apiVersion) {
+     REXUI_INFO(
+         "Device supports Vulkan API {}.{}.{}, but the used version is limited "

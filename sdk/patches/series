@@ -182,3 +182,6 @@
 0183-selected-driver-device-probe.patch
 0184-stock-driver-safe-mode.patch
 0185-audio-output-restart-opensles-fallback.patch
+0186-vertex-fetch-format-name-guard.patch
+0187-host-memory-limits-on-failure.patch
+0188-tu-flush-off-on-a6xx.patch

@@ -202,7 +202,7 @@ final class PlayerReport {
         File launcher = c.getExternalFilesDir("logs");
         if (launcher != null) attach(files, "launcher_log", tail(new File(launcher, "launcher.log"), 256 << 10), player);
         attach(files, "logcat", logcat(), player);
-        if (trace != null && trace.length > 0) attach(files, "trace", trace, player);
+        if (trace != null && trace.length > 0) attach(files, "trace", trace, player, true);
 
         JSONObject body = new JSONObject()
                 .put("id", UUID.randomUUID().toString())
@@ -222,7 +222,8 @@ final class PlayerReport {
     static JSONObject forCrash(Context c, Reports reports, String game, String crashId) throws JSONException {
         byte[] trace = null;
         File f = traceFile(c, crashId);
-        if (f.isFile()) trace = tail(f, TRACE_MAX);
+        // Whole, never cut at a line break like a log: keepTrace already caps it, and a cut protobuf can't be read.
+        if (f.isFile()) try { trace = java.nio.file.Files.readAllBytes(f.toPath()); } catch (IOException ignored) {}
         return build(c, reports, game, "crash", "", crashId, trace);
     }
 
@@ -431,15 +432,36 @@ final class PlayerReport {
 
     /** gzip, then base64, with the player's name taken out first. */
     private static void attach(JSONObject files, String name, byte[] raw, String player) throws JSONException {
+        attach(files, name, raw, player, false);
+    }
+
+    /**
+     * {@code binary}: Android's native tombstone is a protobuf, not text. Turning it into a String replaced every
+     * byte that is not UTF-8 with U+FFFD, and only its strings could still be read (a POCO report, 2026-12-08). For
+     * binary data the player's name is masked byte for byte with the same number of '*', so every length in it stays right.
+     */
+    private static void attach(JSONObject files, String name, byte[] raw, String player, boolean binary) throws JSONException {
         if (raw == null || raw.length == 0) return;
         if (player != null && player.length() >= 3) {
-            String s = new String(raw, StandardCharsets.UTF_8).replace(player, "<player>");
-            raw = s.getBytes(StandardCharsets.UTF_8);
+            if (binary) raw = mask(raw, player.getBytes(StandardCharsets.UTF_8));
+            else raw = new String(raw, StandardCharsets.UTF_8).replace(player, "<player>").getBytes(StandardCharsets.UTF_8);
         }
         ByteArrayOutputStream z = new ByteArrayOutputStream();
         try (GZIPOutputStream g = new GZIPOutputStream(z)) { g.write(raw); } catch (IOException e) { return; }
         files.put(name, android.util.Base64.encodeToString(z.toByteArray(), android.util.Base64.NO_WRAP));
         files.put(name + "_bytes", raw.length);
+    }
+
+    /** A copy of {@code b} with every occurrence of {@code what} overwritten by as many '*'. */
+    static byte[] mask(byte[] b, byte[] what) {
+        byte[] out = b.clone();
+        outer:
+        for (int i = 0; i + what.length <= out.length; i++) {
+            for (int j = 0; j < what.length; j++) if (out[i + j] != what[j]) continue outer;
+            Arrays.fill(out, i, i + what.length, (byte) '*');
+            i += what.length - 1;
+        }
+        return out;
     }
 
     /** Free text kept readable in any language; only control characters (other than line breaks) are removed. */

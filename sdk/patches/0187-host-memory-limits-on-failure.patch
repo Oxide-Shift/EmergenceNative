@@ -1,0 +1,278 @@
+Subject: Log the process's memory limits when a host allocation fails (Linux, Android)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-08. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: A player's Gears 3 (Adreno 830, Android 16) aborted twice in a cinematic: Scudo
+ "internal map failure", and before it "mprotect(..., 0x10000, 3) failed with Out of memory
+ (12)", with an audio thread that could not be created. The tombstone showed about 9,300 memory
+ areas, far below the usual limit, so the cause (map limit, commit limit or the app's memory
+ cgroup) cannot be told from it. memory::LogHostMemoryLimits(why) logs one line with the memory
+ area count against vm.max_map_count, VmSize, VmRSS, VmSwap, Threads, the overcommit mode and
+ the memory cgroup's current, max, peak and events. It runs only on a failure (mmap or mprotect
+ with ENOMEM, and the audio device that did not reopen), at most three times per process, and
+ does nothing on Windows. No work when nothing fails.
+ Test switch (Android): EN_MEM_LIMITS_EVERY=<seconds> logs the same line (info) every so many seconds
+ from a thread of its own, for a baseline; unset, one getenv at start and no thread.
+diff --git a/include/rex/memory/virtual_memory.h b/include/rex/memory/virtual_memory.h
+--- a/include/rex/memory/virtual_memory.h
++++ b/include/rex/memory/virtual_memory.h
+@@ -95,6 +95,16 @@
+  */
+ REX_API bool Protect(void* base_address, size_t length, PageAccess access,
+                      PageAccess* out_old_access = nullptr);
++
++/**
++ * Logs what limits host allocations at the moment one failed: the process's memory areas against
++ * the system's maximum, its sizes and threads, the overcommit mode and its memory cgroup's usage,
++ * limit and events (Linux and Android; nothing elsewhere). Only for failure paths: it reads files,
++ * and logs at most three times per process.
++ *
++ * @param why What failed, for the log line.
++ */
++REX_API void LogHostMemoryLimits(std::string_view why);
+ 
+ /**
+  * Returns the access rights of the region that holds an address.
+diff --git a/src/base/memory_posix.cpp b/src/base/memory_posix.cpp
+--- a/src/base/memory_posix.cpp
++++ b/src/base/memory_posix.cpp
+@@ -11,17 +11,22 @@
+  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
+  */
+ 
++#include <algorithm>
+ #include <array>
++#include <atomic>
+ #include <cerrno>
+ #include <cstddef>
+ #include <cstdio>
+ #include <cstring>
+ #include <functional>
+ #include <charconv>
++#include <chrono>
++#include <cstdlib>
+ #include <format>
+ #include <random>
+ #include <string>
+ #include <string_view>
++#include <thread>
+ 
+ #include <fcntl.h>
+ #include <signal.h>
+@@ -95,6 +100,9 @@
+ static void* libandroid_;
+ // Android API 26 and later.
+ static int (*android_ASharedMemory_create_)(const char* name, size_t size);
++namespace {
++void StartHostMemoryLimitsWatch();
++}  // namespace
+ 
+ void AndroidInitialize() {
+   if (rex::GetAndroidAPILevel() >= 26) {
+@@ -106,6 +114,7 @@
+       REX_ASSERT(android_ASharedMemory_create_ != nullptr);
+     }
+   }
++  StartHostMemoryLimitsWatch();
+ }
+ 
+ void AndroidShutdown() {
+@@ -225,12 +234,21 @@
+ 
+ #if REX_PLATFORM_LINUX
+   if (allocation_type != AllocationType::kReserve && IsRangeFullyMapped(base_address, length)) {
+-    return mprotect(base_address, length, prot_requested) == 0 ? base_address : nullptr;
+-  }
+-#endif
+-
+-  void* result = detail::AcceptFixedMapping(base_address, length,
+-                                            mmap(base_address, length, prot_initial, flags, -1, 0));
++    if (mprotect(base_address, length, prot_requested) == 0) {
++      return base_address;
++    }
++    if (errno == ENOMEM) {
++      LogHostMemoryLimits("commit");
++    }
++    return nullptr;
++  }
++#endif
++
++  void* mapped = mmap(base_address, length, prot_initial, flags, -1, 0);
++  if (mapped == MAP_FAILED && errno == ENOMEM) {
++    LogHostMemoryLimits("mmap");
++  }
++  void* result = detail::AcceptFixedMapping(base_address, length, mapped);
+   return result != MAP_FAILED ? result : nullptr;
+ }
+ 
+@@ -278,11 +296,136 @@
+   const int prot = ToPosixProtectFlags(access);
+   int ret = mprotect(base_address, length, prot);
+   if (ret != 0) {
++    const int error = errno;
+     REXSYS_ERROR("mprotect({}, 0x{:X}, {}) failed with {} ({})", base_address, length, prot,
+-                 strerror(errno), errno);
++                 strerror(error), error);
++    if (error == ENOMEM) {
++      LogHostMemoryLimits("mprotect");
++    }
+   }
+   return ret == 0;
+ }
++
++namespace {
++
++// A small file read whole ("" when it cannot be read; SELinux may refuse some).
++std::string ReadSmallFile(const char* path, size_t limit = 8192) {
++  std::string text;
++  if (FILE* f = std::fopen(path, "re")) {
++    char buffer[1024];
++    size_t got;
++    while (text.size() < limit && (got = std::fread(buffer, 1, sizeof(buffer), f)) > 0) {
++      text.append(buffer, got);
++    }
++    std::fclose(f);
++  }
++  while (!text.empty() && (text.back() == '\n' || text.back() == ' ')) {
++    text.pop_back();
++  }
++  return text;
++}
++
++// The value of one "Key:   value" line of a /proc status file.
++std::string StatusValue(std::string_view status, std::string_view key) {
++  for (size_t at = 0; at < status.size();) {
++    const size_t end = std::min(status.find('\n', at), status.size());
++    std::string_view line = status.substr(at, end - at);
++    if (line.size() > key.size() && line.substr(0, key.size()) == key &&
++        line[key.size()] == ':') {
++      line.remove_prefix(key.size() + 1);
++      while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) {
++        line.remove_prefix(1);
++      }
++      return std::string(line);
++    }
++    at = end + 1;
++  }
++  return "?";
++}
++
++}  // namespace
++
++#if REX_PLATFORM_LINUX
++namespace {
++
++void LogHostMemoryLimitsLine(std::string_view why, bool failed) {
++  size_t areas = 0;
++  if (FILE* f = std::fopen("/proc/self/maps", "re")) {
++    char buffer[16384];
++    size_t got;
++    while ((got = std::fread(buffer, 1, sizeof(buffer), f)) > 0) {
++      areas += static_cast<size_t>(std::count(buffer, buffer + got, '\n'));
++    }
++    std::fclose(f);
++  }
++  const std::string status = ReadSmallFile("/proc/self/status");
++  std::string cgroup_path;
++  const std::string cgroups = ReadSmallFile("/proc/self/cgroup");
++  for (size_t at = 0; at < cgroups.size();) {
++    const size_t end = std::min(cgroups.find('\n', at), cgroups.size());
++    const std::string_view line(cgroups.data() + at, end - at);
++    if (line.substr(0, 3) == "0::") {
++      cgroup_path = std::string(line.substr(3));
++    }
++    at = end + 1;
++  }
++  auto cgroup_file = [&](const char* name) {
++    if (cgroup_path.empty()) {
++      return std::string("?");
++    }
++    std::string text = ReadSmallFile(("/sys/fs/cgroup" + cgroup_path + "/" + name).c_str(), 512);
++    std::replace(text.begin(), text.end(), '\n', ' ');
++    return text.empty() ? std::string("?") : text;
++  };
++  const std::string line = std::format(
++      "memory areas {} of max {}; VmSize {}, VmRSS {}, VmSwap {}, threads {}; overcommit mode {}; "
++      "cgroup '{}' current {}, max {}, peak {}, events [{}]",
++      areas, ReadSmallFile("/proc/sys/vm/max_map_count"), StatusValue(status, "VmSize"),
++      StatusValue(status, "VmRSS"), StatusValue(status, "VmSwap"),
++      StatusValue(status, "Threads"), ReadSmallFile("/proc/sys/vm/overcommit_memory"),
++      cgroup_path, cgroup_file("memory.current"), cgroup_file("memory.max"),
++      cgroup_file("memory.peak"), cgroup_file("memory.events"));
++  if (failed) {
++    REXSYS_ERROR("host memory at a failed {}: {}", why, line);
++  } else {
++    REXSYS_INFO("host memory {}: {}", why, line);
++  }
++}
++
++}  // namespace
++#endif
++
++void LogHostMemoryLimits(std::string_view why) {
++#if REX_PLATFORM_LINUX
++  static std::atomic<int> logged{0};
++  if (logged.fetch_add(1) >= 3) {
++    return;
++  }
++  LogHostMemoryLimitsLine(why, true);
++#else
++  (void)why;
++#endif
++}
++
++#if REX_PLATFORM_ANDROID
++namespace {
++// Test switch EN_MEM_LIMITS_EVERY=<seconds>: the same line every so many seconds from a thread of
++// its own, for a baseline to compare a failure with. Unset: one getenv at start, no thread.
++void StartHostMemoryLimitsWatch() {
++  const char* every = std::getenv("EN_MEM_LIMITS_EVERY");
++  const int seconds = every ? std::atoi(every) : 0;
++  if (seconds <= 0) {
++    return;
++  }
++  std::thread([seconds] {
++    for (unsigned tick = 1;; ++tick) {
++      std::this_thread::sleep_for(std::chrono::seconds(seconds));
++      LogHostMemoryLimitsLine(std::format("check {} ({} s)", tick, tick * seconds), false);
++    }
++  }).detach();
++}
++}  // namespace
++#endif
+ 
+ bool QueryProtect(void* base_address, size_t& length, PageAccess& access_out) {
+ #if REX_PLATFORM_MAC
+diff --git a/src/base/memory_win.cpp b/src/base/memory_win.cpp
+--- a/src/base/memory_win.cpp
++++ b/src/base/memory_win.cpp
+@@ -157,6 +157,8 @@
+   }
+   return true;
+ }
++
++void LogHostMemoryLimits(std::string_view) {}
+ 
+ bool QueryProtect(void* base_address, size_t& length, PageAccess& access_out) {
+   access_out = PageAccess::kNoAccess;
+diff --git a/src/apu/audio_system.cpp b/src/apu/audio_system.cpp
+--- a/src/apu/audio_system.cpp
++++ b/src/apu/audio_system.cpp
+@@ -11,6 +11,7 @@
+ 
+ #include <rex/apu/audio_driver.h>
+ #include <rex/logging/log_category.h>
++#include <rex/memory/virtual_memory.h>
+ #include <rex/utility.h>
+ 
+ #include "apu/mix.h"
+@@ -379,6 +380,9 @@
+           } else {
+             if (!s.reopen_failed) {
+               REXAPU_WARN("the audio device did not reopen, {}", opened.error().message);
++              // A Gears 3 player's device could not create SDL's audio thread here, minutes
++              // before allocations failed: log what limits host memory (failure path only).
++              rex::memory::LogHostMemoryLimits("audio reopen");
+             } else {
+               REXAPU_DEBUG("the audio device still did not reopen, {}", opened.error().message);
+             }

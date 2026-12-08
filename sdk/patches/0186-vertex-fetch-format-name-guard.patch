@@ -1,0 +1,41 @@
+Subject: Shader disassembly: a vertex fetch format without a name no longer crashes
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-08. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: A player's Gears 1 (Adreno 650, set 0242) crashed the command thread with SIGSEGV in
+ strlen, inside ParsedVertexFetchInstruction::Disassemble, called from AnalyzeUcode while a
+ cinematic's new shader was analysed. kVertexFetchDataFormats has holes ({0} entries, a null
+ name) and a fetch named one of them, so the formatter got a null string. The name is now
+ checked (and the index bounded): a hole prints "DataFormat=FMT_unknown(0xNN)". Nothing else
+ changes; the translation never read the name.
+diff --git a/src/gpu/xenos/pipeline/shader/translator_disasm.cpp b/src/gpu/xenos/pipeline/shader/translator_disasm.cpp
+--- a/src/gpu/xenos/pipeline/shader/translator_disasm.cpp
++++ b/src/gpu/xenos/pipeline/shader/translator_disasm.cpp
+@@ -10,6 +10,7 @@
+  */
+ 
+ #include <cstdarg>
++#include <iterator>
+ #include <set>
+ #include <string>
+ 
+@@ -339,8 +340,17 @@
+     out->AppendFormat(", Offset={}", attributes.offset);
+   }
+   if (attributes.data_format != xenos::VertexFormat::kUndefined) {
+-    out->AppendFormat(", DataFormat={}",
+-                      kVertexFetchDataFormats[static_cast<int>(attributes.data_format)].name);
++    // A format the table has no name for (a hole in it) gave a null name to the formatter, which
++    // crashed the command thread in strlen (Gears 1, a player's Adreno 650, in a cinematic).
++    const u32 format = static_cast<u32>(attributes.data_format);
++    const char* name = format < std::size(kVertexFetchDataFormats)
++                           ? kVertexFetchDataFormats[format].name
++                           : nullptr;
++    if (name) {
++      out->AppendFormat(", DataFormat={}", name);
++    } else {
++      out->AppendFormat(", DataFormat=FMT_unknown(0x{:02X})", format);
++    }
+   }
+   if (!is_mini_fetch && attributes.stride) {
+     out->AppendFormat(", Stride={}", attributes.stride);
