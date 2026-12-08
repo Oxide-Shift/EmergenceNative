@@ -38,13 +38,18 @@ final class Screens {
             // The page runs under the section bar (lower screen, phones held upright) and the status line. The
             // controller's cursor must never land on a row hidden behind them, so a row it moves to is scrolled
             // clear of both, not only into the page's full height (2026-12-08: Graphics driver sat behind the bar).
-            final int under = Ui.dp(14) + (top() && !a.wide ? a.navInset() : 0), over = Ui.dp(58);
+            // It also scrolls a step ahead: a strip of the next row stays in view, so the row the cursor moves to is
+            // already clear of the bar when it lands there, instead of starting behind it and sliding up (owner,
+            // 2026-12-08: "sometimes goes behind the menu on the bottom screen when scrolling down").
+            final int under = Ui.dp(14) + (top() && !a.wide ? a.navInset() : 0), over = Ui.dp(58), peek = Ui.dp(72);
             ScrollView s = new ScrollView(a.ui) {
                 @Override protected int computeScrollDeltaToGetChildRectOnScreen(android.graphics.Rect rect) {
                     if (getChildCount() == 0) return super.computeScrollDeltaToGetChildRectOnScreen(rect);
                     android.graphics.Rect r = new android.graphics.Rect(rect);
-                    r.top = Math.max(0, r.top - over);
-                    r.bottom = Math.min(getChildAt(0).getHeight(), r.bottom + under);
+                    // The look-ahead only while it leaves the row itself room; a very tall row just clears the bars.
+                    int ahead = r.height() + over + under + peek * 2 <= getHeight() ? peek : 0;
+                    r.top = Math.max(0, r.top - over - ahead);
+                    r.bottom = Math.min(getChildAt(0).getHeight(), r.bottom + under + ahead);
                     return super.computeScrollDeltaToGetChildRectOnScreen(r);
                 }
             };
