@@ -291,9 +291,11 @@ public final class MainActivity extends Activity {
         if (soft && !GameArt.soft) { GameArt.soft = true; GameArt.trim(); GameArt.load(this); }
         ui = this;
         if (!getIntent().hasExtra("single")) {
-            DisplayManager dm = getSystemService(DisplayManager.class);
-            Display[] lower = dm == null ? new Display[0] : dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION);
-            if (lower.length > 0) try { deck = new Deck(lower[0]); ui = deck.getContext(); dual = true; }
+            // Only a real built-in lower screen (see Displays): not a TV, a recorder's virtual display, or an output
+            // a single-screen handheld lists with nothing plugged in.
+            Display lower = Displays.lower(this);
+            Journal.note("displays", Displays.describe(this));
+            if (lower != null) try { deck = new Deck(lower); ui = deck.getContext(); dual = true; }
             catch (RuntimeException e) { deck = null; ui = this; }
         }
         wide = !dual && getResources().getConfiguration().screenWidthDp >= 600;

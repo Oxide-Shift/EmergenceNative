@@ -741,8 +741,18 @@ public class GameHostActivity extends SDLActivity {
     private android.content.BroadcastReceiver unlockShown;
 
     private boolean secondScreen() {
+        // The same test as the launcher's Displays.lower: a built-in lower panel is on, public and close to square.
+        // A TV, a recorder's virtual display or a phantom output must not hold the unlock card back.
         android.hardware.display.DisplayManager dm = getSystemService(android.hardware.display.DisplayManager.class);
-        return dm != null && dm.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION).length > 0;
+        if (dm == null) return false;
+        for (android.view.Display d : dm.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION)) {
+            if ((d.getFlags() & android.view.Display.FLAG_PRIVATE) != 0 || d.getState() != android.view.Display.STATE_ON) continue;
+            android.graphics.Point s = new android.graphics.Point();
+            d.getRealSize(s);
+            int lo = Math.min(s.x, s.y), hi = Math.max(s.x, s.y);
+            if (lo >= 400 && hi / (float) lo < 1.45f) return true;
+        }
+        return false;
     }
 
     private void unlockOnce(final int id) {

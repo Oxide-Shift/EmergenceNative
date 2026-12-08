@@ -1565,21 +1565,18 @@ final class Screens {
     /** Opens the lower-screen surface on the second display when there is one, otherwise on this one. */
     /** A second display the lower screen can show on (a dual-screen handheld, or one plugged in). */
     static boolean secondDisplay(MainActivity a) {
-        android.hardware.display.DisplayManager dm = a.getSystemService(android.hardware.display.DisplayManager.class);
-        return dm != null && dm.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION).length > 0;
+        return Displays.lower(a) != null;
     }
 
     static void previewLower(MainActivity a, Games.Game g, boolean panel) {
         android.content.Intent in = new android.content.Intent(a, LowerScreenActivity.class)
                 .putExtra("game", g.id).putExtra("panel", panel).putExtra("preview", true);
         if (a.getIntent().hasExtra("soft")) in.putExtra("soft", "1");
-        android.hardware.display.DisplayManager dm = a.getSystemService(android.hardware.display.DisplayManager.class);
-        android.view.Display[] others = dm == null ? new android.view.Display[0]
-                : dm.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION);
-        if (others.length > 0) {
+        android.view.Display lower = Displays.lower(a);
+        if (lower != null) {
             in.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
             android.app.ActivityOptions o = android.app.ActivityOptions.makeBasic();
-            o.setLaunchDisplayId(others[0].getDisplayId());
+            o.setLaunchDisplayId(lower.getDisplayId());
             try { a.startActivity(in, o.toBundle()); return; } catch (RuntimeException ignored) {}
         }
         a.startActivity(in);

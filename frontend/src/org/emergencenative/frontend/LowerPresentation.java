@@ -27,10 +27,9 @@ final class LowerPresentation extends Presentation {
     }
 
     static LowerPresentation open(Context activity, Games.Game game, SessionPanel.Host host) {
-        DisplayManager dm = activity.getSystemService(DisplayManager.class);
-        Display[] found = dm == null ? new Display[0] : dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION);
-        if (found.length == 0) return null;
-        LowerPresentation p = new LowerPresentation(activity, found[0], game, host);
+        Display found = Displays.lower(activity);
+        if (found == null) return null;
+        LowerPresentation p = new LowerPresentation(activity, found, game, host);
         try { p.show(); } catch (android.view.WindowManager.InvalidDisplayException e) { return null; }
         return p;
     }
