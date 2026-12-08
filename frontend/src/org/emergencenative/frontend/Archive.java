@@ -45,6 +45,53 @@ final class Archive implements Closeable {
 
     private Archive(ZipFile zip, SevenZFile sevenZ, List<Entry> entries) { this.zip = zip; this.sevenZ = sevenZ; this.entries = entries; }
 
+    /**
+     * True when the archive's own directory says it holds far more than any Gears game, its update or RAAM's Shadow
+     * could (a whole ROM collection, a PC game): reading such a directory needs more memory than the launcher has.
+     * An Odin 3 Portal's launcher ran out of its 256 MB on one during the file search and crashed at every start
+     * (2026-12-07). Only the archive's last bytes (zip) or first 32 (7z) are read; unreadable means "not too big",
+     * and opening it then fails the usual way.
+     */
+    static boolean tooBig(File f) {
+        final long maxEntries = 50_000, maxDirectory = 16L << 20, max7zHeader = 4L << 20;
+        try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r")) {
+            long len = r.length();
+            if (f.getName().toLowerCase(Locale.ROOT).endsWith(".7z")) {
+                if (len < 32) return false;
+                byte[] h = new byte[32];
+                r.readFully(h);
+                return le(h, 20, 8) > max7zHeader;   // the next-header size: the file list, packed
+            }
+            int tail = (int) Math.min(len, 22 + 65535 + 20);
+            byte[] b = new byte[tail];
+            r.seek(len - tail);
+            r.readFully(b);
+            for (int i = tail - 22; i >= 0; i--) {
+                if (le(b, i, 4) != 0x06054b50L) continue;   // end of central directory
+                long entries = le(b, i + 10, 2), size = le(b, i + 12, 4);
+                if ((entries == 0xFFFF || size == 0xFFFFFFFFL) && i >= 20 && le(b, i - 20, 4) == 0x07064b50L) {
+                    long at = le(b, i - 20 + 8, 8);   // Zip64: the real counts are in its own record
+                    if (at >= 0 && at + 56 <= len) {
+                        byte[] z = new byte[56];
+                        r.seek(at);
+                        r.readFully(z);
+                        if (le(z, 0, 4) == 0x06064b50L) { entries = le(z, 32, 8); size = le(z, 40, 8); }
+                    }
+                }
+                return entries > maxEntries || size > maxDirectory;
+            }
+            return false;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    private static long le(byte[] b, int at, int n) {
+        long v = 0;
+        for (int k = n - 1; k >= 0; k--) v = (v << 8) | (b[at + k] & 0xff);
+        return v;
+    }
+
     static Archive open(File f) throws IOException {
         ArrayList<Entry> out = new ArrayList<>();
         if (f.getName().toLowerCase(Locale.ROOT).endsWith(".7z")) {

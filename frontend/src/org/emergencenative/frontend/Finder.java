@@ -190,6 +190,7 @@ final class Finder {
 
     /** What a .zip or .7z holds: disc images, game folders, title updates, RAAM's Shadow. */
     private static void inside(File f, String where, List<Found> out) {
+        if (Archive.tooBig(f)) { Journal.note("file finder", "skipped " + f.getName() + ": too many files inside to be a game"); return; }
         try (Archive z = Archive.open(f)) {
             for (Archive.Entry e : z.entries) {
                 if (--budget <= 0) return;
@@ -218,6 +219,10 @@ final class Finder {
             }
         } catch (IOException | RuntimeException | LinkageError e) {
             Journal.note("file finder", "could not read " + f.getName() + ": " + e);
+        } catch (OutOfMemoryError e) {
+            // A directory the size check let through: its entries are garbage now that the archive is closed, so
+            // the launcher carries on without it instead of crashing.
+            Journal.note("file finder", "skipped " + f.getName() + ": too large to read");
         }
     }
 
