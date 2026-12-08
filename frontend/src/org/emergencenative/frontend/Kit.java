@@ -116,6 +116,74 @@ final class Kit {
         return r;
     }
 
+    /**
+     * A setting with a handful of answers, all of them on the row: the one in use is the red one. No list to open
+     * and step through (owner, 2026-12-08: settings should be "EASY").
+     */
+    static LinearLayout choice(Context c, String title, String sub, String[] labels, int selected, final java.util.function.IntConsumer pick) {
+        LinearLayout r = column(c);
+        r.setBackground(new Plate(Plate.ROW));
+        r.setPadding(Ui.dp(16), Ui.dp(11), Ui.dp(14), Ui.dp(12));
+        r.setClipChildren(false);
+        r.addView(Ui.medium(c, title, 16, Ui.TEXT));
+        if (sub != null) {
+            TextView s = Ui.text(c, sub, 13.5f, Ui.MUTED);
+            s.setPadding(0, Ui.dp(3), 0, 0);
+            r.addView(s);
+        }
+        LinearLayout chips = new LinearLayout(c);
+        chips.setClipChildren(false);
+        for (int i = 0; i < labels.length; i++) {
+            final int at = i;
+            final boolean on = i == selected;
+            TextView t = Ui.medium(c, labels[i], 14.5f, on ? 0xFFFFFFFF : Ui.TEXT);
+            t.setGravity(Gravity.CENTER);
+            t.setSingleLine(true);
+            t.setBackground(new Plate(on ? Plate.PRIMARY : Plate.SECONDARY).cut(6));
+            t.setMinHeight(Ui.dp(44));
+            t.setPadding(Ui.dp(12), Ui.dp(6), Ui.dp(12), Ui.dp(7));
+            t.setContentDescription(title + ", " + labels[i] + (on ? T.t(", in use") : ""));
+            pressable(t);
+            t.setOnClickListener(v -> { if (!on) { UiFeedback.switched(c, true); pick.accept(at); } });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            if (i > 0) lp.leftMargin = Ui.dp(8);
+            chips.addView(t, lp);
+        }
+        add(r, chips, -1, -2, 10);
+        // The row itself takes no cursor: the answers do, starting on the one in use.
+        r.setFocusable(false);
+        r.setTag(chips.getChildAt(Math.max(0, Math.min(labels.length - 1, selected))));
+        return r;
+    }
+
+    private static android.graphics.Bitmap markBitmap;
+
+    /**
+     * Emergence Native's own seal, small, for the head of every section (owner, 2026-12-08: "don't lose the
+     * icons/logo for Emergence Native"). Cut from the project's logo, which ships with the app; null if unreadable.
+     */
+    static View mark(Context c, int dp) {
+        if (markBitmap == null) {
+            try (java.io.InputStream in = c.getAssets().open("brand/logo.png")) {
+                android.graphics.Bitmap logo = android.graphics.BitmapFactory.decodeStream(in);
+                if (logo != null) {
+                    int side = Math.min(logo.getHeight(), logo.getWidth());
+                    android.graphics.Bitmap seal = android.graphics.Bitmap.createBitmap(logo, 0, 0, side, side);
+                    markBitmap = android.graphics.Bitmap.createScaledBitmap(seal, 160, 160, true);
+                    if (seal != markBitmap) seal.recycle();
+                    if (logo != seal) logo.recycle();
+                }
+            } catch (java.io.IOException | RuntimeException | OutOfMemoryError e) { markBitmap = null; }
+        }
+        if (markBitmap == null) return null;
+        android.widget.ImageView v = new android.widget.ImageView(c);
+        v.setImageBitmap(markBitmap);
+        v.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        v.setContentDescription("Emergence Native");
+        v.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(dp), Ui.dp(dp)));
+        return v;
+    }
+
     static View gap(Context c, int dp) {
         View v = new View(c);
         v.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(dp), Ui.dp(dp)));
@@ -374,7 +442,8 @@ final class Kit {
             show += (goal - show) * (Ui.still() ? 1f : 1f - (float) Math.exp(-dt * 18f));
             if (Math.abs(goal - show) > 0.01f) moving = true; else show = goal;
             if (show >= 0.01f && placed) {
-                Plate.outline(shape, l, t, rr, b, cut);
+                if (f != null && f.getBackground() instanceof Plate) ((Plate) f.getBackground()).outlineOf(shape, l, t, rr, b, cut);
+                else Plate.outline(shape, l, t, rr, b, cut);
                 float breathe = Ui.still() ? 1f : 0.82f + 0.18f * (float) Math.sin(now / 420.0);
                 p.setStrokeWidth(Ui.dpf(9)); p.setColor(Ui.alpha(Ui.BLOOD_HOT, 0.2f * show * breathe));
                 c.drawPath(shape, p);

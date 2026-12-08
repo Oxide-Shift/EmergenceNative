@@ -463,15 +463,29 @@ public class GameHostActivity extends SDLActivity {
         }
         // Quick keys (owner, 2026-12-04): hold Select, then the right stick up/down for brightness or the right/left
         // bumper for volume up/down. Select is held back from the game while it is down; released without a quick
-        // key, the game gets the press then (a tap of Select still works, a moment later).
+        // key, the game gets the press then (a tap of Select still works, a moment later). The game polls the pad once a
+        // frame and the input layer keeps no latch, so a passed-on tap is held down for SELECT_TAP_MS; a hold with no
+        // quick key reaches the game after SELECT_HOLD_MS ("press Select to begin wave", hold Back for the scoreboard).
         if (code == android.view.KeyEvent.KEYCODE_BUTTON_SELECT) {
             if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
-                if (event.getRepeatCount() == 0) { selectHeld = true; selectChord = false; selectDown = event; }
+                if (event.getRepeatCount() == 0) {
+                    flushSelectUp();
+                    selectHeld = true; selectChord = false; selectPassed = false; selectDown = event;
+                    selectHandler.postDelayed(passSelect, SELECT_HOLD_MS);
+                }
                 return true;
             }
             if (event.getAction() == android.view.KeyEvent.ACTION_UP) {
                 selectHeld = false;
-                if (!selectChord && selectDown != null) { super.dispatchKeyEvent(selectDown); super.dispatchKeyEvent(event); }
+                selectHandler.removeCallbacks(passSelect);
+                if (selectPassed) {
+                    super.dispatchKeyEvent(event);
+                } else if (!selectChord && selectDown != null) {
+                    super.dispatchKeyEvent(selectDown);
+                    selectUp = event;
+                    selectHandler.postDelayed(sendSelectUp, SELECT_TAP_MS);
+                }
+                selectPassed = false;
                 selectDown = null;
                 return true;
             }
@@ -485,8 +499,31 @@ public class GameHostActivity extends SDLActivity {
         return super.dispatchKeyEvent(event);
     }
 
-    private boolean selectHeld, selectChord;
-    private android.view.KeyEvent selectDown;
+    private static final long SELECT_TAP_MS = 120, SELECT_HOLD_MS = 300;
+    private boolean selectHeld, selectChord, selectPassed;
+    private android.view.KeyEvent selectDown, selectUp;
+    private final android.os.Handler selectHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable passSelect = new Runnable() {
+        @Override public void run() {
+            if (selectHeld && !selectChord && selectDown != null) {
+                GameHostActivity.super.dispatchKeyEvent(selectDown);
+                selectPassed = true;
+            }
+        }
+    };
+    private final Runnable sendSelectUp = new Runnable() {
+        @Override public void run() {
+            android.view.KeyEvent up = selectUp;
+            selectUp = null;
+            if (up != null) GameHostActivity.super.dispatchKeyEvent(up);
+        }
+    };
+
+    /** A pending tap release goes out now (a new Select press, or the activity pausing). */
+    private void flushSelectUp() {
+        selectHandler.removeCallbacks(sendSelectUp);
+        sendSelectUp.run();
+    }
     private final QuickKeys quick = new QuickKeys(this);
     private long stickStepAt;
 
@@ -1133,6 +1170,13 @@ public class GameHostActivity extends SDLActivity {
     protected void onPause() {
         // Away from the game (Home, another app, screen off): the loading music stops with it, not in the background.
         endLoadingMusic(true);
+        // Select must not stay down in the game while the player is away.
+        selectHandler.removeCallbacks(passSelect);
+        flushSelectUp();
+        if (selectPassed && selectDown != null) {
+            super.dispatchKeyEvent(android.view.KeyEvent.changeAction(selectDown, android.view.KeyEvent.ACTION_UP));
+        }
+        selectHeld = false; selectPassed = false; selectDown = null;
         super.onPause();
     }
 

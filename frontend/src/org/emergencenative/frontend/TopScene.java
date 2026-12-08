@@ -366,10 +366,88 @@ final class TopScene extends View {
             set(4, T.t("Language"), Games.languageName(T.chosen(a)), "");
             Device.Info d = Device.info(a);
             setupFoot = a.version() + (d.gpu.isEmpty() ? "" : "   ·   " + d.gpu) + (d.soc.isEmpty() ? "" : "   ·   " + d.soc);
+            if (focusRows != null) {
+                String[][] rows = focusRows.get();
+                for (int i = 0; i < setup.length; i++) {
+                    if (rows != null && i < rows.length) set(i, rows[i][0], rows[i][1], rows[i][2] == null ? "" : rows[i][2]);
+                    else setup[i][0] = null;
+                }
+            }
         } catch (RuntimeException ignored) {}
     }
 
     private void set(int i, String label, String value, String note) { setup[i][0] = label; setup[i][1] = value; setup[i][2] = note; }
+
+    // The Settings plate under the cursor on the lower screen: its name heads the panel, its own values fill it,
+    // its mark stands on the cog's plate, and the train takes a step as the cursor lands.
+    private String focusHead;
+    private java.util.function.Supplier<String[][]> focusRows;
+    private Path focusMark;
+    private long kickAt;
+    private float kickFrom;
+    private static final float KICK = 0.34f, KICK_S = 0.45f;
+
+    /** Follows a plate (head, its rows, its mark in a box of 100), or with nulls goes back to the whole setup. */
+    void focus(String head, java.util.function.Supplier<String[][]> rows, Path mark) {
+        boolean same = head == null ? focusHead == null : head.equals(focusHead);
+        focusHead = head; focusRows = rows; focusMark = mark;
+        if (section != 3) return;
+        if (!same) {
+            kickFrom += KICK * kick();
+            kickAt = SystemClock.uptimeMillis();
+        }
+        settings();
+        invalidate();
+    }
+
+    // Storage: the crate under the cursor on the lower screen (-1 = none), and how far each has lifted.
+    private int hotCrate = -1;
+    private final float[] lift = new float[8];
+    private boolean lifting, wallMoving;
+
+    /** The game whose crate the cursor is on (its place in Games.ALL), or -1. */
+    void storeFocus(int game) {
+        if (game == hotCrate) return;
+        hotCrate = game;
+        if (section == 2) invalidate();
+    }
+
+    // Achievements: the game under the cursor on the lower screen (its colour; 0 = none) brightens its own tags and
+    // dims the rest, and inside a game the medal on the chain is the achievement under the cursor.
+    private int hotTint;
+    private float hot;
+    private String heroCaption = "", defName = "", defLine = "", defScore = "";
+    private int defTint = Ui.BLOOD;
+    private Bitmap defPicture;
+    private boolean heroOver;
+    private long heroAt;
+
+    void wallFocus(int tint) {
+        if (tint == hotTint) return;
+        hotTint = tint;
+        if (section == 1) invalidate();
+    }
+
+    /** The achievement to hang on the chain (name null = back to the latest unlock). */
+    void hero(String caption, String name, String line, String score, int tint, Bitmap picture) {
+        if (name == null) {
+            if (!heroOver) return;
+            heroOver = false;
+            heroCaption = ""; heroName = defName; heroLine = defLine; heroScore = defScore; heroTint = defTint; heroPicture = defPicture;
+        } else {
+            heroOver = true;
+            heroCaption = caption; heroName = name; heroLine = line; heroScore = score; heroTint = tint; heroPicture = picture;
+        }
+        heroShader = heroPicture == null ? null : new BitmapShader(heroPicture, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        heroAt = SystemClock.uptimeMillis();
+        if (section == 1) invalidate();
+    }
+
+    /** How far through its step the train is: 0 to 1. */
+    private float kick() {
+        if (kickAt == 0 || Ui.still()) return kickAt == 0 ? 0f : 1f;
+        return ease((SystemClock.uptimeMillis() - kickAt) / 1000f / KICK_S);
+    }
 
     /** Reads every game's achievements off the main thread and lays out the wall. */
     private void load() {
@@ -413,6 +491,8 @@ final class TopScene extends View {
                 for (int i = 0; i < lit.length; i++) if (i % COLS < LIT_COLS) slots.add(i);
                 java.util.Collections.shuffle(slots, place);
                 for (int i = 0; i < tints.size() && i < slots.size(); i++) lit[slots.get(i)] = tints.get(i);
+                final String wasName = heroName, wasLine = heroLine, wasScore = heroScore;
+                final int wasTint = heroTint;
                 if (fn != null) {
                     heroName = fn.label;
                     heroTint = fg.tint;
@@ -424,8 +504,12 @@ final class TopScene extends View {
                     heroScore = "";
                     heroTint = Ui.BLOOD;
                 }
-                heroPicture = fp;
-                heroShader = fp == null ? null : new BitmapShader(fp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                defName = heroName; defLine = heroLine; defScore = heroScore; defTint = heroTint; defPicture = fp;
+                if (heroOver) { heroName = wasName; heroLine = wasLine; heroScore = wasScore; heroTint = wasTint; }
+                if (!heroOver) {
+                    heroPicture = fp;
+                    heroShader = fp == null ? null : new BitmapShader(fp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                }
                 loaded = true;
                 invalidate();
             });
@@ -462,7 +546,10 @@ final class TopScene extends View {
         if (!Ui.still() && isShown()) {
             // While the scene is arriving: the player's rate (the display's own beat at the default 60). Once it has
             // arrived only embers and sway are left, and those ease off when nobody is touching anything.
-            Ui.nextFrame(this, since < ARRIVED ? Ui.fps : Math.max(15, Ui.ambient()));
+            // Full rate while the scene arrives and while the train steps under a newly focused plate; ambient after.
+            boolean stepping = (section == 3 && kickAt != 0 && now - kickAt < 900) || lifting || wallMoving;
+            lifting = false; wallMoving = false;
+            Ui.nextFrame(this, since < ARRIVED || stepping ? Ui.fps : Math.max(15, Ui.ambient()));
         }
     }
 
@@ -506,6 +593,10 @@ final class TopScene extends View {
     /** Rows of tags on chains from rails. Unlit ones are shapes in the dark; lit ones carry their game's colour. */
     private void wall(Canvas c, float w, float h, float u, float t, float since) {
         float gapX = w / (COLS + 0.5f), railGap = h / (ROWS + 0.35f), r = 31 * u;
+        float hotWant = hotTint != 0 ? 1f : 0f;
+        hot = Ui.still() ? hotWant : hot + (hotWant - hot) * 0.2f;
+        if (Math.abs(hotWant - hot) > 0.01f) wallMoving = true; else hot = hotWant;
+        if (heroAt != 0 && SystemClock.uptimeMillis() - heroAt < 500) wallMoving = true;
         for (int row = 0; row < ROWS; row++) {
             float ry = railGap * (row + 0.22f);
             p.setStyle(Paint.Style.FILL);
@@ -536,6 +627,9 @@ final class TopScene extends View {
                 if (tint != 0) {
                     // A warm halo, then the tag in worn metal with its colour at the heart.
                     float breathe = 0.75f + 0.25f * (float) Math.sin(t * 1.3f + phase[i]);
+                    float mine = hotTint != 0 && tint == hotTint ? hot : 0f, other = hotTint != 0 && tint != hotTint ? hot : 0f;
+                    if (mine > 0f) { float big = 1f + 0.32f * mine; c.scale(big, big); breathe = Math.min(1.25f, breathe + 0.4f * mine); }
+                    breathe *= 1f - 0.65f * other;
                     RadialGradient halo = halos.get(tint);
                     if (halo == null) {   // one per game colour, at radius 1: made once, scaled at each tag
                         int warm = Ui.mix(tint, 0xFFFF6A3A, 0.55f) & 0x00FFFFFF;   // the game's colour, heated
@@ -544,7 +638,7 @@ final class TopScene extends View {
                     }
                     c.save(); c.scale(rr * 3.2f, rr * 3.2f);
                     p.setShader(halo);
-                    p.setAlpha(Math.round(255 * breathe * in));
+                    p.setAlpha(Math.round(255 * Math.min(1f, breathe) * in));
                     c.drawCircle(0, 0, 1f, p);
                     p.setShader(null);
                     p.setAlpha(255);
@@ -682,12 +776,14 @@ final class TopScene extends View {
         // What it is, beneath.
         float ty = cy + r * 1.42f;
         float a = ease((since - 0.7f) / 0.6f);
+        // A new achievement on the chain writes itself in again.
+        if (heroAt != 0 && !Ui.still()) a = Math.min(a, ease((SystemClock.uptimeMillis() - heroAt) / 280f));
         text.setTextAlign(Paint.Align.CENTER);
         text.setTypeface(Ui.MEDIUM);
         text.setLetterSpacing(0.22f);
         text.setTextSize(22 * u);
         text.setColor(alpha(Ui.ACCENT_TEXT, a));
-        c.drawText(T.t("Latest unlock").toUpperCase(java.util.Locale.ROOT), cx, ty, text);
+        c.drawText((heroCaption.isEmpty() ? T.t("Latest unlock") : heroCaption).toUpperCase(java.util.Locale.ROOT), cx, ty, text);
         text.setTypeface(Ui.DISPLAY);
         text.setLetterSpacing(0.03f);
         text.setColor(alpha(Ui.TEXT, a));
@@ -763,7 +859,7 @@ final class TopScene extends View {
             text.setTextSize(34 * u);
             float nw = text.measureText(name);
             if (nw > room) text.setTextSize(34 * u * room / nw);
-            text.setColor(alpha(r.played ? Ui.TEXT : Ui.MUTED, ra));
+            text.setColor(alpha(Ui.mix(r.played ? Ui.TEXT : Ui.MUTED, Ui.EMBER, hotTint != 0 && r.tint == hotTint ? hot : 0f), ra));
             c.drawText(name, left + shift, y, text);
             // The bar: slanted segments, lit in the game's colour as far as the player has come.
             float bt = y + 20 * u, bh = 15 * u, gap = 5 * u, sw = (right - left - gap * (SEGMENTS - 1)) / SEGMENTS, lean = bh * 0.5f;
@@ -814,11 +910,23 @@ final class TopScene extends View {
         for (int i = 0; i < crates.size(); i++) {
             Crate cr = crates.get(i);
             float in = ease((since - 0.15f - 0.13f * i) / 0.55f);
-            float x = x0 + i * (cw + gap), y = shelfY - ch - (1f - in) * 420 * u;
+            // The crate the cursor is on, on the lower screen, lifts off the shelf into the light.
+            float want = i == hotCrate ? 1f : 0f;
+            if (i < lift.length) {
+                lift[i] = Ui.still() ? want : lift[i] + (want - lift[i]) * 0.22f;
+                if (Math.abs(want - lift[i]) > 0.01f) lifting = true; else lift[i] = want;
+            }
+            float up = i < lift.length ? lift[i] : 0f;
+            float x = x0 + i * (cw + gap), y = shelfY - ch - (1f - in) * 420 * u - up * 22 * u;
             float cx = x + cw / 2f;
             float lightAt = (cx - lx) / (430 * u);
             float light = 0.5f + 0.5f * (float) Math.exp(-lightAt * lightAt);
-            float k = cr.present ? light : light * 0.45f;
+            float k = (cr.present ? light : light * 0.45f) * (1f + 0.4f * up);
+            if (up > 0.01f) {
+                p.setColor(0xFF000000); p.setShader(new RadialGradient(cx, y + ch * 0.5f, cw * 0.95f, alpha(0x66FFB36B, up), 0x00FFB36B, Shader.TileMode.CLAMP));
+                c.drawCircle(cx, y + ch * 0.5f, cw * 0.95f, p);
+                p.setShader(null);
+            }
             int a0 = Math.round(255 * Math.min(1f, in * 1.4f));
             // Body.
             p.setColor(0xFF000000); p.setShader(new LinearGradient(x, y, x, y + ch, shade(0xFF5A4E42, k), shade(0xFF2B2520, k), Shader.TileMode.CLAMP));
@@ -918,7 +1026,7 @@ final class TopScene extends View {
             text.setTextSize(32 * u);
             float nw = text.measureText(name);
             if (nw > room) text.setTextSize(32 * u * room / nw);
-            text.setColor(alpha(cr.present ? Ui.TEXT : Ui.MUTED, ra));
+            text.setColor(alpha(Ui.mix(cr.present ? Ui.TEXT : Ui.MUTED, Ui.EMBER, i < lift.length ? lift[i] : 0f), ra));
             c.drawText(name, rl + shift, y, text);
             bar(c, rl + shift, rr, y + 20 * u, 13 * u, cr.present ? cr.bytes / (float) largest * ease((since - 0.8f - 0.12f * i) / 1.0f) : 0f, cr.tint, ra);
             y += 104 * u;
@@ -958,7 +1066,7 @@ final class TopScene extends View {
                 gx[g] = 560 * u; gy[g] = 520 * u;
                 // It creeps (owner, 2026-12-05: "they should sorta creep along - it's gears. tiny bit of horror"):
                 // slow, never quite even, all but stopping now and then before it goes on.
-                gphi[g] = 0.05f * (t + 1.3f * (float) Math.sin(t * 0.7f));
+                gphi[g] = 0.05f * (t + 1.3f * (float) Math.sin(t * 0.7f)) + kickFrom + KICK * kick();
                 depth0 = r * 2.3f / GEAR_TEETH[g];
             } else {
                 int par = GEAR_PARENT[g];
@@ -988,7 +1096,25 @@ final class TopScene extends View {
         p.setColor(Ui.mix(Ui.BLOOD, 0xFFFFD9B0, 0.12f));
         c.drawCircle(gx[0], gy[0], r0 * 0.56f, p);
         p.setStyle(Paint.Style.FILL);
-        Art.omen(c, p, gx[0], gy[0], r0 * 0.4f, Ui.mix(Ui.BLOOD, Ui.BLOOD_HOT, 0.3f + 0.2f * pulse), 0, 0);
+        if (focusMark == null) Art.omen(c, p, gx[0], gy[0], r0 * 0.4f, Ui.mix(Ui.BLOOD, Ui.BLOOD_HOT, 0.3f + 0.2f * pulse), 0, 0);
+        else {
+            // The plate's own mark, struck onto the cog's plate as the train steps.
+            float in = kick(), size = r0 * 0.66f * (0.86f + 0.14f * in);
+            m.reset();
+            m.setScale(size / 100f, size / 100f);
+            m.postTranslate(gx[0] - size / 2f, gy[0] - size / 2f);
+            turned.rewind();
+            focusMark.transform(m, turned);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeJoin(Paint.Join.MITER);
+            p.setStrokeWidth(r0 * 0.05f);
+            p.setColor(alpha(0xFF000000, 0.5f * in));
+            c.save(); c.translate(3 * u, 4 * u); c.drawPath(turned, p); c.restore();
+            p.setStrokeWidth(r0 * 0.034f);
+            p.setColor(alpha(Ui.mix(Ui.BLOOD, Ui.BLOOD_HOT, 0.45f + 0.3f * pulse), 0.25f + 0.75f * in));
+            c.drawPath(turned, p);
+            p.setStyle(Paint.Style.FILL);
+        }
         // A spark where the two front gears bite, now and then.
         float bite = (float) Math.pow(Math.max(0, Math.sin(t * 2.3f) * Math.sin(t * 0.61f + 1f)), 6);
         if (bite > 0.02f) {
@@ -1066,12 +1192,14 @@ final class TopScene extends View {
     private void setupPanel(Canvas c, float w, float h, float u, float since) {
         float left = w * 0.635f, right = w - 90 * u, top = h * 0.19f;
         float al = ease((since - 0.35f) / 0.6f);
+        // A plate under the cursor writes its own rows in: they come across again each time the cursor moves on.
+        if (kickAt != 0 && !Ui.still()) since = Math.min(since, 0.5f + (SystemClock.uptimeMillis() - kickAt) / 1000f * PACE);
         text.setTextAlign(Paint.Align.LEFT);
         text.setTypeface(Ui.MEDIUM);
         text.setLetterSpacing(0.24f);
         text.setTextSize(22 * u);
         text.setColor(alpha(Ui.ACCENT_TEXT, al));
-        c.drawText(T.t("Your setup").toUpperCase(java.util.Locale.ROOT), left, top, text);
+        c.drawText((focusHead != null ? focusHead : T.t("Your setup")).toUpperCase(java.util.Locale.ROOT), left, top, text);
         float y = top + 96 * u;
         for (int i = 0; i < setup.length; i++) {
             if (setup[i][0] == null) continue;

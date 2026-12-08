@@ -48,6 +48,18 @@ foreach ($p in $ix.packs) {
     if (-not (Test-Signed $f)) { throw "$($p.url) is not signed with the release key" }
     $files += $p.url, "$($p.url).sig"
 }
+# A launcher hosted here rather than on GitHub (a hotfix between GitHub releases): a bare file name, resolved by the
+# launcher against the index address, checked like a pack (its integrity comes from the signed index's SHA-256).
+if ($ix.launcher -and $ix.launcher.url -and $ix.launcher.url -notmatch '^https?://') {
+    $lu = $ix.launcher.url
+    if ($lu -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*\.apk$') { throw "Launcher address must be a URL or a bare .apk name: $lu" }
+    $f = Join-Path $Set $lu
+    if (-not (Test-Path $f)) { throw "Missing $lu" }
+    if ((Get-Item $f).Length -ne $ix.launcher.size) { throw "${lu}: size differs from the index" }
+    if ((Get-FileHash $f -Algorithm SHA256).Hash -ne $ix.launcher.sha256.ToUpper()) { throw "${lu}: SHA-256 differs from the index" }
+    $files += $lu
+    "Launcher $($ix.launcher.version) hosted here: $lu"
+}
 $mb = [math]::Round((($ix.packs | Measure-Object size -Sum).Sum) / 1MB)
 "Set checked: $($ix.packs.Count) packs, $mb MB, generated $($ix.generated), all signed with $(Split-Path $Key -Leaf)."
 $ix.packs | ForEach-Object { "  {0,-8} {1,-8} {2}  {3:N1} MB" -f $_.kind, $_.id, $_.build, ($_.size / 1MB) }
@@ -82,7 +94,10 @@ keep=`$(python3 -c "import json,sys
 names=set()
 for f in ('$remote/index.json','$remote/index.prev.json'):
     try:
-        for p in json.load(open(f))['packs']: names.update([p['url'], p['url']+'.sig'])
+        j=json.load(open(f))
+        for p in j['packs']: names.update([p['url'], p['url']+'.sig'])
+        u=(j.get('launcher') or {}).get('url','')
+        if u and '/' not in u: names.add(u)
     except Exception: pass
 print(' '.join(sorted(names)))")
 cd $remote

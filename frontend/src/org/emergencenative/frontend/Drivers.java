@@ -104,14 +104,99 @@ final class Drivers {
      * Takes the driver library out of a zip the player picked and keeps it as the custom driver.
      * Returns null when done, or what was wrong, for the player.
      */
-    static String add(Context c, Uri zip) {
+    static String add(final Context c, final Uri zip) {
+        return add(c, () -> c.getContentResolver().openInputStream(zip), null);
+    }
+
+    /** A zip that can be opened more than once. */
+    interface Source { InputStream open() throws IOException; }
+
+    /**
+     * A driver someone else publishes, named in the signed update list ("drivers" in index.json):
+     *
+     *   {"id": "...", "name": "...", "author": "...", "version": "...", "url": "https://...zip", "size": 0,
+     *    "sha256": "...", "adreno_min": 700, "adreno_max": 799, "notes": "..."}
+     *
+     * The zip is fetched from its author's own release and used only when its SHA-256 is the one in the list.
+     */
+    static final class Offer {
+        String id, name, author = "", version = "", url, sha256, notes = "";
+        long size;
+        int adrenoMin, adrenoMax = 9999;
+
+        static Offer from(JSONObject j) {
+            Offer f = new Offer();
+            f.id = j.optString("id"); f.name = j.optString("name").replaceAll("[^A-Za-z0-9 ._+()-]", "").trim();
+            f.url = j.optString("url"); f.sha256 = j.optString("sha256"); f.size = j.optLong("size");
+            f.author = j.optString("author"); f.version = j.optString("version"); f.notes = j.optString("notes");
+            f.adrenoMin = j.optInt("adreno_min", 0); f.adrenoMax = j.optInt("adreno_max", 9999);
+            boolean ok = f.id.matches("[a-z0-9][a-z0-9._-]{0,40}") && !f.name.isEmpty() && f.url.matches("https?://.+")   // Packs.open refuses plain http except to the test host
+                    && f.sha256.matches("[0-9a-fA-F]{64}") && f.size > 0 && f.size <= MAX_ZIP;
+            return ok ? f : null;
+        }
+
+        /** Made for this device's graphics chip. */
+        boolean fits(Context c) {
+            int a = Device.info(c).adreno;
+            return a > 0 && a >= adrenoMin && a <= adrenoMax;
+        }
+    }
+
+    private static final long MAX_ZIP = 128L << 20;
+
+    /** The offers in the last update list: the ones for this device's chip first. */
+    static java.util.List<Offer> offers(Context c) {
+        java.util.ArrayList<Offer> out = new java.util.ArrayList<>();
+        Packs.Index ix = Packs.index;
+        if (ix == null) return out;
+        for (Offer f : ix.drivers) if (f.fits(c)) out.add(f);
+        for (Offer f : ix.drivers) if (!f.fits(c)) out.add(f);
+        return out;
+    }
+
+    /** The id of the offer the custom driver came from, or "". */
+    static String customOffer(Context c) {
+        try {
+            return new String(java.nio.file.Files.readAllBytes(new File(customDir(c), "offer.txt").toPath()), StandardCharsets.UTF_8).trim();
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
+    /**
+     * Downloads an offered driver, checks it against the list and keeps it as the custom driver.
+     * Returns null when done, or what was wrong, for the player.
+     */
+    static String download(Context c, Offer f, Packs.Bytes progress) {
+        final File zip = new File(c.getCacheDir(), "driver-download.zip");
+        //noinspection ResultOfMethodCallIgnored
+        zip.delete();
+        try {
+            Packs.download(f.url, zip, f.size, progress);
+            if (zip.length() != f.size || !Packs.hash(zip).equalsIgnoreCase(f.sha256)) {
+                Journal.note("driver download refused", f.id + ": not the file the list names");
+                return T.t("That download is not the driver we checked, so it was not used. Try again later.");
+            }
+            String err = add(c, () -> new java.io.FileInputStream(zip), f);
+            if (err == null) Journal.note("driver downloaded", f.id + " " + f.version);
+            return err;
+        } catch (IOException e) {
+            Journal.note("driver download failed", f.id + ": " + e);
+            return T.t("The driver could not be downloaded. Check the connection and try again.");
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            zip.delete();
+        }
+    }
+
+    private static String add(Context c, Source zip, Offer from) {
         File dir = customDir(c), tmp = new File(dir.getParentFile(), "custom.new");
         deleteTree(tmp);
         if (!tmp.mkdirs()) return T.t("There is no room for the driver.");
         try {
             // First pass: meta.json, which names the library; second pass: the library itself.
             String wanted = null, title = "";
-            try (InputStream in = c.getContentResolver().openInputStream(zip); ZipInputStream z = new ZipInputStream(in)) {
+            try (InputStream in = zip.open(); ZipInputStream z = new ZipInputStream(in)) {
                 for (ZipEntry e; (e = z.getNextEntry()) != null; ) {
                     if (e.isDirectory()) continue;
                     String n = leaf(e.getName());
@@ -126,7 +211,7 @@ final class Drivers {
             }
             File lib = new File(tmp, LIBRARY);
             boolean found = false;
-            try (InputStream in = c.getContentResolver().openInputStream(zip); ZipInputStream z = new ZipInputStream(in)) {
+            try (InputStream in = zip.open(); ZipInputStream z = new ZipInputStream(in)) {
                 for (ZipEntry e; (e = z.getNextEntry()) != null; ) {
                     if (e.isDirectory()) continue;
                     String n = leaf(e.getName());
@@ -148,6 +233,12 @@ final class Drivers {
             }
             if (!found) return T.t("No driver was found in that zip. Pick a driver zip made for Android emulators (it holds a meta.json and a .so file).");
             if (!arm64Library(lib)) return T.t("That file is not a driver this device can load.");
+            if (from != null) {
+                title = from.name;
+                try (FileOutputStream out = new FileOutputStream(new File(tmp, "offer.txt"))) {
+                    out.write(from.id.getBytes(StandardCharsets.UTF_8));
+                }
+            }
             title = title.replaceAll("[^A-Za-z0-9 ._+()-]", "").trim();
             if (title.length() > 40) title = title.substring(0, 40).trim();
             try (FileOutputStream out = new FileOutputStream(new File(tmp, "name.txt"))) {

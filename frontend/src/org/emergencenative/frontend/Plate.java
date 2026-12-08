@@ -37,6 +37,31 @@ final class Plate extends Drawable {
     Plate accent(int color) { accent = color; return this; }
     Plate cut(float dp) { cut = Ui.dpf(dp); return this; }
 
+    // A broken slab: the same plate with a bite out of the middle of one edge (1 right, 2 bottom, 3 top, 4 left), so
+    // four cards together read as one cracked slab of concrete (owner, 2026-12-08: the library cards "a bit more
+    // stylized... their shape"). The bite is mid-edge, clear of what sits in a card's corners.
+    private int slab;
+    Plate slab(int edge) { slab = edge; return this; }
+    int slabEdge() { return slab; }
+
+    /** This plate's own outline: the cut corners, and its bite when it is a broken slab. */
+    void outlineOf(Path out, float l, float t, float r, float b, float cut) { outline(out, l, t, r, b, cut, slab); }
+
+    static void outline(Path out, float l, float t, float r, float b, float cut, int slab) {
+        if (slab == 0) { outline(out, l, t, r, b, cut); return; }
+        float w = r - l, h = b - t;
+        out.rewind();
+        out.moveTo(l, t);
+        if (slab == 3) { out.lineTo(l + w * 0.40f, t); out.lineTo(l + w * 0.455f, t + h * 0.075f); out.lineTo(l + w * 0.53f, t + h * 0.02f); out.lineTo(l + w * 0.60f, t + h * 0.095f); out.lineTo(l + w * 0.66f, t); }
+        out.lineTo(r - cut, t); out.lineTo(r, t + cut);
+        if (slab == 1) { out.lineTo(r, t + h * 0.36f); out.lineTo(r - w * 0.05f, t + h * 0.44f); out.lineTo(r - w * 0.012f, t + h * 0.53f); out.lineTo(r - w * 0.058f, t + h * 0.60f); out.lineTo(r, t + h * 0.67f); }
+        out.lineTo(r, b);
+        if (slab == 2) { out.lineTo(l + w * 0.64f, b); out.lineTo(l + w * 0.585f, b - h * 0.08f); out.lineTo(l + w * 0.51f, b - h * 0.02f); out.lineTo(l + w * 0.45f, b - h * 0.10f); out.lineTo(l + w * 0.38f, b); }
+        out.lineTo(l + cut, b); out.lineTo(l, b - cut);
+        if (slab == 4) { out.lineTo(l, t + h * 0.66f); out.lineTo(l + w * 0.05f, t + h * 0.58f); out.lineTo(l + w * 0.012f, t + h * 0.49f); out.lineTo(l + w * 0.058f, t + h * 0.42f); out.lineTo(l, t + h * 0.35f); }
+        out.close();
+    }
+
     /** The outline, shared with the focus ring so both follow the same cut corners. */
     static void outline(Path out, float l, float t, float r, float b, float cut) {
         out.rewind();
@@ -105,7 +130,7 @@ final class Plate extends Drawable {
     @Override public void draw(Canvas c) {
         Rect b = getBounds();
         float l = b.left, t = b.top, r = b.right, bt = b.bottom, one = Ui.dpf(1);
-        Plate.outline(shape, l, t, r, bt, cut);
+        Plate.outline(shape, l, t, r, bt, cut, slab);
         int top, bottom, edge, lit;
         switch (style) {
             case PRIMARY:
@@ -152,20 +177,21 @@ final class Plate extends Drawable {
             c.drawRect(l, bt - Ui.dpf(style == PRIMARY ? 4 : 3), r, bt, p);
             c.restore();
         }
-        if (lit != 0) {
+        if (lit != 0 && slab != 3) {
             p.setColor(lit); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(one);
             c.drawLine(l + one, t + one / 2, r - cut, t + one / 2, p);
         }
         if ((edge >>> 24) != 0) {
             p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(one); p.setColor(edge);
             float h = one / 2;
-            Plate.outline(sheenClip, l + h, t + h, r - h, bt - h, cut);
+            Plate.outline(sheenClip, l + h, t + h, r - h, bt - h, cut, slab);
             c.drawPath(sheenClip, p);
         }
         // Selection: a thick edge in the title's own colour along the top.
         if (select > 0 && (style == CARD || style == ROW || style == NAV)) {
             p.setStyle(Paint.Style.FILL); p.setColor(Ui.alpha(accent, select));
-            if (style == CARD) c.drawRect(l, t, l + (r - cut - l) * select, t + Ui.dpf(3), p);
+            if (style == CARD && slab != 0) { c.save(); c.clipPath(shape); c.drawRect(l, t, l + (r - cut - l) * select, t + Ui.dpf(3), p); c.restore(); }
+            else if (style == CARD) c.drawRect(l, t, l + (r - cut - l) * select, t + Ui.dpf(3), p);
             else c.drawRect(l, t, l + Ui.dpf(4), bt - cut, p);
         }
         if (style == DANGER) {

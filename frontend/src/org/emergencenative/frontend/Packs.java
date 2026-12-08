@@ -87,6 +87,7 @@ final class Packs {
 
     static final class Index {
         final ArrayList<Pack> packs = new ArrayList<>();
+        final ArrayList<Drivers.Offer> drivers = new ArrayList<>();
         String launcherVersion, launcherUrl, launcherSha, launcherNotes = "";
         int launcherCode;
         long launcherSize, fetched;
@@ -347,6 +348,14 @@ final class Packs {
                 p.requires.add(new String[]{q.getString("kind"), q.getString("id"), String.valueOf(q.getLong("build"))});
             }
             ix.packs.add(p);
+        }
+        // Drivers other people publish, offered for download (Drivers.Offer). Part of the signed list, so the address
+        // and the SHA-256 of each file are ours to vouch for; the file itself comes from its author's own release.
+        JSONArray d = o.optJSONArray("drivers");
+        for (int i = 0; d != null && i < d.length() && i < 48; i++) {
+            JSONObject j = d.optJSONObject(i);
+            Drivers.Offer f = j == null ? null : Drivers.Offer.from(j);
+            if (f != null) ix.drivers.add(f);
         }
         return ix;
     }

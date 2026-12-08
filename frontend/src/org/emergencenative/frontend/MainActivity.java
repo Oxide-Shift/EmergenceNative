@@ -842,6 +842,32 @@ public final class MainActivity extends Activity {
 
     void go(Screens.Screen s) { show(s, true); }
 
+    /** Achievements: the game under the cursor (null = none), for the wall on the upper screen. */
+    void achievementGame(Games.Game g) { if (topScene != null) topScene.wallFocus(g == null ? 0 : g.tint); }
+
+    /** Achievements: the one under the cursor inside a game, to hang on the chain above; null = the latest unlock. */
+    void achievementFocus(Games.Game g, Achievements.Item it) {
+        if (topScene == null) return;
+        if (it == null) { topScene.hero(null, null, null, null, 0, null); return; }
+        boolean got = it.at != 0, secret = !got && it.secret();
+        String caption = got ? T.t("Earned") : it.progress() > 0f ? T.t("In progress") : T.t("Locked");
+        String line = secret ? T.t("A secret: earn it to see what it was") : got || it.lockedText.isEmpty() ? it.text : it.lockedText;
+        if (got && it.at > 1) caption += "  ·  " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(new java.util.Date(it.at));
+        else if (!got && it.need > 0) caption += "  ·  " + it.have + " / " + it.need;
+        android.graphics.Bitmap pic = it.icon != null && !secret ? AchievementsScreen.icon(it.icon) : null;
+        topScene.hero(caption, secret ? T.t("Secret achievement") : it.label, line, it.score + " G", got ? g.tint : 0xFF5A4E48, pic);
+    }
+
+    /** The crate under the cursor on Storage, for the stores on the upper screen; -1 = none. */
+    void storeFocus(int game) { if (topScene != null) topScene.storeFocus(game); }
+
+    /** The Settings plate under the cursor (or its page), for the mechanism on the upper screen; null = the whole setup. */
+    void settingsFocus(final String id) {
+        if (topScene == null) return;
+        if (id == null) topScene.focus(null, null, null);
+        else topScene.focus(SettingsHub.title(id), () -> SettingsHub.readout(this, id), SettingsHub.motif(id));
+    }
+
     void open(String name) {
         switch (name) {
             case "game": go(new Screens.GameOptions(this, selected)); break;
@@ -852,6 +878,9 @@ public final class MainActivity extends Activity {
             case "unlock": root.postDelayed(this::previewUnlock, 900); break;
             case "updates": tab(3); go(new UpdatesScreen(this)); break;
             case "settings": tab(3); break;
+            // Preview aid: the driver list or the download list, once the update list has been read.
+            case "driver": tab(3); Packs.check(this, true, () -> Screens.driverDialog(this)); break;
+            case "drivers": tab(3); Packs.check(this, true, () -> Screens.driverOffers(this)); break;
             case "hub": tab(1); break;
             case "crash": go(new Screens.GameOptions(this, selected)); Screens.crashDialog(this, selected); break;
             case "perf": Screens.perfPreview(this); break;

@@ -100,10 +100,41 @@ final class AchievementsScreen extends Screens.Screen {
             run.start();
         }
 
-        ArrayList<Achievements.Item> order = ordered(set);
+        ArrayList<Achievements.Item> all = ordered(set), order = new ArrayList<>();
+        int earned = 0, under = 0;
+        for (Achievements.Item it : all) { if (it.at != 0) earned++; else if (it.progress() > 0f) under++; }
+        if (filter == 2 && under == 0 || filter == 1 && earned == 0 || filter == 3 && earned == all.size()) filter = 0;
+        for (Achievements.Item it : all)
+            if (filter == 0 || filter == 1 && it.at != 0 || filter == 2 && it.at == 0 && it.progress() > 0f || filter == 3 && it.at == 0) order.add(it);
+        a.achievementGame(g);
+        a.achievementFocus(null, null);
+        FOCUSED = a::achievementFocus;
+
+        // What to look at: everything, what is won, what is under way, what is left.
+        String[] names = {T.t("All") + " " + all.size(), T.t("Earned") + " " + earned, T.t("In progress") + " " + under, T.t("Locked") + " " + (all.size() - earned)};
+        boolean[] can = {true, earned > 0, under > 0, earned < all.size()};
+        LinearLayout chips = new LinearLayout(a.ui);
+        chips.setClipChildren(false);
+        for (int i = 0; i < names.length; i++) {
+            if (!can[i]) continue;
+            final int at = i;
+            final boolean on = i == filter;
+            TextView t = Ui.medium(a.ui, names[i], 14, on ? 0xFFFFFFFF : Ui.TEXT);
+            t.setGravity(Gravity.CENTER);
+            t.setSingleLine(true);
+            t.setBackground(new Plate(on ? Plate.PRIMARY : Plate.SECONDARY).cut(6));
+            t.setMinHeight(Ui.dp(40));
+            t.setPadding(Ui.dp(10), Ui.dp(5), Ui.dp(10), Ui.dp(6));
+            Kit.pressable(t);
+            t.setOnClickListener(v -> { if (!on) { filter = at; a.refresh(); } });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            if (chips.getChildCount() > 0) lp.leftMargin = Ui.dp(8);
+            chips.addView(t, lp);
+        }
+        Kit.add(col, chips, -1, -2, 12);
 
         View[] first = new View[1];
-        Kit.add(col, wall(a.ui, g, order, a.wide ? 5 : a.dual ? 3 : 2, a.dual ? 158 : 172, first), -1, -2, 18);
+        Kit.add(col, wall(a.ui, g, order, a.wide ? 5 : a.dual ? 3 : 2, a.dual ? 158 : 172, first), -1, -2, 12);
         focus = first[0];
         Kit.add(col, Ui.text(a.ui, T.t("Press a card to turn it over."), 13, Ui.MUTED), -2, -2, 16);
         return s[0];
@@ -167,6 +198,12 @@ final class AchievementsScreen extends Screens.Screen {
         return col;
     }
 
+    /** Told which achievement the cursor (or a finger) is on, so the upper screen can hang it on the chain. */
+    static java.util.function.BiConsumer<Games.Game, Achievements.Item> FOCUSED;
+
+    /** Which achievements a game's page shows: 0 all, 1 earned, 2 under way, 3 locked. Kept while the app runs. */
+    private static int filter;
+
     /** A medal: a shadow on the wall and a two-faced slab that can lift, lean and turn. */
     static final class Card extends FrameLayout {
         private final View shadow;
@@ -177,9 +214,12 @@ final class AchievementsScreen extends Screens.Screen {
         private boolean lifted, turned, turning;
         private float lift, kick, sheenAt = -1f;
         private long since;
+        private final Games.Game ofGame;
+        private final Achievements.Item item;
 
         Card(Context c, Games.Game g, Achievements.Item it, DateFormat day, int index) {
             super(c);
+            ofGame = g; item = it;
             got = it.at != 0;
             boolean secret = !got && it.secret();
             setClipChildren(false); setClipToPadding(false);
@@ -256,7 +296,7 @@ final class AchievementsScreen extends Screens.Screen {
             slab.setClipToOutline(false);
             slab.setClipChildren(true);
 
-            setOnClickListener(v -> turn());
+            setOnClickListener(v -> { if (FOCUSED != null) FOCUSED.accept(ofGame, item); turn(); });
             // Raised in a wave: each card swings up from lying flat, a beat after the one before it.
             if (!Ui.still()) {
                 slab.setAlpha(0f); slab.setRotationX(-68f); slab.setTranslationY(Ui.dp(26));
@@ -270,6 +310,7 @@ final class AchievementsScreen extends Screens.Screen {
         @Override protected void onFocusChanged(boolean has, int direction, android.graphics.Rect previous) {
             super.onFocusChanged(has, direction, previous);
             lifted = has;
+            if (has && FOCUSED != null) FOCUSED.accept(ofGame, item);
             if (has) {
                 // Swing toward where the cursor came from, then settle into the hover.
                 kick = direction == FOCUS_RIGHT ? -15f : direction == FOCUS_LEFT ? 15f : 0f;

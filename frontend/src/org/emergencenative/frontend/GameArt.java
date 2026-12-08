@@ -622,6 +622,9 @@ final class GameArt {
         private float lit;
 
         Cover(Context c, Bitmap art, float cutPx) { super(c); this.art = art; cut = cutPx; }
+        private int slab;
+        /** Cut like a broken slab (Plate.slab). */
+        Cover slab(int edge) { slab = edge; return this; }
 
         @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
             veil = new LinearGradient(0, 0, 0, h, new int[]{0x26100E0E, 0x8C100E0E, 0xF5100E0E}, new float[]{0f, 0.42f, 0.86f}, Shader.TileMode.CLAMP);
@@ -632,7 +635,7 @@ final class GameArt {
             boolean on = isSelected() || card.isSelected();
             lit += ((on ? 1f : 0f) - lit) * (Ui.still() ? 1f : 0.18f);
             float w = getWidth(), h = getHeight(), in = Ui.dpf(1.5f), top = Ui.dpf(4);
-            Plate.outline(clip, in, top, w - in, h - in, Math.max(0, cut - in));
+            Plate.outline(clip, in, top, w - in, h - in, Math.max(0, cut - in), slab);
             c.save();
             c.clipPath(clip);
             float scale = Math.max(w / art.getWidth(), h / art.getHeight()) * (1.02f + 0.05f * lit);

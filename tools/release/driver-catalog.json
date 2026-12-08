@@ -1,0 +1,59 @@
+{
+  "about": "Drivers offered in the launcher's Download a driver list, in the order shown. Copied into index.json as \"drivers\" when a set is published (id, name, author, version, url, size, sha256, adreno_min, adreno_max, notes). Each file is fetched from its author's own GitHub release and must match sha256. Owner's go-ahead: V39-patched and \"a bunch of driver options\", 2026-12-08. All checked 2026-12-08: hash equals GitHub's asset digest; the zip holds meta.json and one arm64 driver library. Only Mesa Turnip builds; no Qualcomm driver packages (several libraries, not ours to point at).",
+  "drivers": [
+    {
+      "id": "stevenmxz-turnip-gen8-v39-patched", "name": "Turnip Gen8 V39-patched", "author": "StevenMXZ", "version": "",
+      "url": "https://github.com/StevenMXZ/Adreno-Tools-Drivers/releases/download/v39/Turnip_Gen8_V39_Patched.zip",
+      "size": 2705084, "sha256": "bd457b30f195cf93a334b5302c221b1b5cb59c79c485935decf95d560a38c8a2",
+      "adreno_min": 800, "adreno_max": 899, "notes": "Odin 3 Portal players report it works on High"
+    },
+    {
+      "id": "stevenmxz-turnip-gen8-v39", "name": "Turnip Gen8 V39", "author": "StevenMXZ", "version": "",
+      "url": "https://github.com/StevenMXZ/Adreno-Tools-Drivers/releases/download/v39/Turnip_Gen8_V39.zip",
+      "size": 2668050, "sha256": "572e415c11b636ea2a4c4968c60a9b24e459302549c8ea38e814dbd07e40654d",
+      "adreno_min": 800, "adreno_max": 899, "notes": "Without the extra patches; try it if V39-patched misbehaves"
+    },
+    {
+      "id": "banner-turnip-a8xx-20261208-r3", "name": "Banners Turnip A8xx (8 Dec)", "author": "The412Banner", "version": "",
+      "url": "https://github.com/The412Banner/Banners-Turnip/releases/download/v27.0.0-20261208-r3/Turnip-v27.0.0-20261208-r3-A8xx.zip",
+      "size": 2632278, "sha256": "28250824e86e85c80585a3d9ebd5a7fe9869339ce25332eafaf3b24569c5f905",
+      "adreno_min": 800, "adreno_max": 899, "notes": "Newest build, experimental"
+    },
+    {
+      "id": "stevenmxz-turnip-gen8-v38-patched", "name": "Turnip Gen8 V38-patched", "author": "StevenMXZ", "version": "",
+      "url": "https://github.com/StevenMXZ/Adreno-Tools-Drivers/releases/download/v27.0.0-R1/Turnip_Gen8_V38_Patched.zip",
+      "size": 2805553, "sha256": "2bbb279a3da7680503a54a51a3051c7a4302c8fb2a089f8b183b4b5d6ba9ac17",
+      "adreno_min": 800, "adreno_max": 899, "notes": "Older build, in case the newer ones fail"
+    },
+    {
+      "id": "stevenmxz-turnip-v27.0.0-r3", "name": "Turnip v27.0.0-R3", "author": "StevenMXZ", "version": "",
+      "url": "https://github.com/StevenMXZ/Adreno-Tools-Drivers/releases/download/v40/Turnip_v27.0.0-R3.zip",
+      "size": 2591380, "sha256": "3a3da776b614550fe8822363bfe7bacca8bc22a5e743d221c196333a54a07add",
+      "adreno_min": 600, "adreno_max": 799, "notes": "Recent general build; not tested by us yet"
+    },
+    {
+      "id": "stevenmxz-turnip-v27.0.0-r2", "name": "Turnip v27.0.0-R2", "author": "StevenMXZ", "version": "",
+      "url": "https://github.com/StevenMXZ/Adreno-Tools-Drivers/releases/download/v39/Turnip_v27.0.0-R2.zip",
+      "size": 2663719, "sha256": "8d30be022582d0c03b1918c019540491d00439e14e9e5e1359fe0bb19004f781",
+      "adreno_min": 600, "adreno_max": 799, "notes": "The build before R3; not tested by us yet"
+    },
+    {
+      "id": "banner-turnip-20261208-r3", "name": "Banners Turnip (8 Dec)", "author": "The412Banner", "version": "",
+      "url": "https://github.com/The412Banner/Banners-Turnip/releases/download/v27.0.0-20261208-r3/Turnip-v27.0.0-20261208-r3.zip",
+      "size": 2596063, "sha256": "d5ec05b7f6c042ce4382423a9c09b7e27ca38d08155b1e208f2e51f29b65a3d7",
+      "adreno_min": 600, "adreno_max": 799, "notes": "Newest Mesa build; not tested by us yet"
+    },
+    {
+      "id": "k11mch1-turnip-v26.0.0-r8", "name": "Turnip v26.0.0 R8", "author": "K11MCH1", "version": "",
+      "url": "https://github.com/K11MCH1/AdrenoToolsDrivers/releases/download/v26.0.0-rc08/Turnip_v26.0.0_R8.zip",
+      "size": 3478359, "sha256": "e634db0f929e2205e95511c769071817d0390180ec72c8e690bc76375e813715",
+      "adreno_min": 600, "adreno_max": 799, "notes": "Widely used older build; not tested by us yet"
+    },
+    {
+      "id": "mrpurple-turnip-t30", "name": "Turnip T30", "author": "MrPurple666", "version": "",
+      "url": "https://github.com/MrPurple666/purple-turnip/releases/download/vturnip_mrpurple_T30-toasted.adpkg/turnip_mrpurple_T30-toasted.adpkg.zip",
+      "size": 3713730, "sha256": "f65b2d3353fd4aa7190bb5426b94468e99ffea7a58a830bc0c4651db89353227",
+      "adreno_min": 600, "adreno_max": 799, "notes": "Needs Android 11 or newer; not tested by us yet"
+    }
+  ]
+}

@@ -36,6 +36,8 @@ final class AchievementsHub extends Screens.Screen {
         LinearLayout col = page(s);
         s[0].setClipChildren(false);
         col.addView(header(null, T.t("Achievements")));
+        a.achievementGame(null);
+        a.achievementFocus(null, null);
 
         final Achievements.Set[] sets = new Achievements.Set[Games.ALL.length];
         int got = 0, all = 0, score = 0, scoreAll = 0;
@@ -97,9 +99,11 @@ final class AchievementsHub extends Screens.Screen {
         private boolean lifted;
         private float lift;
         private long since;
+        private final Games.Game game;
 
         Slab(Context c, final Games.Game g, Achievements.Set set, int index) {
             super(c);
+            game = g;
             setClipChildren(false); setClipToPadding(false);
             setFocusable(true);
             setDefaultFocusHighlightEnabled(false);
@@ -170,6 +174,7 @@ final class AchievementsHub extends Screens.Screen {
         @Override protected void onFocusChanged(boolean has, int direction, android.graphics.Rect previous) {
             super.onFocusChanged(has, direction, previous);
             lifted = has;
+            if (has) a.achievementGame(game);   // its tags brighten on the wall above
             setTranslationZ(has ? Ui.dpf(8) : 0f);
             if (has) since = SystemClock.uptimeMillis();
             removeCallbacks(step);
