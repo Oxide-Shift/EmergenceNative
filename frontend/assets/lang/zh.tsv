@@ -704,3 +704,10 @@ We found games but not their title updates. Now is a good time to go and get the
 Locate and provide your own. The game installs now either way and starts once its update is in: when you have it, press the game's card and choose it.	請自行尋找並提供。遊戲現在仍會安裝，更新到位後即可啟動：取得後，點選遊戲卡片並選擇它。
 On: each save is copied a few seconds after the game writes it	開啟：遊戲寫入存檔幾秒後就會複製一份
 Try it out	試試看
+Add to home screen	添加到主屏幕
+An icon that starts this game straight away	一个直接启动此游戏的图标
+This home screen does not take shortcuts from apps. Long-press the Emergence Native icon instead: the installed games are listed there, and most home screens let you drag one out.	此主屏幕不接受应用的快捷方式。请长按 Emergence Native 图标：已安装的游戏会列在那里，大多数主屏幕都可以把它拖出来。
+Start a game from another launcher	从其他启动器启动游戏
+Home-screen icons, and the setting for ES-DE, Daijisho or Beacon	主屏幕图标，以及 ES-DE、Daijisho 或 Beacon 的设置
+Home screen: open a game's page and choose Add to home screen, or long-press the Emergence Native icon and drag a game out.	主屏幕：打开游戏页面并选择“添加到主屏幕”，或长按 Emergence Native 图标并拖出一个游戏。
+Frontends: start org.emergencenative.frontend/.MainActivity with the text extra play set to the game:	前端：启动 org.emergencenative.frontend/.MainActivity，并将文本 extra play 设为对应游戏：

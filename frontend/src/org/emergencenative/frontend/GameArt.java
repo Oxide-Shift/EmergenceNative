@@ -355,6 +355,18 @@ final class GameArt {
         if (slot != null) SLOT.put(g.id, gpu(slot));
     }
 
+    /**
+     * The card's picture read afresh into ordinary memory, for a home-screen icon (Shortcuts), or null. The same
+     * choice as the card: key art fetched online when it is on, else the disc's cover, else the player's own picture.
+     */
+    static Bitmap coverForIcon(Context c, Games.Game g) {
+        File d = dir(c, g), online = new File(d, OnlineArt.FILE);
+        Bitmap b = online.isFile() && OnlineArt.enabled(c) ? decode(online, 640) : null;
+        if (b == null) b = decode(new File(d, "slot.jpg"), 640);
+        if (b == null) b = decode(new File(d, MINE), 640);
+        return b;
+    }
+
     /** Preview aid (software drawing on an emulator): a picture kept on the graphics side cannot be drawn there. */
     static boolean soft;
 

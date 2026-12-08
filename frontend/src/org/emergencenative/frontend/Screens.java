@@ -747,6 +747,9 @@ final class Screens {
             Kit.add(two, Kit.row(a.ui, Art.REFRESH, T.t("Version and updates"),
                     (st.version != null ? st.version : T.t("This build")) + (tu != null ? " · " + tu.name : ""), null, v -> a.go(new UpdatesScreen(a))), -1, -2, 8);
             Kit.add(two, Kit.row(a.ui, Art.HELP, T.t("Help for this game"), T.t("Setup, save safety and common problems"), null, v -> help(st, tu)), -1, -2, 6);
+            if (has) Kit.add(two, Kit.row(a.ui, Art.PLUS, T.t("Add to home screen"), T.t("An icon that starts this game straight away"), null, v -> {
+                if (!Shortcuts.pin(a, g)) info(a, T.t("Add to home screen"), T.t("This home screen does not take shortcuts from apps. Long-press the Emergence Native icon instead: the installed games are listed there, and most home screens let you drag one out."));
+            }), -1, -2, 6);
             Kit.add(two, Kit.row(a.ui, Art.ALERT, T.t("Report a problem"), T.t("Something wrong in this game? Tell us, and the details we need go with it"), null, v -> PlayerReport.open(a, g.id)), -1, -2, 6);
             if (has && (st.state != Games.State.NEEDS_SETUP || st.needsUpdate))
                 Kit.add(two, Kit.row(a.ui, Art.ALERT, T.t("Remove game"), T.t("Frees its space on this device. Your own game files are not touched"), null, v -> removeDialog(a, g)), -1, -2, 6);
@@ -1098,6 +1101,10 @@ final class Screens {
                                     + (n > 0 ? " (" + n + T.t(" saved just now).") : ".") + T.t(" Point your launcher at that folder, or pick them from the gallery. They are Emergence Native's own artwork, free to use.")); });
                 }, "brand-kit").start();
             }), -1, -2, 8);
+            Kit.add(two, Kit.row(a.ui, null, T.t("Start a game from another launcher"), T.t("Home-screen icons, and the setting for ES-DE, Daijisho or Beacon"), null,
+                    v -> info(a, T.t("Start a game from another launcher"), T.t("Home screen: open a game's page and choose Add to home screen, or long-press the Emergence Native icon and drag a game out.")
+                            + "\n\n" + T.t("Frontends: start org.emergencenative.frontend/.MainActivity with the text extra play set to the game:")
+                            + "\n" + playIds())), -1, -2, 6);
             section(two, T.t("Help"), 20);
             Kit.add(two, Kit.row(a.ui, null, T.t("Quick start"), T.t("Welcome to Delta: a short tour of your library and game setup"), null, v -> a.startTour()), -1, -2, 8);
             Kit.add(two, Kit.row(a.ui, null, T.t("Report a problem"), T.t("Tell us what went wrong. Your note goes with the logs and device details we need to fix it"), null, v -> PlayerReport.open(a, a.selected.id)), -1, -2, 6);
@@ -1110,6 +1117,11 @@ final class Screens {
             return s[0];
         }
 
+        private static String playIds() {
+            StringBuilder b = new StringBuilder();
+            for (Games.Game g : Games.ALL) b.append('\n').append(g.id).append(" · ").append(g.title);
+            return b.toString();
+        }
         private void section(LinearLayout to, String name, int top) { Kit.add(to, Ui.eyebrow(a.ui, name, Ui.ACCENT_TEXT), -2, -2, top); }
     }
 

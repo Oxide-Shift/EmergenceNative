@@ -227,12 +227,24 @@ public final class MainActivity extends Activity {
         in.removeExtra("play");
         root.postDelayed(() -> {
             Games.Game g = Games.byId(id);
-            if (dimmed || isFinishing() || !g.id.equals(id)) return;
+            if (isFinishing() || !g.id.equals(id)) return;
             Games.Status st = games.status(g);
+            // A home-screen shortcut pressed while its game is already up: back into the game, not a second start.
+            if (dimmed) {
+                if (st.state == Games.State.RUNNING) {
+                    Journal.note("play requested", id + " by intent, already running: back to it");
+                    try { startActivity(games.launch(g)); } catch (ActivityNotFoundException | SecurityException ignored) {}
+                }
+                return;
+            }
             if (st.state == Games.State.READY || st.state == Games.State.UNKNOWN || st.state == Games.State.RUNNING) {
                 Journal.note("play requested", id + " by intent");
                 launch(g);
-            } else Journal.note("play requested", id + " by intent, but it is " + st.label());
+            } else {
+                // Not installed, needs files or an update: the game's own page says what it needs.
+                Journal.note("play requested", id + " by intent, but it is " + st.label());
+                if (tour == null && dialogs.getChildCount() == 0) go(new Screens.GameOptions(this, g));
+            }
         }, 900);
     }
 
@@ -1510,6 +1522,7 @@ public final class MainActivity extends Activity {
         Ui.lastInput = android.os.SystemClock.uptimeMillis();
         Saves.catchUp(this);   // anything saved or unlocked while the launcher was away goes to the backup now
         if (root != null) { root.removeCallbacks(installTick); root.post(installTick); }
+        if (root != null) root.postDelayed(() -> { if (!isFinishing()) Shortcuts.publish(this); }, 3000);   // installed games on the app icon
         // Back from Android's file access page, switched on: the file step asks about RAAM's Shadow right away.
         if (tour != null && filesStep != null && Finder.allowed()) {
             filesStep.action = T.t("RAAM's Shadow?");

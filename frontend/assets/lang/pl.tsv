@@ -704,3 +704,10 @@ We found games but not their title updates. Now is a good time to go and get the
 Locate and provide your own. The game installs now either way and starts once its update is in: when you have it, press the game's card and choose it.	Znajdź i dostarcz własną. Gra i tak się zainstaluje i uruchomi, gdy dostanie aktualizację: gdy ją masz, naciśnij kartę gry i wybierz ją.
 On: each save is copied a few seconds after the game writes it	Włączone: każdy zapis jest kopiowany kilka sekund po tym, jak gra go zapisze
 Try it out	Wypróbuj
+Add to home screen	Dodaj do ekranu głównego
+An icon that starts this game straight away	Ikona, która od razu uruchamia tę grę
+This home screen does not take shortcuts from apps. Long-press the Emergence Native icon instead: the installed games are listed there, and most home screens let you drag one out.	Ten ekran główny nie przyjmuje skrótów od aplikacji. Przytrzymaj ikonę Emergence Native: znajdziesz tam zainstalowane gry, a większość ekranów głównych pozwala jedną z nich przeciągnąć.
+Start a game from another launcher	Uruchom grę z innego launchera
+Home-screen icons, and the setting for ES-DE, Daijisho or Beacon	Ikony na ekranie głównym i ustawienie dla ES-DE, Daijisho lub Beacon
+Home screen: open a game's page and choose Add to home screen, or long-press the Emergence Native icon and drag a game out.	Ekran główny: otwórz stronę gry i wybierz Dodaj do ekranu głównego albo przytrzymaj ikonę Emergence Native i przeciągnij grę.
+Frontends: start org.emergencenative.frontend/.MainActivity with the text extra play set to the game:	Frontendy: uruchom org.emergencenative.frontend/.MainActivity z tekstowym extra play ustawionym na grę:
