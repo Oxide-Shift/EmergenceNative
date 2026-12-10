@@ -41,9 +41,25 @@ final class Finder {
         final long size;
         /** Inside an archive (file): the entry's name, or a folder's path ending in '/' ("" at the top); else null. */
         final String entry;
-        Found(Games.Game game, int kind, File file, String where, long size) { this(game, kind, file, where, size, null); }
-        Found(Games.Game game, int kind, File file, String where, long size, String entry) {
-            this.game = game; this.kind = kind; this.file = file; this.where = where; this.size = size; this.entry = entry;
+        /**
+         * Which disc version (Pressings): a disc's media ID from its executable, or the one a title update package is
+         * for. Null when it cannot be read before unpacking (a disc image inside an archive).
+         */
+        final String media;
+        Found(Games.Game game, int kind, File file, String where, long size, String entry, String media) {
+            this.game = game; this.kind = kind; this.file = file; this.where = where; this.size = size; this.entry = entry; this.media = media;
+        }
+        /** A release known not to work yet (Pressings), found so the player can be told instead of left wondering. */
+        boolean unsupported() {
+            if (media != null) return !Pressings.supported(game, media);
+            // A disc image in an archive: its name is all there is to go on before unpacking.
+            return kind == DISC && archived() && unsupportedByName(game, file.getName() + " " + entry);
+        }
+        /** "Europe", "Japan", "media ID …": which version this disc is, as far as can be told. */
+        String version() {
+            if (media != null) return Pressings.label(game, media);
+            String r = archived() ? Pressings.regionInName(entry + " " + file.getName()) : null;
+            return r != null ? T.t(r) : null;
         }
         /** The file itself (an archive's, when it is inside one: see unpack). */
         android.net.Uri uri() { return android.net.Uri.fromFile(file); }
@@ -98,7 +114,8 @@ final class Finder {
                         // What was found, by kind only (no names or places): for "Report a problem".
                         StringBuilder s = new StringBuilder();
                         for (Found f : last) s.append(f.game.id).append(' ').append(new String[]{"disc", "folder", "tu", "raam"}[f.kind])
-                                .append(f.archived() ? (f.file.getName().toLowerCase(Locale.ROOT).endsWith(".7z") ? "(7z)" : "(zip)") : "").append(", ");
+                                .append(f.archived() ? (f.file.getName().toLowerCase(Locale.ROOT).endsWith(".7z") ? "(7z)" : "(zip)") : "")
+                                .append(f.media != null ? " " + f.media : "").append(f.unsupported() ? " unsupported" : "").append(", ");
                         Journal.note("file finder", last.size() + " found: " + s + rars.size() + " rar");
                     }
                     catch (RuntimeException e) { Journal.note("file finder stopped", String.valueOf(e)); }
@@ -169,21 +186,26 @@ final class Finder {
             } else if (Archive.rar(low) && size > (500L << 20)) {
                 seenRars.add(f);
             } else if (low.endsWith(".iso") && size > (500L << 20)) {
-                Games.Game g = byXex(xexSize(f));
-                if (g != null) out.add(new Found(g, DISC, f, where, size));
+                Games.Game g = anyByXex(xexSize(f));
+                if (g != null) out.add(new Found(g, DISC, f, where, size, null, Pressings.mediaOfXex(xexHead(f))));
             } else if (low.equals("default.xex")) {
-                Games.Game g = byXex(size);
-                if (g != null) out.add(new Found(g, FOLDER, dir, where.contains("  ›  ") ? where.substring(0, where.lastIndexOf("  ›  ")) : where, size));
+                Games.Game g = anyByXex(size);
+                if (g != null) out.add(new Found(g, FOLDER, dir, where.contains("  ›  ") ? where.substring(0, where.lastIndexOf("  ›  ")) : where, size,
+                        null, Pressings.mediaOfXex(head(f, HEAD_XEX))));
             } else if (size > (3L << 20) / 2 && size < (8L << 20)) {
+                String sha = null;
                 for (String id : IDS) {
                     Games.Game g = Games.byId(id);
                     Install.TitleUpdate tu = Install.titleUpdate(g);
                     // Same size is not enough: every pressing's update is the same size (Gears 2 has three, for
-                    // media IDs 33FCE762, 51D281BE and 63AF211E). Only the exact file, by its fingerprint, counts.
-                    if (tu != null && size == tu.bytes && tu.sha256.equalsIgnoreCase(sha256(f))) out.add(new Found(g, TU, f, where, size));
+                    // media IDs 33FCE762, 51D281BE and 63AF211E). Only an exact package of a pressing this app
+                    // installs, by its fingerprint, counts.
+                    if (tu == null || size != tu.bytes) continue;
+                    if (sha == null) sha = sha256(f);
+                    if (tu.fileFor(sha) != null) out.add(new Found(g, TU, f, where, size, null, Pressings.mediaOfPackage(head(f, HEAD_TU))));
                 }
             } else if (size > (1L << 30) && raam(f)) {
-                out.add(new Found(Games.byId("gow3"), RAAM, f, where, size));
+                out.add(new Found(Games.byId("gow3"), RAAM, f, where, size, null, null));
             }
         }
     }
@@ -197,10 +219,12 @@ final class Finder {
                 String leaf = e.leaf().toLowerCase(Locale.ROOT);
                 if (leaf.endsWith(".iso") && e.size > (500L << 20)) {
                     Games.Game g = byName(e.name, f.getName());
-                    if (g != null) out.add(new Found(g, DISC, f, where, e.size, e.name));
+                    if (g != null) out.add(new Found(g, DISC, f, where, e.size, e.name, null));
                 } else if (leaf.equals("default.xex")) {
-                    Games.Game g = byXex(e.size);
-                    if (g != null) out.add(new Found(g, FOLDER, f, where, e.size, e.name.substring(0, e.name.length() - leaf.length())));
+                    Games.Game g = anyByXex(e.size);
+                    String media = null;
+                    try { media = Pressings.mediaOfXex(z.head(e, HEAD_XEX)); } catch (IOException | RuntimeException ignored) {}
+                    if (g != null) out.add(new Found(g, FOLDER, f, where, e.size, e.name.substring(0, e.name.length() - leaf.length()), media));
                 } else if (e.size > (3L << 20) / 2 && e.size < (8L << 20)) {
                     // A title update: only by its fingerprint, as for a plain file. In a big 7z that could mean
                     // reading through a whole disc image first, so only zips and small archives are looked into.
@@ -211,10 +235,10 @@ final class Finder {
                         Install.TitleUpdate tu = Install.titleUpdate(g);
                         if (tu == null || e.size != tu.bytes) continue;
                         if (sha == null) sha = z.sha256(e);
-                        if (tu.sha256.equalsIgnoreCase(sha)) out.add(new Found(g, TU, f, where, e.size, e.name));
+                        if (tu.fileFor(sha) != null) out.add(new Found(g, TU, f, where, e.size, e.name, Pressings.mediaOfPackage(z.head(e, HEAD_TU))));
                     }
                 } else if (e.size > (1L << 30) && !leaf.endsWith(".iso")) {
-                    if (isRaam(z.head(e, ZipPackage.HEAD))) out.add(new Found(Games.byId("gow3"), RAAM, f, where, e.size, e.name));
+                    if (isRaam(z.head(e, ZipPackage.HEAD))) out.add(new Found(Games.byId("gow3"), RAAM, f, where, e.size, e.name, null));
                 }
             }
         } catch (IOException | RuntimeException | LinkageError e) {
@@ -311,12 +335,17 @@ final class Finder {
             }
             if (f.kind != FOLDER && last == null) throw new Install.Problem(T.t("Nothing could be unpacked from ") + f.file.getName() + ".");
             File got = f.kind == FOLDER ? dir : last;
-            if (f.kind == DISC) {
-                // Named like the game, but is it? The executable inside says for sure.
-                Games.Game g = byXex(xexSize(got));
+            if (f.kind == DISC || f.kind == FOLDER) {
+                // Named like the game, but is it, and a version that installs? The executable inside says for sure.
+                String media = mediaOf(got, f.kind);
+                Games.Game g = f.kind == DISC ? anyByXex(xexSize(got)) : f.game;
                 if (g != f.game) {
                     Saves.wipe(dir);
                     throw new Install.Problem(T.t("The disc image in ") + f.file.getName() + T.t(" is not ") + f.game.title + T.t(" (the version this needs)."));
+                }
+                if ((f.kind == DISC && byXex(xexSize(got)) == null) || !Pressings.supported(g, media)) {
+                    Saves.wipe(dir);
+                    throw new Install.Problem(Pressings.notSupported(g, media));
                 }
             }
             return got;
@@ -340,12 +369,53 @@ final class Finder {
         return null;
     }
 
+    /** As byXex, and also a release of the game known not to work yet (found so the player can be told). */
+    private static Games.Game anyByXex(long size) {
+        Games.Game g = byXex(size);
+        if (g != null) return g;
+        for (int i = 0; i < Pressings.UNSUPPORTED_XEX.length; i++) if (Pressings.UNSUPPORTED_XEX[i] == size) return Games.byId(Pressings.UNSUPPORTED_IDS[i]);
+        return null;
+    }
+
+    /** A zipped disc image's name says it is a release known not to work yet (the Japanese Gears of War or Gears 2). */
+    private static boolean unsupportedByName(Games.Game g, String name) {
+        return (g.id.equals("gow1") || g.id.equals("gow2")) && "Japan".equals(Pressings.regionInName(name));
+    }
+
+    /** Enough of an executable for its header (the execution info sits in the first few kilobytes). */
+    private static final int HEAD_XEX = 0x10000;
+    /** Enough of a title update package for the media ID it is for (0x354). */
+    private static final int HEAD_TU = 0x360;
+
+    /** The media ID of an unpacked (or plain) disc image or game folder, or null. */
+    static String mediaOf(File f, int kind) {
+        return Pressings.mediaOfXex(kind == DISC ? xexHead(f) : head(new File(f, "default.xex"), HEAD_XEX));
+    }
+
     /** The disc image reader comes with the game host: called by name, so the launcher builds without it. */
     private static long xexSize(File f) {
         try {
             Object r = Class.forName("org.emergencenative.host.DiscImage").getMethod("xexSize", File.class).invoke(null, f);
             return r instanceof Long ? (Long) r : -1;
         } catch (ReflectiveOperationException | LinkageError e) { return -1; }
+    }
+
+    /** The start of the executable inside a disc image (host DiscImage.xexHead, by name), or null. */
+    private static byte[] xexHead(File f) {
+        try {
+            Object r = Class.forName("org.emergencenative.host.DiscImage").getMethod("xexHead", File.class, int.class).invoke(null, f, HEAD_XEX);
+            return r instanceof byte[] ? (byte[]) r : null;
+        } catch (ReflectiveOperationException | LinkageError e) { return null; }
+    }
+
+    /** The first n bytes of a file (fewer when it is shorter), or null. */
+    private static byte[] head(File f, int n) {
+        try (FileInputStream in = new FileInputStream(f)) {
+            byte[] b = new byte[(int) Math.min(n, Math.max(0, f.length()))];
+            int got = 0;
+            for (int k; got < b.length && (k = in.read(b, got, b.length - got)) > 0; ) got += k;
+            return got == b.length ? b : java.util.Arrays.copyOf(b, got);
+        } catch (IOException e) { return null; }
     }
 
     /** An Xbox content package ("CON ", "LIVE" or "PIRS") whose header names RAAM's Shadow. */

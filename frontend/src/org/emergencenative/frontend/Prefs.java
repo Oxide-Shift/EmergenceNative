@@ -35,6 +35,8 @@ final class Prefs {
     static final String LAST_GAME = "lastGame";
     /** The launcher version code the update prompt was last put off for, and when ("Later" waits a few days per version). */
     static final String UPDATE_LATER_CODE = "updateLaterCode", UPDATE_LATER_AT = "updateLaterAt";
+    /** Updates download and install by themselves (default on); and the update question not to be asked again. */
+    static final String AUTO_DOWNLOADS = "autoDownloads", UPDATE_NEVER_ASK = "updateNeverAsk";
     /** The last few game starts with their times, newest first ("<wall ms>:<game id>;..."), for crash reports. */
     static final String GAME_STARTS = "gameStarts";
     /** The language games are started in when their copy has it: a tag from Games.LANGUAGES. */
@@ -51,6 +53,8 @@ final class Prefs {
     static final String PERF_REPORTS = "perfReports";
     /** The one-time note telling the player that performance reports are sent has been shown. */
     static final String PERF_NOTICE = "perfNotice";
+    /** The launcher version whose "updated" note the player has seen (or that they started on: see WhatsNew). */
+    static final String NEWS_SEEN = "newsSeen";
     /** Menu music on or off; on unless the player says otherwise. */
     static final String MENU_MUSIC = "menuMusic";
     /** How loud the menu music is, 0 to 100; MUSIC_DEFAULT unless the player changes it. */
@@ -90,6 +94,17 @@ final class Prefs {
     static final String DRIVER = "driver";
     /** The games' own motion blur in cutscenes (never in play). Off unless the player turns it on (owner, 2026-12-04). */
     static final String CINEMATIC_BLUR = "cinematicBlur";
+    /**
+     * How the games' 16:9 picture meets a screen of another shape (players asked, GitHub #2 and two reports,
+     * 2026-12-09): "fit" (whole picture, black bars), "zoom" (fills more, trimming no more than the 10% edge the
+     * games keep clear of their HUD) or "stretch" (fills the screen, shapes widened). Fit unless the player chooses.
+     */
+    static final String SCREEN_FIT = "screenFit";
+
+    static String screenFit(android.content.Context c) {
+        String v = get(c).getString(SCREEN_FIT, "fit");
+        return "zoom".equals(v) || "stretch".equals(v) ? v : "fit";
+    }
 
     /** The in-game overlay swings in from the right edge instead of the left. */
     static final String OVERLAY_RIGHT = "overlayRight";

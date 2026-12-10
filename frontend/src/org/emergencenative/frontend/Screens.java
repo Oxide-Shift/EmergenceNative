@@ -89,6 +89,16 @@ final class Screens {
             if (crumb != null) col.addView(Ui.eyebrow(a.ui, crumb, Ui.ACCENT_TEXT));
             TextView t = Ui.display(a.ui, title, Ui.locust ? (top() ? 18 : 16) : (top() ? 22 : 20), Ui.TEXT);
             t.setLetterSpacing(Ui.locust ? 0.04f : top() ? 0.12f : 0.06f);
+            // A title is one line. With the seal beside it the longest ("Achievements" on the Thor's lower screen,
+            // 2026-12-08) wrapped its last letters onto a second line: it shrinks to fit instead.
+            t.setSingleLine(true);
+            t.addOnLayoutChangeListener((v, l, tp, r, bt, ol, ot, or, ob) -> {
+                int room = v.getWidth() - v.getPaddingLeft() - v.getPaddingRight();
+                if (room <= 0) return;
+                String s = t.getText().toString();
+                float need = Ui.measureDisplay(s, t.getPaint()) + t.getTextSize() * 0.15f;
+                if (need > room) t.post(() -> t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, t.getTextSize() * room / need));
+            });
             if (crumb != null) t.setPadding(0, Ui.dp(4), 0, 0);
             col.addView(t);
             h.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
@@ -361,9 +371,9 @@ final class Screens {
             if (!changed && hero.getChildCount() > 0) return;
             if (changed) { a.scene(this); if (animate) DeckBackdrop.flare(); }
             final Games.Status st = a.games.status(g);
+            if (a.dual) { hero.removeAllViews(); deckActions(g, st, animate); return; }
+            if (a.wide) { if (!railUpdate(g, st, animate)) { hero.removeAllViews(); railHero(g, st, animate); } return; }
             hero.removeAllViews();
-            if (a.dual) { deckActions(g, st, animate); return; }
-            if (a.wide) { railHero(g, st, animate); return; }
             hero.addView(Ui.eyebrow(a.ui, T.t("Your library"), Ui.ACCENT_TEXT));
             TextView title = Ui.display(a.ui, g.title.replace(":", ""), a.wide ? (Ui.locust ? 33 : 42) : (Ui.locust ? 24 : 30), Ui.TEXT);
             title.setShadowLayer(Ui.dp(14), 0, Ui.dp(2), 0xE6000000);
@@ -409,6 +419,59 @@ final class Screens {
          * One wide screen: the same rail as the upper screen of a handheld with two. The picture fills the screen;
          * across its foot run the tagline, the emblem, the name and state, and the two weighted buttons.
          */
+        // The rail as built, so a change of game updates it in place: the frame stays still (owner, 2026-12-09).
+        private TextView rTitle, rA, rX;
+        private LinearLayout rState, rNames;
+        private boolean rTall;
+        private String rStateKey;
+        private Games.Game rGame, rNowG;
+        private Games.Status rNowSt;
+
+        private void railState(LinearLayout state, LinearLayout names, Games.Status st) {
+            View moved = names.findViewWithTag("rail:chip");
+            if (moved != null && moved.getParent() == names) names.removeView(moved);
+            state.removeAllViews();
+            state.addView(Kit.status(a.ui, st.label(), st.color(), st.busy()));
+            if (st.badge() != null) {
+                final View chip = Kit.chip(a.ui, st.badge(), Ui.WARN);
+                chip.setTag("rail:chip");
+                state.addView(chip);
+                Ui.margins(chip, 12, 0, 0, 0);
+                // On a narrow screen the buttons leave the name little room and the tag was cut short under them
+                // ("EXPERIMENTAL BUIL", 2026-12-08): when it does not fit beside the status it goes on a line of its own.
+                names.post(() -> {
+                    chip.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+                    if (chip.getParent() == state && chip.getWidth() < chip.getMeasuredWidth()) {
+                        state.removeView(chip);
+                        Ui.margins(chip, 0, 0, 0, 0);
+                        Kit.add(names, chip, -2, -2, 4);
+                    }
+                });
+            }
+        }
+
+        /** The rail is up already: only what belongs to the game changes. False when it has to be built. */
+        private boolean railUpdate(Games.Game g, Games.Status st, boolean animate) {
+            boolean tall = a.getResources().getConfiguration().screenHeightDp >= 470;
+            if (rTitle == null || rTitle.getParent() == null || rTall != tall || hero.getChildCount() == 0) return false;
+            // A progress bar (an install running) changes the rail's shape: build it again then.
+            if ((st.state == Games.State.IMPORTING && st.progress >= 0) || rNames.findViewWithTag("rail:bar") != null) return false;
+            if (tall && g != rGame && hero.getChildAt(0) instanceof Tagline) {
+                View old = hero.getChildAt(0);
+                ViewGroup.LayoutParams lp = old.getLayoutParams();
+                hero.removeViewAt(0);
+                Tagline line = new Tagline(a.ui, g.tagline, 19);   // comes in as it appears: forged with the name on a change
+                hero.addView(animate ? line.forged() : line, 0, lp);
+            }
+            RailSwap.title(rTitle, g.title.replace(":", ""), animate);
+            String key = RailSwap.key(st);
+            if (!key.equals(rStateKey)) { rStateKey = key; RailSwap.group(rState, () -> railState(rState, rNames, st), animate); }
+            RailSwap.text(rA, st.action(), animate);
+            RailSwap.text(rX, secondaryLabel(st), animate);
+            rGame = g; rNowG = g; rNowSt = st;
+            return true;
+        }
+
         private void railHero(final Games.Game g, final Games.Status st, boolean animate) {
             // A phone on its side is short: there the tagline gives its room to the picture.
             boolean tall = a.getResources().getConfiguration().screenHeightDp >= 470;
@@ -434,37 +497,27 @@ final class Screens {
             names.addView(title);
             LinearLayout state = new LinearLayout(a.ui);
             state.setGravity(Gravity.CENTER_VERTICAL);
-            state.addView(Kit.status(a.ui, st.label(), st.color(), st.busy()));
-            if (st.badge() != null) {
-                final View chip = Kit.chip(a.ui, st.badge(), Ui.WARN);
-                state.addView(chip);
-                Ui.margins(chip, 12, 0, 0, 0);
-                // On a narrow screen the buttons leave the name little room and the tag was cut short under them
-                // ("EXPERIMENTAL BUIL", 2026-12-08): when it does not fit beside the status it goes on a line of its own.
-                names.post(() -> {
-                    chip.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
-                    if (chip.getParent() == state && chip.getWidth() < chip.getMeasuredWidth()) {
-                        state.removeView(chip);
-                        Ui.margins(chip, 0, 0, 0, 0);
-                        Kit.add(names, chip, -2, -2, 4);
-                    }
-                });
-            }
+            railState(state, names, st);
             Kit.add(names, state, -2, -2, 5);
-            if (st.state == Games.State.IMPORTING && st.progress >= 0) Kit.add(names, new Bar(a.ui, st.progress), Ui.dp(260), Ui.dp(6), 8);
+            if (st.state == Games.State.IMPORTING && st.progress >= 0) { View bar = new Bar(a.ui, st.progress); bar.setTag("rail:bar"); Kit.add(names, bar, Ui.dp(260), Ui.dp(6), 8); }
             id.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
-            // The buttons carry their controller key and work under a finger as well.
+            // The buttons carry their controller key and work under a finger as well. They act on the game shown now
+            // (the rail is updated in place when the game changes, so they must not hold on to the first one).
+            rNowG = g; rNowSt = st;
             primary = a.railTab("A", st.action(), true);
             primary.setTag("tour:primary");
             primary.setClickable(true); primary.setFocusable(false);
-            primary.setOnClickListener(v -> act(g, st));
+            primary.setOnClickListener(v -> act(rNowG, rNowSt));
             id.addView(primary);
             View x = a.railTab("X", secondaryLabel(st), false);
             x.setClickable(true); x.setFocusable(false);
-            x.setOnClickListener(v -> secondary(a, g, st));
+            x.setOnClickListener(v -> secondary(a, rNowG, rNowSt));
             id.addView(x);
             Ui.margins(x, 12, 0, 0, 0);
             hero.addView(id);
+            rTitle = title; rState = state; rNames = names; rTall = tall; rStateKey = RailSwap.key(st); rGame = g;
+            rA = (TextView) ((LinearLayout) primary).getChildAt(1); rX = (TextView) ((LinearLayout) x).getChildAt(1);
+            RailSwap.given(rTitle, g.title.replace(":", "")); RailSwap.given(rA, st.action()); RailSwap.given(rX, secondaryLabel(st));
             if (keys != null) {
                 keys.removeAllViews();
                 keys.addView(Kit.hint(a.ui, "B", T.t("Back")));

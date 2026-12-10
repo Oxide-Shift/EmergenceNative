@@ -519,7 +519,17 @@ REX_HOOK_RAW(sub_82993380) {
   known = rex::perf::OcclusionQueryLookup(tag, &samples);
 #endif
   if (!known) {
-    samples = 1000;  // not known yet: visible
+    // Not known yet: visible. For the primitive readers one sample, never a made-up large count:
+    // flares and coronas take their brightness from the count (Gears 3's rule, SHADER_PLAN.md), and
+    // 1000 lit them at full strength behind walls (owner, 2026-12-07, mission 1 on the Thor: "the light
+    // you can see thru the wall"; that run had 130-500 such reads per 5 s). One sample still draws the
+    // object. EN_GOWJ_OCCLUSION_UNKNOWN=<n> sets the count (1000 = the old answer).
+    static const uint32_t unknown_samples = [] {
+      const char* v = std::getenv("EN_GOWJ_OCCLUSION_UNKNOWN");
+      const long n = v && v[0] ? std::strtol(v, nullptr, 10) : 1;
+      return static_cast<uint32_t>(n > 0 ? n : 1);
+    }();
+    samples = primitive_caller ? unknown_samples : 1000;
     how = 2;
   }
   if (never_hide && samples == 0) {

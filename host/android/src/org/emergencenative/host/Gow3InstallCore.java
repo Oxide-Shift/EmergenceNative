@@ -46,6 +46,28 @@ public final class Gow3InstallCore {
     static final String TU_SHA256 = "E77418E083A300F5684BA130948CA6F2B2A964A53C77C1DD1B83DFCF4DD0A204";
     static final String XEXP_SHA256 = "307B2AEDE15B2697D059939DFD458B8D2FB2C0AFD635BD7924714DBF2F31295E";
     static final int TITLE_ID = 0x4D5308AB;
+    /** The disc pressing this build's game code was generated from (media ID in default.xex). */
+    static final String MEDIA_ID = "58122AD6";
+    /**
+     * The disc pressings this build installs, each with its own Title Update 6 package (all 3,399,680 bytes). With
+     * its own update applied, each is the same game code as the first (0.0.6.x; compared 2026-12-09). One more
+     * package of this update exists (media ID 02EEE060); that disc has not been compared, so it is not here.
+     */
+    static final Pressing[] PRESSINGS = {
+        new Pressing(MEDIA_ID, XEX_SHA256, TU_NAME, TU_SHA256, XEXP_SHA256),
+        new Pressing("7554392D", /* Germany */ "44642436AF45E42365A56C3554E007C55C03D20ABC499692A95F7ED29C37B318",
+                "TU_16L625B_000000O000000.00000000001G6", "1DA8BA248E9153500C56313312D55C68C6D22E924460CC8FB912D53B1CECEFAD",
+                "FC513D1FF3322D6D5D541A97AF6C2527FE8C66481025DCA79CFA8F44B2F04363"),
+        new Pressing("6EE9A50B", /* Italy */ "C3703897C2C77132FBA805C27E32C7B3DB48355FD094B00041FFF53F822D3AA0",
+                "TU_16L625B_000000K000000.00000000001G5", "38D4F03FC08555C890D6F351112D2674978BC1A968E7A051B58A48990B200C26",
+                "E64AC26DD4D92C3A9573B53413E471E8210ECD140EEFE3461D0AD39AE9B3131B"),
+        new Pressing("5AC92688", /* Japan */ "1C9AFDB296C9370ABD838D40BE317C9E9C8634AC9E41E86B7643D74A72F4ACC4",
+                "TU_16L625B_0000018000000.00000000001GA", "DB73FCA5EF0CF7DCAFE01E25D40466F26CC23FBBCE60BC888FF86985EF3BB044",
+                "5410DC3580215C6E9D086725D2850BB802532B08B239D60475B52558C1F47676"),
+        new Pressing("6EF14DF9", /* Spain */ "A3EE80EB8FDF8200BF00D6C4D61854D98E77AFAAD61CF9767D2D84B3073DBD83",
+                "TU_16L625B_0000014000000.00000000001G9", "197283841B23C9A0515253917C7D34176EACDECA091A036DA307091A3D01899C",
+                "30C47507C98F2B633E418FDCCC27FD112F130BEA211C7CA2DC054ECCC7319A6B"),
+    };
     /** Room kept free beyond the copy itself (saves, shader cache, the update). */
     static final long HEADROOM = 512L << 20;
 
@@ -124,12 +146,32 @@ public final class Gow3InstallCore {
         }
         String prefix = xex.path.substring(0, xex.path.length() - name(xex.path).length());
 
+        // Which pressing this is, from the executable itself: that decides which update package it takes. A disc
+        // of a pressing this build does not install fails here, and the message carries what identifies it (media
+        // ID from the executable's header, size, start of its SHA-256), so a player can report which one they have.
+        sink.report(INSPECT, 0, XEX_BYTES + TU_BYTES, 0, 0, "default.xex");
+        String xexHash = sha256(source.open(xex), sink);
+        if (sink.cancelled()) return;
+        final Pressing p = xex.size == XEX_BYTES ? Pressing.byXex(PRESSINGS, xexHash) : null;
+        if (p == null) {
+            String pressingMedia = mediaId(source.open(xex));
+            String pressingSize = String.format(Locale.US, "%,d", xex.size);
+            String pressingPrint = xexHash.length() >= 12 ? xexHash.substring(0, 12) : "?";
+            throw new InstallProblem("other_pressing", "This copy of Gears of War 3 is a different pressing or version than this build "
+                    + "was made for, and cannot be installed yet. If you report it, include: media ID "
+                    + pressingMedia + ", " + pressingSize + " bytes, fingerprint " + pressingPrint + ".",
+                    pressingMedia, pressingSize, pressingPrint);
+        }
+
         Entry tu = null;
         Tree tuTree = source;
-        for (Entry e : all) if (e.size == TU_BYTES && isUpdateName(e.path)) tu = e;
+        // A player may have several pressings' packages side by side (they are handed round as a set): the one
+        // named for this pressing wins, then any file with an update name, then any of the right size.
+        for (Entry e : all) if (e.size == TU_BYTES && name(e.path).equalsIgnoreCase(p.tuName)) tu = e;
+        if (tu == null) for (Entry e : all) if (e.size == TU_BYTES && isUpdateName(e.path)) tu = e;
         if (tu == null) for (Entry e : all) if (e.size == TU_BYTES && !e.path.startsWith(prefix + "GearGame/")) tu = e;
         if (tu == null && extra != null) {
-            for (Entry e : extra.list()) if (e.size == TU_BYTES) { tu = e; tuTree = extra; }
+            for (Entry e : extra.list()) if (e.size == TU_BYTES && (tu == null || name(e.path).equalsIgnoreCase(p.tuName))) { tu = e; tuTree = extra; }
         }
 
         List<Entry> disc = new ArrayList<>();
@@ -146,23 +188,8 @@ public final class Gow3InstallCore {
         if (!content)
             throw new InstallProblem("no_geargame", "default.xex is here but the GearGame folder beside it is missing. "
                     + "Choose the folder of the complete extracted disc.");
-        // The copy is checked before the title update: a disc of another pressing fails here, and
-        // the message carries what identifies it (media ID from the executable's header, size,
-        // start of its SHA-256), so a player can report which pressing they have.
-        sink.report(INSPECT, 0, XEX_BYTES + TU_BYTES, 0, 0, "default.xex");
-        String xexHash = sha256(source.open(xex), sink);
-        if (sink.cancelled()) return;
-        if (xex.size != XEX_BYTES || !XEX_SHA256.equals(xexHash)) {
-            String pressingMedia = mediaId(source.open(xex));
-            String pressingSize = String.format(Locale.US, "%,d", xex.size);
-            String pressingPrint = xexHash.length() >= 12 ? xexHash.substring(0, 12) : "?";
-            throw new InstallProblem("other_pressing", "This copy of Gears of War 3 is a different pressing or version than this build "
-                    + "was made for, and cannot be installed yet. If you report it, include: media ID "
-                    + pressingMedia + ", " + pressingSize + " bytes, fingerprint " + pressingPrint + ".",
-                    pressingMedia, pressingSize, pressingPrint);
-        }
         // No title update here: the game is installed anyway and waits for it (NEEDS_TU).
-        byte[] tuBytes = tu == null ? null : checkTitleUpdate(tuTree, tu);
+        byte[] tuBytes = tu == null ? null : checkTitleUpdate(tuTree, tu, p);
         root.mkdirs();
         long free = root.getUsableSpace();
         if (free < total + HEADROOM)
@@ -211,8 +238,8 @@ public final class Gow3InstallCore {
         sink.report(COPY, total, total, files, disc.size(), null);
 
         // ---- 2: title update ----
-        if (tuBytes != null) sink.report(UPDATE, 0, TU_BYTES, 0, 0, TU_NAME);
-        Map<String, byte[]> update = tuBytes == null ? java.util.Collections.<String, byte[]>emptyMap() : unpackTitleUpdate(tuBytes);
+        if (tuBytes != null) sink.report(UPDATE, 0, TU_BYTES, 0, 0, p.tuName);
+        Map<String, byte[]> update = tuBytes == null ? java.util.Collections.<String, byte[]>emptyMap() : unpackTitleUpdate(tuBytes, p);
         long updateDone = 0;
         for (Map.Entry<String, byte[]> f : update.entrySet()) {
             if (!safe(f.getKey())) continue;
@@ -313,7 +340,9 @@ public final class Gow3InstallCore {
         }
         File waiting = new File(root, NEEDS_TU);
         if (tuBytes != null) waiting.delete();
-        else if (!waiting.isFile()) new FileOutputStream(waiting).close();
+        // The marker names the update package this disc needs (each pressing has its own), for the launcher's "Add title
+        // update" screen.
+        else try (FileOutputStream o = new FileOutputStream(waiting)) { o.write(p.tuName.getBytes(java.nio.charset.StandardCharsets.US_ASCII)); }
         sink.report(FINISH, 1, 1, 0, 0, null);
     }
 
@@ -321,33 +350,38 @@ public final class Gow3InstallCore {
     static final String NEEDS_TU = "needs_title_update";
 
     /** Why no title update was found in the files the player chose. */
-    private static InstallProblem tuMissing(List<Entry> all) {
+    private static InstallProblem tuMissing(List<Entry> all, Pressing p) {
         StringBuilder seen = new StringBuilder();
         for (Entry e : all)
             if (name(e.path).toUpperCase(Locale.ROOT).startsWith("TU_") && seen.length() < 200)
                 seen.append(seen.length() == 0 ? " Found here instead: " : ", ").append(name(e.path))
                     .append(" (").append(String.format(Locale.US, "%,d", e.size)).append(" bytes)");
-        return new InstallProblem("tu_missing", "Title Update 6 was not found. Put the file " + TU_NAME
+        return new InstallProblem("tu_missing", "Title Update 6 was not found. Put the file " + p.tuName
                 + " (3,399,680 bytes) in the folder you choose."
-                + (seen.length() == 0 ? "" : seen + "."), TU_NAME, seen.length() == 0 ? "" : seen.substring(" Found here instead: ".length()));
+                + (seen.length() == 0 ? "" : seen + "."), p.tuName, seen.length() == 0 ? "" : seen.substring(" Found here instead: ".length()));
     }
 
-    /** The title update file, read and checked: the right file for this game and pressing, complete. */
-    private static byte[] checkTitleUpdate(Tree tuTree, Entry tu) throws Exception {
+    /** The title update file, read and checked: the right file for this game and this pressing (p), complete. */
+    private static byte[] checkTitleUpdate(Tree tuTree, Entry tu, Pressing p) throws Exception {
         byte[] tuBytes = readAll(tuTree.open(tu), TU_BYTES);
-        if (!TU_SHA256.equals(hex(digest().digest(tuBytes))) || !Stfs.isPackage(tuBytes) || Stfs.titleId(tuBytes) != TITLE_ID)
+        Pressing of = Pressing.byTu(PRESSINGS, hex(digest().digest(tuBytes)));
+        if (of != null && of != p)
+            throw new InstallProblem("tu_other_pressing", "This Title Update 6 file is for a different pressing of the disc (media ID "
+                    + of.media + "). Your disc is media ID " + p.media + " and needs the file " + p.tuName + ".",
+                    of.media, p.media, p.tuName);
+        if (of != p || !Stfs.isPackage(tuBytes) || Stfs.titleId(tuBytes) != TITLE_ID)
             throw new InstallProblem("tu_wrong", "The title update file is not Title Update 6 for this game, or it is damaged. "
-                    + "Provide a complete, unchanged copy of " + TU_NAME + ".", TU_NAME);
+                    + "Provide a complete, unchanged copy of " + p.tuName + ".", p.tuName);
         return tuBytes;
     }
 
-    /** The title update's files, with its patch for the executable checked. */
-    private static Map<String, byte[]> unpackTitleUpdate(byte[] tuBytes) throws Exception {
+    /** The title update's files, with its patch for this pressing's executable checked. */
+    private static Map<String, byte[]> unpackTitleUpdate(byte[] tuBytes, Pressing p) throws Exception {
         Map<String, byte[]> update = Stfs.unpack(tuBytes);
         byte[] patch = update.get("default.xexp");
-        if (patch == null || !XEXP_SHA256.equals(hex(digest().digest(patch))))
-            throw new InstallProblem("tu_unpack", "The title update could not be unpacked correctly. Provide a complete, unchanged copy of " + TU_NAME
-                    + ".", TU_NAME);
+        if (patch == null || !p.xexpSha.equals(hex(digest().digest(patch))))
+            throw new InstallProblem("tu_unpack", "The title update could not be unpacked correctly. Provide a complete, unchanged copy of " + p.tuName
+                    + ".", p.tuName);
         return update;
     }
 
@@ -357,26 +391,29 @@ public final class Gow3InstallCore {
      * Built beside the old ones and swapped in at the end, like a full install.
      */
     private static void addTitleUpdate(List<Entry> all, Tree source, Tree extra, File root, InstallSink sink) throws Exception {
-        Entry tu = null;
-        Tree tuTree = source;
-        for (Entry e : all) if (e.size == TU_BYTES && name(e.path).equalsIgnoreCase(TU_NAME)) tu = e;
-        if (tu == null) for (Entry e : all) if (e.size == TU_BYTES && isUpdateName(e.path)) tu = e;
-        if (tu == null) for (Entry e : all) if (e.size == TU_BYTES) tu = e;
-        if (tu == null && extra != null) for (Entry e : extra.list()) if (e.size == TU_BYTES) { tu = e; tuTree = extra; }
-        if (tu == null) throw tuMissing(all);
-        // The update only belongs on this build's own copy of the game: check the executable that is there.
+        // The update only belongs on a copy of the game this build installs: the executable that is there says which
+        // pressing it is, and so which update package it takes.
         File placed = new File(root, "game/default.xex");
         String placedHash = placed.length() == XEX_BYTES ? sha256(new java.io.FileInputStream(placed), sink) : "";
         if (sink.cancelled()) return;
-        if (placed.length() != XEX_BYTES || !XEX_SHA256.equals(placedHash))
+        final Pressing p = placed.length() == XEX_BYTES ? Pressing.byXex(PRESSINGS, placedHash) : null;
+        if (p == null)
             throw new InstallProblem("installed_mismatch", "The installed game files are not the ones this build expects. "
                     + "Set the game up again from your game folder, with the title update in it.");
+        Entry tu = null;
+        Tree tuTree = source;
+        for (Entry e : all) if (e.size == TU_BYTES && name(e.path).equalsIgnoreCase(p.tuName)) tu = e;
+        if (tu == null) for (Entry e : all) if (e.size == TU_BYTES && isUpdateName(e.path)) tu = e;
+        if (tu == null) for (Entry e : all) if (e.size == TU_BYTES) tu = e;
+        if (tu == null && extra != null)
+            for (Entry e : extra.list()) if (e.size == TU_BYTES && (tu == null || name(e.path).equalsIgnoreCase(p.tuName))) { tu = e; tuTree = extra; }
+        if (tu == null) throw tuMissing(all, p);
         if (sink.cancelled()) return;
         sink.report(INSPECT, 0, TU_BYTES, 0, 0, name(tu.path));
-        byte[] tuBytes = checkTitleUpdate(tuTree, tu);
+        byte[] tuBytes = checkTitleUpdate(tuTree, tu, p);
         if (sink.cancelled()) return;
-        sink.report(UPDATE, 0, TU_BYTES, 0, 0, TU_NAME);
-        Map<String, byte[]> update = unpackTitleUpdate(tuBytes);
+        sink.report(UPDATE, 0, TU_BYTES, 0, 0, p.tuName);
+        Map<String, byte[]> update = unpackTitleUpdate(tuBytes, p);
         File game = new File(root, "game"), upd = new File(root, "update");
         File updNew = new File(root, "update.installing"), updOld = new File(root, "update.previous");
         File xexp = new File(game, "default.xexp"), xexpNew = new File(game, "default.xexp.installing");
@@ -402,7 +439,7 @@ public final class Gow3InstallCore {
                 if (sink.cancelled()) return;
             }
             // Read back the executable's patch as written, the way a full install verifies its copy.
-            if (!XEXP_SHA256.equals(hex(digest().digest(java.nio.file.Files.readAllBytes(xexpNew.toPath())))))
+            if (!p.xexpSha.equals(hex(digest().digest(java.nio.file.Files.readAllBytes(xexpNew.toPath())))))
                 throw new InstallProblem("verify_failed", "A copied file did not read back correctly (default.xexp). "
                         + "The device's storage may be failing or full. Your original files are unchanged.", "default.xexp");
             sink.report(FINISH, 0, 1, 0, 0, null);

@@ -94,6 +94,29 @@ public final class DiscImage implements Closeable {
         }
     }
 
+    /**
+     * The first bytes (up to n) of the game's executable (the shallowest default.xex) inside an image, or null when
+     * the file is not an Xbox disc image. Its header says which disc version (pressing) this is: the launcher's file
+     * finder reads the media ID from it, by name, so a player with two discs can be asked which one to use.
+     */
+    public static byte[] xexHead(File file, int n) {
+        try (DiscImage img = open(file)) {
+            File_ best = null;
+            for (File_ f : img.list()) {
+                String name = f.path.substring(f.path.lastIndexOf('/') + 1);
+                if (name.equalsIgnoreCase("default.xex") && (best == null || depth(f.path) < depth(best.path))) best = f;
+            }
+            if (best == null) return null;
+            int len = (int) Math.min(n, best.size);
+            ByteBuffer b = img.read(best.offset, len);
+            byte[] out = new byte[b.remaining()];
+            b.get(out);
+            return out;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
     private static int depth(String p) { int n = 0; for (int i = 0; i < p.length(); i++) if (p.charAt(i) == '/') n++; return n; }
 
     /**

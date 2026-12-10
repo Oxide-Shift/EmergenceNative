@@ -29,9 +29,26 @@ public final class SelfUpdate extends BroadcastReceiver {
         catch (PackageManager.NameNotFoundException e) { return false; }
     }
 
-    /** Off the main thread. Returns null when Android has taken over, or what went wrong. */
-    static String run(Context c, Packs.Index ix, Packs.Bytes progress) {
-        File apk = new File(c.getCacheDir(), "emergence-update.apk");
+    /**
+     * One file per version: a download left from an earlier update (same size, other contents) was taken for a
+     * finished one and failed its check (2026-12-08, emulator).
+     */
+    static File file(Context c, int code) { return new File(c.getCacheDir(), "emergence-update-" + code + ".apk"); }
+
+    /** Earlier versions' downloads go; this one stays. */
+    private static void tidy(Context c, int keep) {
+        File[] all = c.getCacheDir().listFiles((d, n) -> n.startsWith("emergence-update") && n.endsWith(".apk") && !n.equals("emergence-update-" + keep + ".apk"));
+        if (all != null) for (File f : all) //noinspection ResultOfMethodCallIgnored
+            f.delete();
+    }
+
+    /**
+     * Off the main thread: the new launcher downloaded (resuming a part already there) and checked against the list
+     * and this app's own signature. Returns null when it is ready to install, or what went wrong.
+     */
+    static String fetch(Context c, Packs.Index ix, Packs.Bytes progress) {
+        File apk = file(c, ix.launcherCode);
+        tidy(c, ix.launcherCode);
         try {
             Packs.download(ix.launcherUrl, apk, ix.launcherSize, progress);
             if (!Packs.hash(apk).equalsIgnoreCase(ix.launcherSha)) { apk.delete(); return T.t("The download was damaged. Try again."); }
@@ -43,6 +60,36 @@ public final class SelfUpdate extends BroadcastReceiver {
                 apk.delete();
                 return T.t("That file is not Emergence Native from the same maker. Nothing was installed.");
             }
+            return null;
+        } catch (IOException | PackageManager.NameNotFoundException | RuntimeException e) {
+            return e.getMessage() == null ? T.t("The update could not be downloaded.") : e.getMessage();
+        }
+    }
+
+    /**
+     * True when Android will let this app replace itself without asking: Android 12 or later, the copy on the device was
+     * installed by this app (its own earlier update), and the player has allowed it to install apps. The first update
+     * after a manual install always asks once; after that they go through on their own.
+     */
+    static boolean silent(Context c) {
+        if (android.os.Build.VERSION.SDK_INT < 31) return false;
+        try {
+            String by = c.getPackageManager().getInstallSourceInfo(c.getPackageName()).getInstallingPackageName();
+            return c.getPackageName().equals(by) && c.getPackageManager().canRequestPackageInstalls();
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) { return false; }
+    }
+
+    /** Off the main thread. Returns null when Android has taken over, or what went wrong. */
+    static String run(Context c, Packs.Index ix, Packs.Bytes progress) {
+        String err = fetch(c, ix, progress);
+        return err != null ? err : install(c, ix.launcherVersion, ix.launcherCode);
+    }
+
+    /** Hands the checked download to Android. Returns null when Android has taken over, or what went wrong. */
+    static String install(Context c, String version, int code) {
+        File apk = file(c, code);
+        try {
+            PackageManager pm = c.getPackageManager();
             PackageInstaller pi = pm.getPackageInstaller();
             PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
             sp.setAppPackageName(c.getPackageName());
@@ -57,9 +104,9 @@ public final class SelfUpdate extends BroadcastReceiver {
                 Intent back = new Intent(c, SelfUpdate.class);
                 s.commit(PendingIntent.getBroadcast(c, id, back, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE).getIntentSender());
             }
-            Journal.note("launcher update", "handed to Android: " + ix.launcherVersion);
+            Journal.note("launcher update", "handed to Android: " + version + (silent(c) ? " (no question)" : ""));
             return null;
-        } catch (IOException | PackageManager.NameNotFoundException | RuntimeException e) {
+        } catch (IOException | RuntimeException e) {
             return e.getMessage() == null ? T.t("The update could not be started.") : e.getMessage();
         }
     }

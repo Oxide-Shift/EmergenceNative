@@ -354,6 +354,16 @@ final class Games {
     /** Left by the install code when the game went in without its title update (InstallCore.NEEDS_TU). */
     static boolean waitsForUpdate(java.io.File home) { return new java.io.File(home, "needs_title_update").isFile(); }
 
+    /** The update package file the installed game waits for, as its install code wrote it into the marker; or null. */
+    static String neededUpdateFile(java.io.File home) {
+        java.io.File m = new java.io.File(home, "needs_title_update");
+        if (!m.isFile() || m.length() == 0 || m.length() > 200) return null;
+        try {
+            String s = new String(java.nio.file.Files.readAllBytes(m.toPath()), java.nio.charset.StandardCharsets.US_ASCII).trim();
+            return s.toUpperCase(java.util.Locale.ROOT).startsWith("TU_") ? s : null;
+        } catch (java.io.IOException e) { return null; }
+    }
+
     /**
      * The folder all game data lives under (each game's working copy, import/, logs, saves): this app's own folder
      * on the device, or on the microSD card when the player chose it (Prefs.GAME_STORAGE). Needs no permission
@@ -426,6 +436,8 @@ final class Games {
         in.putExtra(Graphics.EXTRA, Graphics.effective(c));
         // Motion blur in cutscenes, only when the player chose it (off everywhere by default, 2026-12-04).
         if (Prefs.get(c).getBoolean(Prefs.CINEMATIC_BLUR, false)) in.putExtra("en.cinematic_blur", "1");
+        // How the 16:9 picture meets a screen of another shape: fit, zoom or stretch (Settings > Picture).
+        in.putExtra("en.screen_fit", Prefs.screenFit(c));
         // Gears of War 2's lower render scale, only when the player chose it (never picked automatically).
         if (g.id.equals("gow2")) in.putExtra("en.render_scale", Prefs.get(c).getBoolean(Prefs.GOW2_FAST, false) ? "71" : "100");   // 71: the sharpest scale at which the scene fits one EDRAM tile (72 needs two)
         String name = Prefs.cleanName(Prefs.get(c).getString(Prefs.PLAYER_NAME, ""));
@@ -444,6 +456,8 @@ final class Games {
         boolean three = g.id.equals("gow3");
         switch (demo) {
             case "empty": break;
+            case "setup":   // every game waits to be set up: the found-files screens over real finds, installs untouched
+                s.state = State.NEEDS_SETUP; s.experimental = !three; break;
             case "all":
                 s.state = State.READY; s.experimental = !three; sizes(s, g); break;
             case "running":

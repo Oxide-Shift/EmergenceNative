@@ -400,42 +400,81 @@ final class Install {
     static final class TitleUpdate {
         final String name, version, file, sha256;
         final long bytes;
-        TitleUpdate(String name, String version, String file, long bytes, String sha256) {
-            this.name = name; this.version = version; this.file = file; this.bytes = bytes; this.sha256 = sha256;
+        /**
+         * The same update for the other disc pressings this app installs (file name, SHA-256), one package per
+         * pressing and all the same size. Each pressing with its own package is the same game code (compared
+         * 2026-12-09); the install code checks that the package found belongs to the disc it installs.
+         */
+        final String[][] others;
+        TitleUpdate(String name, String version, String file, long bytes, String sha256, String[]... others) {
+            this.name = name; this.version = version; this.file = file; this.bytes = bytes; this.sha256 = sha256; this.others = others;
+        }
+
+        /** The package file name of the pressing whose update has this SHA-256, or null when it is none of them. */
+        String fileFor(String sha) {
+            if (sha256.equalsIgnoreCase(sha)) return file;
+            for (String[] o : others) if (o[1].equalsIgnoreCase(sha)) return o[0];
+            return null;
         }
     }
 
     private static final TitleUpdate GOW3 = new TitleUpdate(T.t("Title Update 6"), "0.0.6.11",
             "TU_16L625B_000001C000000.00000000001GB", 3399680L,
-            "E77418E083A300F5684BA130948CA6F2B2A964A53C77C1DD1B83DFCF4DD0A204");
+            "E77418E083A300F5684BA130948CA6F2B2A964A53C77C1DD1B83DFCF4DD0A204",
+            new String[]{"TU_16L625B_000000O000000.00000000001G6", "1DA8BA248E9153500C56313312D55C68C6D22E924460CC8FB912D53B1CECEFAD"},
+            new String[]{"TU_16L625B_000000K000000.00000000001G5", "38D4F03FC08555C890D6F351112D2674978BC1A968E7A051B58A48990B200C26"},
+            new String[]{"TU_16L625B_0000018000000.00000000001GA", "DB73FCA5EF0CF7DCAFE01E25D40466F26CC23FBBCE60BC888FF86985EF3BB044"},
+            new String[]{"TU_16L625B_0000014000000.00000000001G9", "197283841B23C9A0515253917C7D34176EACDECA091A036DA307091A3D01899C"});
 
     /** The update this version needs for a game, or null when it needs none (or the game is not here yet). */
     static TitleUpdate titleUpdate(Games.Game g) {
         return "gow3".equals(g.id) ? GOW3 : "gowj".equals(g.id) ? GOWJ : "gow1".equals(g.id) ? GOW1 : "gow2".equals(g.id) ? GOW2 : null;
     }
 
-    // Gears of War 2's last update. One package per pressing; this is the one for media ID 63AF211E, the pressing
-    // this version is built for. Its install code names the other two when it meets them.
+    // Gears of War 2's last update. One package per pressing; the first is the one for media ID 63AF211E, the pressing
+    // this version was built from, then the two European pressings'.
     private static final TitleUpdate GOW2 = new TitleUpdate("Title Update 6", "0.0.6.5",
             "TU_16L621D_000000K000000.00000000001G5", 2846720L,
-            "167895B1778B24A2D3824FEB260E338492E1A6C366D4644D15C74D24B82EFBA0");
+            "167895B1778B24A2D3824FEB260E338492E1A6C366D4644D15C74D24B82EFBA0",
+            new String[]{"TU_16L621D_000000O000000.00000000001G6", "F893633F3E1BEB9DBDB16790DA99AE31E487040998B3D3DEB5C6F96D7D71FA1B"},
+            new String[]{"TU_16L621D_000000S000000.00000000001G7", "6DF5CF08AF5620AB3CF3462F2E9C4EBBE74A78150CDFA3D8B6E9F7233B1E57C4"});
 
     // Gears of War's last update: one package, for the pressing with media ID 76E9DF5B.
     private static final TitleUpdate GOW1 = new TitleUpdate("Title Update 5", "0.0.5.1",
             "TU_16L61UL_0000004000000.0000000000181", 3723264L,
             "F1AB23EC7044607FCBDAD95FF75BD9CD610A55B1865E68E638390CD2D18C57FE");
 
-    // Judgment's last update. A console hands out a different package per disc pressing; this is the one for
-    // the pressing this version is built for (media ID 3528321A). Its install code names the others it meets.
+    // Judgment's last update. A console hands out a different package per disc pressing; the first is the one for
+    // the pressing this version was built from (media ID 3528321A), then the four other pressings it installs.
     private static final TitleUpdate GOWJ = new TitleUpdate("Title Update 4", "0.0.4.3",
             "TU_16L62H6_000000C000000.0000000000103", 3264512L,
-            "FA0191DF091D48D296F101F5245A1D71E3BBCF5CE1738E129D736DA055E305C2");
+            "FA0191DF091D48D296F101F5245A1D71E3BBCF5CE1738E129D736DA055E305C2",
+            new String[]{"TU_16L62H6_0000014000000.0000000000109", "654E1E92C532AD86A5359D0D83EF2BEDACA21AE0EB113850A02D370364603142"},
+            new String[]{"TU_16L62H6_000001C000000.000000000010B", "B837B8611068D56BD5E484C9CF82DCADD1117BAF891BC16EA991F128868E47DD"},
+            new String[]{"TU_16L62H6_000000S000000.0000000000107", "93C413B2BF51C84BE515E68C43AF30EB5066FA89AF707E7AB9B81473B59B1DE3"},
+            new String[]{"TU_16L62H6_000000K000000.0000000000105", "184C6F8B370A69B0B311BF63DA2F08717BA8E903DC1360854A21617CF5441780"});
 
     /**
      * Checks a file the player picked. Returns null when it is exactly the expected update, otherwise a sentence
      * for the player. Reads the whole file; call it off the interface thread. Install workers use the same check.
      */
     static String mismatch(Context c, Uri file, TitleUpdate tu) {
+        return check(c, file, tu)[0];
+    }
+
+    /** The package file name the picked file is (one pressing's update), or null when it is not one of them. */
+    static String packageName(Context c, Uri file, TitleUpdate tu) {
+        return check(c, file, tu)[1];
+    }
+
+    /** {sentence for the player or null, package file name or null}: both answers from one read of the file. */
+    static String[] check(Context c, Uri file, TitleUpdate tu) {
+        String[] r = new String[2];
+        r[0] = checkInto(c, file, tu, r);
+        return r;
+    }
+
+    private static String checkInto(Context c, Uri file, TitleUpdate tu, String[] r) {
         try (java.io.InputStream in = c.getContentResolver().openInputStream(file)) {
             if (in == null) return T.t("The file could not be opened.");
             java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
@@ -452,7 +491,8 @@ final class Install {
                         + T.t(". Updates for another region or an older update will not work.");
             StringBuilder hex = new StringBuilder();
             for (byte b : md.digest()) hex.append(String.format("%02X", b));
-            return hex.toString().equals(tu.sha256) ? null
+            r[1] = tu.fileFor(hex.toString());
+            return r[1] != null ? null
                     : T.t("The size is right but the contents differ, so the file is damaged or has been changed. Provide a complete, unchanged copy.");
         } catch (java.io.IOException | SecurityException | java.security.NoSuchAlgorithmException e) {
             return T.t("The file could not be read.");

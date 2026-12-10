@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package org.emergencenative.frontend;
+
+import android.view.Gravity;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+/**
+ * "Emergence Native updated": a few short lines on what changed, once after the launcher updates (owner, 2026-12-09:
+ * "a modal that pops up that says Emergence Native updated and explains some of the changes... not too bulky").
+ * A first start never shows it: the walkthrough marks the version it began on as seen. A version without notes
+ * here shows nothing.
+ */
+final class WhatsNew {
+    private WhatsNew() {}
+
+    /** Notes per launcher version, newest first. Keep each to a short line. */
+    private static final String[][] NOTES = {
+        {"0.5.4",
+            "More disc versions work: European, German, Italian, Spanish and more.",
+            "Two copies of a game? Pick one; its title update comes with it.",
+            "Discs that can't run yet are flagged up front.",
+            "The walkthrough checks versions too."},
+    };
+
+    private static String version(MainActivity a) { return a.version().replace("v", ""); }
+
+    private static String[] notes(String v) {
+        for (String[] n : NOTES) if (n[0].equals(v)) return n;
+        return null;
+    }
+
+    /** Marks this version as seen without showing anything (a first start: the walkthrough covers it). */
+    static void seen(MainActivity a) { Prefs.get(a).edit().putString(Prefs.NEWS_SEEN, version(a)).apply(); }
+
+    /** Shows the note when this version has one the player has not seen. True when it opened. */
+    static boolean offer(MainActivity a) {
+        String v = version(a);
+        if (v.equals(Prefs.get(a).getString(Prefs.NEWS_SEEN, ""))) return false;
+        seen(a);
+        String[] n = notes(v);
+        if (n == null) return false;
+        Journal.note("whats new", "shown for " + v);
+        LinearLayout p = Screens.panel(a, T.t("Version ") + v, T.t("Emergence Native updated"), null);
+        for (int i = 1; i < n.length; i++) {
+            LinearLayout row = new LinearLayout(a.ui);
+            row.setGravity(Gravity.TOP);
+            TextView dot = Ui.text(a.ui, "•", 15.5f, Ui.BLOOD_HOT);
+            row.addView(dot, new LinearLayout.LayoutParams(Ui.dp(18), -2));
+            row.addView(Ui.text(a.ui, T.t(n[i]), 15.5f, Ui.SECOND), new LinearLayout.LayoutParams(0, -2, 1));
+            Kit.add(p, row, -1, -2, i == 1 ? 14 : 8);
+        }
+        android.view.View ok = Kit.button(a.ui, T.t("Got it"), Plate.PRIMARY, x -> a.closeDialog());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.topMargin = Ui.dp(20); lp.gravity = Gravity.END;
+        p.addView(ok, lp);
+        a.dialog(p, ok);
+        return true;
+    }
+}

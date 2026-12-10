@@ -1,0 +1,149 @@
+Subject: Tell the player the graphics driver stopped before ending after a GPU loss
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-09. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: A player's Judgment (Adreno 730, our Turnip) lost the GPU on its first menu frame twice
+ (kgsl EDEADLK after a GPU fault, VK_ERROR_DEVICE_LOST) and the game closed without a word.
+ EndAfterHostGPULoss(), called by both loss handlers (the driver base and the presenter), on
+ Android shows SDL's message box: "The graphics driver stopped ... open Settings > Graphics
+ driver" in the Emergence app, and waits for it to be closed (2 minutes at most; SDL
+ looked up with dlsym, no link). Then it aborts as before, so the system still records a native
+ crash and the app still offers the crash report. Later callers wait for the first. Other
+ platforms: the same abort as before.
+ Test switch: EN_TEST_GPU_LOSS=<seconds> takes the GPU-loss path that many seconds after the
+ title attaches (one getenv at attach when off), to check the notice without a real loss.
+diff --git a/src/gpu/xenos/xenos_graphics_driver_base.h b/src/gpu/xenos/xenos_graphics_driver_base.h
+--- a/src/gpu/xenos/xenos_graphics_driver_base.h
++++ b/src/gpu/xenos/xenos_graphics_driver_base.h
+@@ -43,6 +43,15 @@
+ class GraphicsSettings;
+ 
+ /**
++ * Ends the process after the host GPU was lost (VK_ERROR_DEVICE_LOST and the like). On Android it
++ * first tells the player that the graphics driver stopped and that another driver can be picked
++ * in the app's Settings > Graphics driver, and waits for that notice to be closed (2 minutes at most); then, as
++ * before, it aborts, so the system still records a native crash and the app can offer a report.
++ * Later callers wait for the first one.
++ */
++[[noreturn]] void EndAfterHostGPULoss();
++
++/**
+  * Shared base of the Xenos drivers. A host API derives from it and supplies the provider, the
+  * command processor and the presentation.
+  *
+diff --git a/src/gpu/xenos/xenos_graphics_driver_base.cpp b/src/gpu/xenos/xenos_graphics_driver_base.cpp
+--- a/src/gpu/xenos/xenos_graphics_driver_base.cpp
++++ b/src/gpu/xenos/xenos_graphics_driver_base.cpp
+@@ -12,14 +12,23 @@
+ #include "gpu/xenos/xenos_graphics_driver_base.h"
+ 
+ #include <algorithm>
++#include <atomic>
+ #include <cctype>
+ #include <format>
+ #include <chrono>
++#include <condition_variable>
+ #include <cstdint>
++#include <cstdlib>
+ #include <functional>
+ #include <memory>
+ #include <mutex>
++#include <thread>
+ #include <utility>
++
++#include <rex/platform.h>
++#if REX_PLATFORM_ANDROID
++#include <dlfcn.h>
++#endif
+ 
+ #include <rex/string/text.h>
+ #include "gpu/xenos/command_processor.h"
+@@ -216,6 +225,20 @@
+   }
+   vsync_worker_thread_ = std::move(*thread);
+ 
++  // Test switch: EN_TEST_GPU_LOSS=<seconds> takes the GPU-loss path that many seconds after the
++  // title attaches, to check the player's notice without a real loss. Off: one getenv here.
++  if (const char* test_loss = std::getenv("EN_TEST_GPU_LOSS")) {
++    const long seconds = std::strtol(test_loss, nullptr, 10);
++    if (seconds > 0) {
++      REXGPU_WARN("EN_TEST_GPU_LOSS: a test GPU loss in {} s", seconds);
++      std::thread([this, seconds] {
++        std::this_thread::sleep_for(std::chrono::seconds(seconds));
++        REXGPU_WARN("EN_TEST_GPU_LOSS: test GPU loss now");
++        OnHostGPULossFromAnyThread(true);
++      }).detach();
++    }
++  }
++
+   if (const std::filesystem::path cache_root = REX_PATHS().cache_root.Get(); !cache_root.empty()) {
+     REX_TRY_VOID(InitializeShaderStorage(cache_root, title_info_.title_id, false));
+   }
+@@ -249,11 +272,54 @@
+   }
+ }
+ 
++void EndAfterHostGPULoss() {
++  static std::atomic_flag ending;
++  if (ending.test_and_set()) {
++    // The first caller shows the notice and ends the process.
++    for (;;) {
++      std::this_thread::sleep_for(std::chrono::seconds(1));
++    }
++  }
++  REXGPU_ERROR("Graphics device lost (probably due to an internal error)");
++#if REX_PLATFORM_ANDROID
++  // SDL is loaded by the game's activity; looked up at run time so this library needs no link to it.
++  using ShowSimpleMessageBox = bool (*)(u32 flags, const char* title, const char* message, void*);
++  void* sdl = dlopen("libSDL3.so", RTLD_NOW | RTLD_NOLOAD);
++  const auto show =
++      sdl ? reinterpret_cast<ShowSimpleMessageBox>(dlsym(sdl, "SDL_ShowSimpleMessageBox")) : nullptr;
++  if (show) {
++    struct Closed {
++      std::mutex mutex;
++      std::condition_variable condition;
++      bool closed = false;
++    };
++    auto state = std::make_shared<Closed>();
++    std::thread([show, state] {
++      show(0x00000010u /* SDL_MESSAGEBOX_ERROR */, "The graphics driver stopped",
++           "The graphics driver stopped working (the GPU reported an error), so the game has to "
++           "close.\n\nTry another driver: in the Emergence app, open Settings > Graphics driver, "
++           "pick a different one, then start the game again. Sending the crash report helps us "
++           "fix it.",
++           nullptr);
++      std::lock_guard<std::mutex> lock(state->mutex);
++      state->closed = true;
++      state->condition.notify_all();
++    }).detach();
++    std::unique_lock<std::mutex> lock(state->mutex);
++    state->condition.wait_for(lock, std::chrono::minutes(2), [&] { return state->closed; });
++  } else {
++    REXGPU_ERROR("No notice for the player: SDL_ShowSimpleMessageBox not found");
++  }
++#endif
++  REXGPU_FATAL("Graphics device lost (probably due to an internal error)");
++  std::abort();
++}
++
+ void XenosGraphicsDriverBase::OnHostGPULossFromAnyThread([[maybe_unused]] bool is_responsible) {
+   if (host_gpu_loss_reported_.test_and_set(std::memory_order_relaxed)) {
+     return;
+   }
+-  REXGPU_FATAL("Graphics device lost (probably due to an internal error)");
++  EndAfterHostGPULoss();
+ }
+ 
+ u32 XenosGraphicsDriverBase::ReadRegister(u32 r) {
+diff --git a/src/gpu/xenos/host/presenter.cpp b/src/gpu/xenos/host/presenter.cpp
+--- a/src/gpu/xenos/host/presenter.cpp
++++ b/src/gpu/xenos/host/presenter.cpp
+@@ -44,7 +44,7 @@
+ 
+ void Presenter::FatalErrorHostGPULossCallback([[maybe_unused]] bool is_responsible,
+                                               [[maybe_unused]] bool statically_from_ui_thread) {
+-  REXGPU_FATAL("Graphics device lost (probably due to an internal error)");
++  EndAfterHostGPULoss();
+ }
+ 
+ Presenter::~Presenter() {

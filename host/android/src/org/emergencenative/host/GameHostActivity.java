@@ -310,6 +310,16 @@ public class GameHostActivity extends SDLActivity {
         } else if ("low".equals(graphics)) {
             args.add("--gpu.anisotropic_override=1");
         }
+        // "en.screen_fit": how the 16:9 picture meets a screen of another shape (the launcher's Settings > Picture).
+        // fit: the engine's default, whole picture with bars. zoom: overscan cut-off on, so up to the 10% edge the
+        // games keep clear of their HUD (the engine's 90% safe area) is trimmed before any bar is drawn. stretch:
+        // no bars, the picture is scaled to the whole screen. Presentation only: nothing the game draws changes.
+        String fit = extra("en.screen_fit");
+        if ("zoom".equals(fit)) {
+            args.add("--gpu.xenos.present_allow_overscan_cutoff=true");
+        } else if ("stretch".equals(fit)) {
+            args.add("--gpu.xenos.present_letterbox=false");
+        }
         // Every game logs each frame over 50 ms with its cause (SDK patch 0027): any session played on a test
         // device, in any of the four games, leaves a record to work from without setting anything up first. It
         // only writes on a slow frame. Test options can still override it (=0 turns it off).

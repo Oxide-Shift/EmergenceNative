@@ -49,7 +49,7 @@ final class FoundCard extends LinearLayout {
         int have = 0, of = 0;
         for (Games.Game g : Games.ALL) {
             of++; if (AutoSetup.disc(g) != null) have++;
-            if (Install.titleUpdate(g) != null) { of++; if (!Finder.found(g, Finder.TU).isEmpty()) have++; }
+            if (Install.titleUpdate(g) != null) { of++; if (AutoSetup.updateFound(g)) have++; }
         }
         if (Prefs.raamWanted(c)) { of++; if (!Finder.found(Games.byId("gow3"), Finder.RAAM).isEmpty()) have++; }
         return new int[]{have, of};
@@ -79,6 +79,7 @@ final class FoundCard extends LinearLayout {
         boolean raam = Prefs.raamWanted(getContext());
         StringBuilder key = new StringBuilder(h).append(s).append(looking).append(raam);
         for (Finder.Found f : Finder.found()) key.append(f.file.getPath());
+        for (Games.Game g : Games.ALL) key.append(AutoSetup.versionNote(g));
         String c = codeLine();
         key.append(c);
         if (!key.toString().equals(drawn)) {
@@ -107,10 +108,22 @@ final class FoundCard extends LinearLayout {
         TextView n = Ui.medium(c, g.title.replace("Gears of War", "Gears").replace(": ", " "), 15f, Ui.TEXT);
         n.setSingleLine(true);
         n.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        r.addView(n, new LayoutParams(0, -2, 1));
+        // Which version was found, when it matters: several (the player picks), a regional one, or one that can't
+        // be installed yet.
+        String note = looking ? null : AutoSetup.versionNote(g);
+        if (note == null) r.addView(n, new LayoutParams(0, -2, 1));
+        else {
+            LinearLayout name = Kit.column(c);
+            name.addView(n);
+            TextView v = Ui.text(c, note, 12.5f, AutoSetup.needsChoice(g) ? Ui.SECOND : Ui.MUTED);
+            v.setSingleLine(true);
+            v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            name.addView(v);
+            r.addView(name, new LayoutParams(0, -2, 1));
+        }
         r.addView(item(c, AutoSetup.disc(g) != null, looking, T.t("Game")), new LayoutParams(Ui.dp(96), -2));
         Install.TitleUpdate tu = Install.titleUpdate(g);
-        if (tu != null) r.addView(item(c, !Finder.found(g, Finder.TU).isEmpty(), looking, tu.name.replace("Title Update", "TU")), new LayoutParams(Ui.dp(84), -2));
+        if (tu != null) r.addView(item(c, AutoSetup.updateFound(g), looking, tu.name.replace("Title Update", "TU")), new LayoutParams(Ui.dp(84), -2));
         return r;
     }
 

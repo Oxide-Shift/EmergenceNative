@@ -81,6 +81,10 @@ final class SettingsHub {
         return n;
     }
 
+    static String fitName(String fit) {
+        return "zoom".equals(fit) ? T.t("Zoom") : "stretch".equals(fit) ? T.t("Stretch") : T.t("Fit");
+    }
+
     /** The two lines under a plate's name: how that part is set right now. */
     static String[] summary(MainActivity a, String id) {
         SharedPreferences sp = Prefs.get(a);
@@ -100,7 +104,7 @@ final class SettingsHub {
             }
             case HELP: {
                 int waiting = Packs.waiting(a);
-                return new String[]{T.t("Fix or report"), waiting == 0 ? T.t("Up to date") : waiting == 1 ? T.t("1 update ready") : waiting + " " + T.t("updates ready")};
+                return new String[]{T.t("Fix or report"), waiting == 0 ? (sp.getBoolean(Prefs.AUTO_DOWNLOADS, true) ? T.t("Up to date, updates automatic") : T.t("Up to date")) : waiting == 1 ? T.t("1 update ready") : waiting + " " + T.t("updates ready")};
             }
             case FIX_PICTURE: return new String[]{T.t("Black, or wrong colours:"), T.t("try another driver")};
             case FIX_CLOSES: return new String[]{T.t("At the start, or while you play:"), T.t("a fix for each")};
@@ -118,6 +122,7 @@ final class SettingsHub {
                     {T.t("Quality"), Graphics.name(Graphics.effective(a)), Graphics.AUTO.equals(Graphics.chosen(a)) ? T.t("recommended") : ""},
                     {T.t("Driver"), Drivers.name(a, Drivers.effective(a)), Drivers.AUTO.equals(Drivers.chosen(a)) ? T.t("recommended") : ""},
                     {T.t("Resolution"), T.t("Native"), "720p"},
+                    {T.t("Screen fit"), fitName(Prefs.screenFit(a)), ""},
                     {T.t("Motion blur"), onOff(sp.getBoolean(Prefs.CINEMATIC_BLUR, false)), ""}};
             case DRIVERS: {
                 int n = fitting(a);
@@ -640,6 +645,12 @@ final class SettingsHub {
                             i -> { sp.edit().putString(Prefs.GRAPHICS, levels[i]).apply(); a.refresh(); }));
                     add(Kit.row(a.ui, null, T.t("Graphics driver"), T.t("Picture broken, or a game closes? Try another"), Drivers.label(a), v -> a.go(new DriverPage(a))));
                     add(Kit.toggle(a.ui, T.t("Cinematic motion blur"), T.t("The games' own blur in cutscenes, never while you play. Used from the next start"), Prefs.CINEMATIC_BLUR, false, () -> a.settingsFocus(id)));
+                    final String[] fits = {"fit", "zoom", "stretch"};
+                    int fat = 0;
+                    for (int i = 0; i < fits.length; i++) if (fits[i].equals(Prefs.screenFit(a))) fat = i;
+                    add(Kit.choice(a.ui, T.t("Screen fit"), T.t("For screens wider or taller than the games' 16:9. Fit shows the whole picture with bars, Zoom fills more and trims the edges, Stretch fills the screen. Used from the next start"),
+                            new String[]{T.t("Fit"), T.t("Zoom"), T.t("Stretch")}, fat,
+                            i -> { sp.edit().putString(Prefs.SCREEN_FIT, fits[i]).apply(); a.refresh(); }));
                     add(Kit.row(a.ui, null, T.t("Resolution"), T.t("Every game draws at its own 720p, as on the console"), T.t("Native"), null));
                     rare.add(Kit.toggle(a.ui, T.t("Gears of War 2: faster picture"), T.t("Draws at about 70% and scales up: smoother in the heaviest scenes, a softer picture. Used from the next start"), Prefs.GOW2_FAST, false, null));
                     rare.add(Kit.row(a.ui, null, T.t("Clear shader cache"), T.t("For every game: the next start of each prepares its shaders again"), null, v -> Screens.clearShadersDialog(a, null)));
@@ -711,6 +722,10 @@ final class SettingsHub {
                             waiting == 0 ? T.t("Up to date") : waiting + " " + T.t("ready"), v -> a.go(new UpdatesScreen(a)));
                     upd.setTag("tour:updates");
                     add(upd);
+                    add(Kit.toggle(a.ui, T.t("Automatic downloads"), T.t("Game code, the engine, drivers and Emergence Native itself update on their own, never during a game. Off: they wait for you here"),
+                            Prefs.AUTO_DOWNLOADS, true, () -> {
+                                if (Prefs.get(a).getBoolean(Prefs.AUTO_DOWNLOADS, true)) { Prefs.get(a).edit().putBoolean(Prefs.UPDATE_NEVER_ASK, false).apply(); AutoPacks.kick(a); }
+                            }));
                     add(Kit.row(a.ui, null, T.t("Saves and backups"), T.t("Bring saves in, take them out, choose a backup folder"), null, v -> a.go(new SavesScreen(a))));
                     rare.add(Kit.row(a.ui, null, T.t("Quick start"), T.t("Welcome to Delta: a short tour of your library and game setup"), null, v -> a.startTour()));
                     rare.add(Kit.row(a.ui, null, "Emergence Native", T.t("A home for native Android ports of four games you already own"), a.version(), null));

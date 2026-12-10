@@ -307,7 +307,9 @@ public final class Gow1InstallCore {
         wipe(updOld);
         File waiting = new File(root, NEEDS_TU);
         if (tuBytes != null) waiting.delete();
-        else if (!waiting.isFile()) new FileOutputStream(waiting).close();
+        // The marker names the update package this disc needs (each pressing has its own), for the launcher's "Add title
+        // update" screen.
+        else try (FileOutputStream o = new FileOutputStream(waiting)) { o.write(TU_NAME.getBytes(java.nio.charset.StandardCharsets.US_ASCII)); }
         sink.report(FINISH, 1, 1, 0, 0, null);
     }
 

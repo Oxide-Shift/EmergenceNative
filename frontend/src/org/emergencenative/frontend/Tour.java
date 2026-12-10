@@ -60,6 +60,9 @@ final class Tour extends FrameLayout implements ViewTreeObserver.OnGlobalLayoutL
         /** Run when the step comes up and its action is not done yet: asks right there instead of saying "later". */
         Runnable onShow;
         Step onShow(Runnable r) { this.onShow = r; return this; }
+        /** Run every time the step comes up, done or not. */
+        Runnable onArrive;
+        Step onArrive(Runnable r) { this.onArrive = r; return this; }
         /**
          * A step whose action picks something (a folder): once picked, it says what was picked and its button turns
          * into {@code confirm}, which moves on; the pick can still be changed. Owner, 2026-12-06: after choosing a backup
@@ -267,6 +270,8 @@ final class Tour extends FrameLayout implements ViewTreeObserver.OnGlobalLayoutL
         post(this::focus);
         if (s.onShow != null && (s.done == null || !s.done.getAsBoolean()))
             postDelayed(() -> { if (at == mine && isAttachedToWindow()) s.onShow.run(); }, Ui.ms(520));
+        if (s.onArrive != null)
+            postDelayed(() -> { if (at == mine && isAttachedToWindow()) s.onArrive.run(); }, Ui.ms(520) + 60);
     }
 
     /** The step's action button: offered, or (once done) a check mark that does nothing. */
@@ -289,6 +294,9 @@ final class Tour extends FrameLayout implements ViewTreeObserver.OnGlobalLayoutL
     /** The step on screen, or null before the first and after the last. */
     Step current() { return at >= 0 && at < steps.size() ? steps.get(at) : null; }
 
+    /** The step is on screen or already behind the player. */
+    boolean reached(Step s) { int i = steps.indexOf(s); return i >= 0 && i <= at; }
+
     void recheck() {
         actionState();
         if (deck != null && at >= 0) deck.show(at, steps.size(), steps.get(at), isDone(steps.get(at)));
@@ -296,6 +304,8 @@ final class Tour extends FrameLayout implements ViewTreeObserver.OnGlobalLayoutL
 
     private void finish() {
         Prefs.get(a).edit().putBoolean(Prefs.TOUR_DONE, true).apply();
+        // A first start: this version's "updated" note would only repeat what the walkthrough just said.
+        if (!Prefs.get(a).contains(Prefs.NEWS_SEEN)) WhatsNew.seen(a);
         if (cold && !Ui.still()) {
             done.run();   // the opening goes up over this; it is taken away underneath once the black is there
             postDelayed(() -> {

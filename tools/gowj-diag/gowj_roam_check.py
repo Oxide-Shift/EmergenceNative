@@ -21,7 +21,7 @@ sys.path.insert(0, str(R / "tools"))
 import adb_client as a  # noqa: E402
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--chapter", default="1,2")
+ap.add_argument("--chapter", default="1,2", help="ACT,INDEX for Select Chapter, or 'continue' for the save's checkpoint")
 ap.add_argument("--seconds", type=int, default=150)
 ap.add_argument("--boot", type=int, default=60)
 ap.add_argument("--min-battery", type=int, default=25)
@@ -77,7 +77,9 @@ try:
                                  "-Seconds", str(args.seconds + args.boot + 160)],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(4)
-    out = tool(R / "tools/gowj-diag/bench.py", "asis", "--chapter", args.chapter, "--seconds", args.seconds,
+    # --chapter continue: Campaign > Judgment > Continue from the save's own checkpoint (e.g. The owner's spot).
+    out = tool(R / "tools/gowj-diag/bench.py", "asis",
+               *([] if args.chapter == "continue" else ["--chapter", args.chapter]), "--seconds", args.seconds,
                "--boot", args.boot, "--settle", 5, *([] if args.stand else ["--move"]),
                *(["--first-run"] if args.first_run else []),
                "--x", "--gpu.vulkan.hitch_log_ms=70 --en.env=EN_GOWJ_CINEMATIC_LOG=1"

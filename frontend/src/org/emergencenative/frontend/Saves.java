@@ -369,7 +369,7 @@ final class Saves {
      */
     private static final String[] KEPT = {Prefs.PLAYER_NAME, Prefs.MENU_MUSIC, Prefs.MUSIC_VOLUME, Prefs.ANIM_FPS, Prefs.REDUCE_MOTION, Prefs.SIMPLE_ART,
             Prefs.LOWER_BLACK, Prefs.LOWER_ALWAYS_CONTROLS, Prefs.OVERLAY_RIGHT, Prefs.BACKUP_AUTO, Prefs.LAST_GAME, Prefs.GAME_LANGUAGE,
-            Prefs.UI_SOUNDS, Prefs.UI_RUMBLE, Prefs.GRAPHICS, Prefs.GOW2_FAST, Prefs.CINEMATIC_BLUR, Prefs.USAGE_COUNT, Prefs.PERF_REPORTS,
+            Prefs.UI_SOUNDS, Prefs.UI_RUMBLE, Prefs.GRAPHICS, Prefs.GOW2_FAST, Prefs.CINEMATIC_BLUR, Prefs.SCREEN_FIT, Prefs.USAGE_COUNT, Prefs.PERF_REPORTS,
             Prefs.ONLINE_ART, Prefs.RAAM_LOOK};
 
     /** Where a game keeps its achievement unlocks: in its own folder once it runs inside this app, else the import copy. */

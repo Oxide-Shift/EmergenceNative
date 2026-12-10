@@ -33,6 +33,7 @@ final class UpdatePrompt {
     static boolean due(Context c, Packs.Index ix) {
         if (shown || !SelfUpdate.newer(c, ix)) return false;
         android.content.SharedPreferences p = Prefs.get(c);
+        if (p.getBoolean(Prefs.UPDATE_NEVER_ASK, false)) return false;   // the badge on Settings still shows it
         return p.getInt(Prefs.UPDATE_LATER_CODE, 0) != ix.launcherCode
                 || System.currentTimeMillis() - p.getLong(Prefs.UPDATE_LATER_AT, 0) > LATER_MS;
     }
@@ -75,7 +76,7 @@ final class UpdatePrompt {
 
         final LinearLayout buttons = new LinearLayout(a.ui);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
-        View later = Kit.button(a.ui, T.t("Later"), Plate.SECONDARY, v -> {
+        View later = Kit.button(a.ui, T.t("Not now"), Plate.SECONDARY, v -> {
             Prefs.get(a).edit().putInt(Prefs.UPDATE_LATER_CODE, ix.launcherCode).putLong(Prefs.UPDATE_LATER_AT, System.currentTimeMillis()).apply();
             a.closeDialog();
         });
@@ -87,8 +88,10 @@ final class UpdatePrompt {
             status.setText(T.t("Downloading Emergence Native"));
             art.charge();
             final Context app = a.getApplicationContext();
+            final boolean have = LauncherUpdate.ready(ix);
+            if (have) status.setText(T.t("Handing the update to Android"));
             new Thread(() -> {
-                final String err = SelfUpdate.run(app, ix, (d, t) -> a.runOnUiThread(() -> {
+                final String err = have ? SelfUpdate.install(app, ix.launcherVersion, ix.launcherCode) : SelfUpdate.run(app, ix, (d, t) -> a.runOnUiThread(() -> {
                     status.setText(T.t("Downloading Emergence Native  ") + Games.size(d) + T.t(" of ") + Games.size(t));
                     meter.set(t <= 0 ? 0 : d / (float) t);
                 }));
@@ -106,6 +109,21 @@ final class UpdatePrompt {
         lp.leftMargin = Ui.dp(10);
         buttons.addView(go, lp);
         Kit.add(p, buttons, -1, -2, 18);
+        // Quietly under the buttons: never ask again. Updates stay one press away under Settings, and the badge shows them.
+        TextView never = Ui.medium(a.ui, T.t("Don't ask again"), 14, Ui.MUTED);
+        never.setGravity(Gravity.CENTER);
+        never.setBackground(new Plate(Plate.GHOST));
+        never.setPadding(Ui.dp(12), Ui.dp(6), Ui.dp(12), Ui.dp(6));
+        never.setMinHeight(Ui.dp(40));
+        Kit.pressable(never);
+        never.setOnClickListener(v -> {
+            Prefs.get(a).edit().putBoolean(Prefs.UPDATE_NEVER_ASK, true).apply();
+            a.closeDialog();
+            android.widget.Toast.makeText(a, T.t("You won't be asked again. Updates stay under Settings > Help > Updates."), android.widget.Toast.LENGTH_LONG).show();
+        });
+        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-2, -2);
+        np.gravity = Gravity.CENTER_HORIZONTAL; np.topMargin = Ui.dp(8);
+        p.addView(never, np);
         // However it closes (Later, Back, an error), the walkthrough may go on once it is gone.
         p.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View v) {}

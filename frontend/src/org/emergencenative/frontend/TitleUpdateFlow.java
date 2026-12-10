@@ -28,31 +28,130 @@ final class TitleUpdateFlow {
      */
     static void chooseDisc(MainActivity a, Games.Game g) {
         // With file access: look (again, in case a card went in since), then offer what was found.
-        if (Finder.allowed() && !Finder.scanning()) { Finder.scan(a, () -> { if (!a.isFinishing()) offerDisc(a, g, 0); }); return; }
-        if (Finder.allowed()) { offerDisc(a, g, 0); return; }
+        if (Finder.allowed() && !Finder.scanning()) { Finder.scan(a, () -> { if (!a.isFinishing()) offerDisc(a, g); }); return; }
+        if (Finder.allowed()) { offerDisc(a, g); return; }
         manualDisc(a, g, false);
     }
 
-    /** Found disc images and folders for this game, one at a time: "Is this the one you want to use?" */
-    private static void offerDisc(MainActivity a, Games.Game g, int at) {
-        java.util.List<Finder.Found> discs = Finder.found(g, Finder.DISC);
-        discs.addAll(Finder.found(g, Finder.FOLDER));
-        if (at >= discs.size()) { manualDisc(a, g, true); return; }
-        final Finder.Found f = discs.get(at);
+    /**
+     * What was found for this game: one disc, "Is this your game?"; several versions of it, "Which one?" (owner,
+     * 2026-12-09); only a release that does not work yet, why not.
+     */
+    private static void offerDisc(MainActivity a, Games.Game g) {
+        java.util.List<Finder.Found> discs = AutoSetup.choices(g);
+        if (discs.isEmpty()) {
+            java.util.List<Finder.Found> no = AutoSetup.unsupported(g);
+            if (no.isEmpty()) manualDisc(a, g, true); else notSupported(a, g, no.get(0));
+            return;
+        }
+        if (discs.size() > 1) { chooseVersion(a, g, f -> useDisc(a, g, f)); return; }
+        final Finder.Found f = discs.get(0);
         LinearLayout p = Screens.panel(a, T.t("Found it"), T.t("Is this your game?"),
                 T.t("Emergence Native found the ") + name(g) + " " + Finder.what(f) + T.t(" in:"));
         Kit.add(p, place(a, f), -1, -2, 12);
-        Kit.add(p, Ui.text(a.ui, T.t("Is this the one you want to use?") + (discs.size() > 1 ? "  (" + (at + 1) + T.t(" of ") + discs.size() + ")" : ""), 15f, Ui.SECOND), -1, -2, 12);
+        String state = updateState(g, f);
+        if (state != null) Kit.add(p, Ui.text(a.ui, state, 14f, Ui.SECOND), -1, -2, 10);
+        Kit.add(p, Ui.text(a.ui, T.t("Is this the one you want to use?"), 15f, Ui.SECOND), -1, -2, 12);
         LinearLayout row = row(a);
-        View other = Kit.button(a.ui, at + 1 < discs.size() ? T.t("Next one") : T.t("Choose another"), Plate.SECONDARY, v -> { a.closeDialog(); offerDisc(a, g, at + 1); });
-        View use = Kit.button(a.ui, T.t("Use this one"), Plate.PRIMARY, v -> {
-            a.closeDialog();
-            // In an archive: unpacked first, then installed with its title update when that was found too.
-            if (f.archived()) AutoSetup.installOne(a, g, f); else afterFolder(a, g, f.uri());
-        });
+        View other = Kit.button(a.ui, T.t("Choose another"), Plate.SECONDARY, v -> { a.closeDialog(); manualDisc(a, g, false); });
+        View use = Kit.button(a.ui, T.t("Use this one"), Plate.PRIMARY, v -> { a.closeDialog(); useDisc(a, g, f); });
         add(row, other, use);
         Kit.add(p, row, -1, -2, 20);
         a.dialog(p, use);
+    }
+
+    /**
+     * Several versions of the game's disc were found (a European and a Japanese one, say): the player picks one. Each
+     * row says which version it is, where it is, and whether its title update was found too. Releases that do not
+     * work yet are listed below, greyed, so a player can see why they are not offered.
+     */
+    static void chooseVersion(MainActivity a, Games.Game g, java.util.function.Consumer<Finder.Found> picked) {
+        java.util.List<Finder.Found> discs = AutoSetup.choices(g);
+        LinearLayout p = Screens.panel(a, T.t("Found more than one"), T.t("Which version do you want?"),
+                T.t("Emergence Native found ") + discs.size() + T.t(" versions of ") + name(g) + T.t(". Choose the one to install; its own title update goes with it."));
+        View first = null;
+        for (Finder.Found f : discs) {
+            String v = f.version();
+            String title = (v != null ? v + "  ·  " : "") + Finder.what(f);
+            String state = updateState(g, f);
+            View r = Kit.row(a.ui, Art.FOLDER, title, Finder.place(f) + (state != null ? "\n" + state : ""), null, x -> { a.closeDialog(); picked.accept(f); });
+            Kit.add(p, r, -1, -2, 8);
+            if (first == null) first = r;
+        }
+        for (Finder.Found f : AutoSetup.unsupported(g)) {
+            String v = f.version();
+            View r = Kit.row(a.ui, Art.FOLDER, (v != null ? v + "  ·  " : "") + T.t("can't be installed yet"), Finder.place(f), null, null);
+            r.setAlpha(0.5f);
+            Kit.add(p, r, -1, -2, 8);
+        }
+        LinearLayout row = row(a);
+        View other = Kit.button(a.ui, T.t("Not now"), Plate.SECONDARY, v -> a.closeDialog());
+        add(row, other);
+        Kit.add(p, row, -1, -2, 16);
+        a.dialog(p, first);
+    }
+
+    /** "Title update found" / which file it still needs, for a found disc whose version is known; else null. */
+    private static String updateState(Games.Game g, Finder.Found f) {
+        Install.TitleUpdate tu = Install.titleUpdate(g);
+        if (tu == null || f.media == null) return null;
+        if (!AutoSetup.updatesFor(g, f.media).isEmpty()) return T.t("Its title update was found too: it will be used.");
+        String file = Pressings.tuFile(g, f.media);
+        return file == null ? null : T.t("Its title update was not found. This disc needs ") + tu.name + T.t(", file ") + file + ".";
+    }
+
+    /**
+     * Demo data (design review, tests): what picking this disc would do, shown and written to the journal; nothing is
+     * copied or installed, so the device's real games are never touched.
+     */
+    private static void demoPlan(MainActivity a, Games.Game g, Finder.Found f) {
+        String tus;
+        if (Install.titleUpdate(g) == null) tus = "none needed";
+        else {
+            StringBuilder b = new StringBuilder();
+            for (Finder.Found t : AutoSetup.updatesFor(g, f.media)) b.append(b.length() == 0 ? "" : ", ").append(t.media);
+            tus = b.length() == 0 ? "none found, asks for " + Pressings.tuFile(g, f.media) : b.toString();
+        }
+        String plan = g.id + " disc " + (f.media == null ? "?" : f.media) + (f.archived() ? " (unpacked first)" : "") + ", title update: " + tus;
+        Journal.note("demo setup", plan);
+        LinearLayout p = Screens.panel(a, T.t("Demo"), T.t("Nothing was installed"), plan);
+        LinearLayout row = row(a);
+        View ok = Kit.button(a.ui, T.t("OK"), Plate.PRIMARY, v -> a.closeDialog());
+        add(row, ok);
+        Kit.add(p, row, -1, -2, 20);
+        a.dialog(p, ok);
+    }
+
+    /** A found disc that cannot be installed yet: say which release it is and why, then let the player choose another. */
+    private static void notSupported(MainActivity a, Games.Game g, Finder.Found f) {
+        LinearLayout p = Screens.panel(a, name(g), T.t("This version can't be installed yet"), Pressings.notSupported(g, f.media));
+        Kit.add(p, place(a, f), -1, -2, 12);
+        LinearLayout row = row(a);
+        View cancel = Kit.button(a.ui, T.t("Not now"), Plate.SECONDARY, v -> a.closeDialog());
+        View other = Kit.button(a.ui, T.t("Choose another"), Plate.PRIMARY, v -> { a.closeDialog(); manualDisc(a, g, false); });
+        add(row, cancel, other);
+        Kit.add(p, row, -1, -2, 20);
+        a.dialog(p, other);
+    }
+
+    /**
+     * The disc the player picked. In an archive: unpacked first, then installed with its title update. A plain file
+     * whose version is known: its own update, when found, is used without asking (owner, 2026-12-09); when not found,
+     * the player is asked for that exact file. A disc of unknown version goes the old way (any found update offered).
+     */
+    private static void useDisc(MainActivity a, Games.Game g, Finder.Found f) {
+        if (a.games.demo != null) { demoPlan(a, g, f); return; }
+        AutoSetup.chosen.put(g.id, f);
+        if (f.archived()) { AutoSetup.installOne(a, g, f); return; }
+        Install.TitleUpdate tu = Install.titleUpdate(g);
+        if (tu == null || f.media == null) { afterFolder(a, g, f.uri()); return; }
+        java.util.List<Finder.Found> mine = AutoSetup.updatesFor(g, f.media);
+        if (mine.isEmpty()) { ask(a, g, f.uri()); return; }
+        java.util.List<Finder.Found> plain = new java.util.ArrayList<>(mine);
+        plain.removeIf(Finder.Found::archived);
+        if (plain.isEmpty()) { AutoSetup.installOne(a, g, f); return; }   // its update is in an archive: unpacked there
+        Journal.note("setup", g.id + ": disc " + f.media + ", its title update found, used without asking");
+        use(a, g, f.uri(), java.util.Collections.singletonList(plain.get(0).uri()));
     }
 
     /** Choosing by hand: the disc image first, an extracted folder as the alternative, finding as the third. */
@@ -93,6 +192,9 @@ final class TitleUpdateFlow {
         tus.removeIf(Finder.Found::archived);   // (one in an archive is used by the found-files setup, which unpacks it)
         if (tus.isEmpty()) return false;
         final Finder.Found f = tus.get(0);
+        // Several found (one per disc pressing, kept as a set): all are copied, and the install takes its own.
+        final java.util.List<Uri> all = new java.util.ArrayList<>();
+        for (Finder.Found t : tus) all.add(t.uri());
         Install.TitleUpdate tu = Install.titleUpdate(g);
         LinearLayout p = Screens.panel(a, T.t("Step 2 of 2"), T.t("Found your title update"),
                 T.t("Emergence Native also found ") + tu.name + T.t(" for ") + name(g) + T.t(" in:"));
@@ -100,7 +202,7 @@ final class TitleUpdateFlow {
         Kit.add(p, Ui.text(a.ui, T.t("Use it? It is checked before anything is copied."), 15f, Ui.SECOND), -1, -2, 12);
         LinearLayout row = row(a);
         View other = Kit.button(a.ui, T.t("Choose another"), Plate.SECONDARY, v -> { a.closeDialog(); ask(a, g, folder); });
-        View use = Kit.button(a.ui, T.t("Use this one"), Plate.PRIMARY, v -> { a.closeDialog(); use(a, g, folder, f.uri()); });
+        View use = Kit.button(a.ui, T.t("Use this one"), Plate.PRIMARY, v -> { a.closeDialog(); use(a, g, folder, all); });
         add(row, other, use);
         Kit.add(p, row, -1, -2, 20);
         a.dialog(p, use);
@@ -120,7 +222,7 @@ final class TitleUpdateFlow {
         Install.TitleUpdate tu = Install.titleUpdate(g);
         LinearLayout p = Screens.panel(a, T.t("Step 2 of 2"), T.t("Now the title update"),
                 name(g) + T.t(" needs this exact title update to play. Choose your copy of the file."));
-        Kit.add(p, facts(a, tu), -1, -2, 14);
+        Kit.add(p, facts(a, g, tu), -1, -2, 14);
         LinearLayout row = row(a);
         Kit.add(p, guide(a, g), -1, -2, 10);
         View later = Kit.button(a.ui, T.t("I don't have it yet"), Plate.SECONDARY, v -> { a.closeDialog(); withoutIt(a, g, folder); });
@@ -134,10 +236,17 @@ final class TitleUpdateFlow {
     static void addLater(MainActivity a, Games.Game g) {
         Install.TitleUpdate tu = Install.titleUpdate(g);
         if (tu == null) return;
-        if (offerUpdate(a, g, null)) return;   // found on the device: offered first
+        // The package for the installed disc's version, when it was found: used without asking. Packages for other
+        // versions are not offered (the install would refuse them).
+        Pressings.P need = Pressings.byTuFile(g, neededFile(a, g));
+        if (need != null) {
+            java.util.List<Finder.Found> mine = AutoSetup.updatesFor(g, need.media);
+            mine.removeIf(Finder.Found::archived);
+            if (!mine.isEmpty()) { use(a, g, null, java.util.Collections.singletonList(mine.get(0).uri())); return; }
+        } else if (offerUpdate(a, g, null)) return;   // found on the device: offered first
         LinearLayout p = Screens.panel(a, name(g), T.t("Add ") + tu.name,
                 T.t("Your game is installed and ready. Choose your copy of this file to play."));
-        Kit.add(p, facts(a, tu), -1, -2, 14);
+        Kit.add(p, facts(a, g, tu), -1, -2, 14);
         LinearLayout row = row(a);
         Kit.add(p, guide(a, g), -1, -2, 10);
         View notNow = Kit.button(a.ui, T.t("Not now"), Plate.SECONDARY, v -> a.closeDialog());
@@ -153,7 +262,7 @@ final class TitleUpdateFlow {
         LinearLayout p = Screens.panel(a, name(g), T.t("Install the game now"),
                 T.t("We'll install your game and keep it ready to go. To play, you'll need ") + tu.name
                         + T.t(". Locate and provide your own copy, then choose Add title update on the game."));
-        Kit.add(p, facts(a, tu), -1, -2, 14);
+        Kit.add(p, facts(a, g, tu), -1, -2, 14);
         LinearLayout row = row(a);
         View back = Kit.button(a.ui, T.t("Back"), Plate.SECONDARY, v -> { a.closeDialog(); ask(a, g, folder); });
         View go = Kit.button(a.ui, T.t("Install game"), Plate.PRIMARY, v -> { a.closeDialog(); start(a, g, folder); });
@@ -164,22 +273,30 @@ final class TitleUpdateFlow {
 
     /** The file picker, then the fingerprint check, then the copy into the import folder, then the install. */
     private static void pick(MainActivity a, Games.Game g, Uri folder) {
-        a.pickFile(file -> use(a, g, folder, file));
+        a.pickFile(file -> use(a, g, folder, java.util.Collections.singletonList(file)));
     }
 
-    /** A title update file, picked or found: the fingerprint check, the copy into the import folder, the install. */
-    private static void use(MainActivity a, Games.Game g, Uri folder, Uri file) {
+    /**
+     * Title update files, picked or found: the fingerprint check, the copy into the import folder (each under its
+     * package's own name, one per disc pressing), the install, which takes the one for its disc.
+     */
+    private static void use(MainActivity a, Games.Game g, Uri folder, java.util.List<Uri> files) {
         final Install.TitleUpdate tu = Install.titleUpdate(g);
         {
             final android.content.Context app = a.getApplicationContext();
             new Thread(() -> {
-                String wrong = Install.mismatch(app, file, tu);
-                String failed = null;
+                String wrong = null, failed = null;
+                boolean copied = false;
                 java.io.File imports = imports(app, g);
-                if (wrong == null) {
-                    try { copy(app, file, imports, tu.file); }
+                String only = null;
+                for (Uri file : files) {
+                    String[] r = Install.check(app, file, tu);
+                    if (r[0] != null) { if (wrong == null) wrong = r[0]; continue; }
+                    try { copy(app, file, imports, r[1]); copied = true; only = files.size() == 1 ? r[1] : null; }
                     catch (java.io.IOException | RuntimeException e) { failed = T.t("The file could not be copied. Check free space and try again."); }
                 }
+                if (only != null) keepOnly(app, g, only);   // one package chosen: it is the one
+                if (copied) wrong = failed = null;
                 final String why = wrong != null ? wrong : failed;
                 a.runOnUiThread(() -> {
                     if (a.isFinishing()) return;
@@ -195,7 +312,7 @@ final class TitleUpdateFlow {
     private static void notThis(MainActivity a, Games.Game g, Uri folder, String why) {
         Install.TitleUpdate tu = Install.titleUpdate(g);
         LinearLayout p = Screens.panel(a, name(g), T.t("Not this file"), why);
-        Kit.add(p, facts(a, tu), -1, -2, 14);
+        Kit.add(p, facts(a, g, tu), -1, -2, 14);
         LinearLayout row = row(a);
         View cancel = Kit.button(a.ui, T.t("Cancel"), Plate.SECONDARY, v -> a.closeDialog());
         View again = Kit.button(a.ui, T.t("Choose again"), Plate.PRIMARY, v -> { a.closeDialog(); pick(a, g, folder); });
@@ -232,13 +349,39 @@ final class TitleUpdateFlow {
         if (!part.renameTo(out)) { part.delete(); throw new java.io.IOException("cannot place " + out); }
     }
 
+    /**
+     * The update package file this game needs: the one for the disc version the player picked, else the one the
+     * installed game waits for (the install code writes it into its marker), else this build's own.
+     */
+    static String neededFile(android.content.Context c, Games.Game g) {
+        Install.TitleUpdate tu = Install.titleUpdate(g);
+        Finder.Found picked = AutoSetup.chosen.get(g.id);
+        String f = picked == null ? null : Pressings.tuFile(g, picked.media);
+        if (f == null) {
+            java.io.File home = Games.home(c, g);
+            if (home != null) f = Games.neededUpdateFile(home);
+        }
+        return f != null ? f : tu == null ? null : tu.file;
+    }
+
+    /**
+     * Keeps only the given update package in the game's import folder: copies of other disc versions' packages left
+     * by an earlier setup would be taken up by the install and stop it ("for a different pressing").
+     */
+    static void keepOnly(android.content.Context app, Games.Game g, String file) {
+        if (file == null) return;
+        java.io.File[] old = imports(app, g).listFiles();
+        if (old != null) for (java.io.File o : old)
+            if (o.getName().toUpperCase(java.util.Locale.ROOT).startsWith("TU_") && !o.getName().equalsIgnoreCase(file)) o.delete();
+    }
+
     /** The update's name, its exact file name and size: what the player looks for. */
-    private static View facts(MainActivity a, Install.TitleUpdate tu) {
+    private static View facts(MainActivity a, Games.Game g, Install.TitleUpdate tu) {
         LinearLayout box = Kit.column(a.ui);
         box.setBackgroundColor(0xFF0E0B0B);
         box.setPadding(Ui.dp(14), Ui.dp(10), Ui.dp(14), Ui.dp(12));
         box.addView(Ui.medium(a.ui, tu.name, 15, Ui.TEXT));
-        TextView file = Ui.text(a.ui, tu.file, 13, Ui.SECOND);
+        TextView file = Ui.text(a.ui, neededFile(a, g), 13, Ui.SECOND);
         file.setTypeface(Ui.MONO);
         file.setPadding(0, Ui.dp(4), 0, 0);
         box.addView(file);

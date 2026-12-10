@@ -523,6 +523,11 @@ public final class MainActivity extends Activity {
         // one before the walkthrough, which waits for the prompt (startTour).
         if (dialogs == null || dialogs.getChildCount() > 0 || Packs.installing > 0) return;
         if (!UpdatePrompt.due(this, Packs.index) || hostedRunning(this)) return;
+        // Automatic downloads with an update Android takes without asking: no question at all, it goes in when the
+        // launcher is next put away (LauncherUpdate.putAway).
+        if (!LauncherUpdate.needsQuestion(this)) return;
+        // With automatic downloads on, the question waits for the download, so "Update now" is a single press.
+        if (LauncherUpdate.auto(this) && !LauncherUpdate.ready(Packs.index)) return;
         UpdatePrompt.show(this, Packs.index);
     }
 
@@ -595,8 +600,42 @@ public final class MainActivity extends Activity {
         return tab;
     }
 
+    // The rail as built, so a change of game updates it in place: the frame stays still (owner, 2026-12-09).
+    private TextView railTitle, railA, railX;
+    private LinearLayout railState;
+    private int railBuilt = -1;
+    private String railStateKey;
+    private Games.Game railGame;
+
+    private void fillState(LinearLayout state, Games.Status st) {
+        state.removeAllViews();
+        state.addView(Kit.status(this, st.label(), st.color(), st.busy()));
+        if (st.badge() != null) { View chip = Kit.chip(this, st.badge(), Ui.WARN); state.addView(chip); Ui.margins(chip, 12, 0, 0, 0); }
+    }
+
+    /** The rail is up already: only what belongs to the game changes. False when it has to be built. */
+    private boolean railUpdate(Games.Game g, Games.Status st, boolean animate) {
+        if (railBuilt != railMode || railTitle == null || railTitle.getParent() == null || stageHero.findViewWithTag("stage:id") == null) return false;
+        if (railMode == 2 && g != railGame && stageHero.getChildCount() > 0 && stageHero.getChildAt(0) instanceof Tagline) {
+            View old = stageHero.getChildAt(0);
+            ViewGroup.LayoutParams lp = old.getLayoutParams();
+            stageHero.removeViewAt(0);
+            Tagline line = new Tagline(this, g.tagline, 19);   // comes in as it appears: forged with the name on a change
+            stageHero.addView(animate ? line.forged() : line, 0, lp);
+        }
+        RailSwap.title(railTitle, g.title.replace(":", ""), animate);
+        String key = RailSwap.key(st);
+        if (!key.equals(railStateKey)) { railStateKey = key; final LinearLayout s = railState; RailSwap.group(s, () -> fillState(s, st), animate); }
+        RailSwap.text(railA, st.action(), animate);
+        RailSwap.text(railX, Screens.secondaryLabel(st), animate);
+        railGame = g;
+        stageKeys();
+        return true;
+    }
+
     /** The rail's contents for the selected game (design study). */
     private void stageRail(Games.Game g, Games.Status st, boolean animate) {
+        if (railUpdate(g, st, animate)) return;
         stageHero.removeAllViews();
         // The poster line, stamped across the foot of the picture where it meets the rail.
         if (railMode == 2) {
@@ -624,16 +663,19 @@ public final class MainActivity extends Activity {
         id.setTag("stage:id");   // where the logo leaves from when the game starts (Splash)
         LinearLayout state = new LinearLayout(this);
         state.setGravity(Gravity.CENTER_VERTICAL);
-        state.addView(Kit.status(this, st.label(), st.color(), st.busy()));
-        if (st.badge() != null) { View chip = Kit.chip(this, st.badge(), Ui.WARN); state.addView(chip); Ui.margins(chip, 12, 0, 0, 0); }
+        fillState(state, st);
         Kit.add(names, state, -2, -2, 5);
         id.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
 
         LinearLayout keys = new LinearLayout(this);
         keys.setGravity(Gravity.CENTER_VERTICAL);
-        keys.addView(railTab("A", st.action(), true));
-        View x = railTab("X", Screens.secondaryLabel(st), false);
+        LinearLayout aTab0 = (LinearLayout) railTab("A", st.action(), true);
+        keys.addView(aTab0);
+        LinearLayout x = (LinearLayout) railTab("X", Screens.secondaryLabel(st), false);
         keys.addView(x);
+        railTitle = title; railState = state; railA = (TextView) aTab0.getChildAt(1); railX = (TextView) x.getChildAt(1);
+        RailSwap.given(railTitle, g.title.replace(":", "")); RailSwap.given(railA, st.action()); RailSwap.given(railX, Screens.secondaryLabel(st));
+        railBuilt = railMode; railStateKey = RailSwap.key(st); railGame = g;
         Ui.margins(x, 12, 0, 0, 0);
         keys.setTag("stage:keys");
         // Built already in the state the current screen wants (prompts only on the Library): built visible and then
@@ -1561,7 +1603,7 @@ public final class MainActivity extends Activity {
         }
         if (tour != null) tour.recheck();   // back from a settings page or picker the walkthrough opened
         // Back from "All files access", switched on: look for the player's files now, then carry on with what asked.
-        if (Finder.allowed() && !Finder.looked()) Finder.scan(this, () -> { Runnable r = afterFind; afterFind = null; if (r != null && !isFinishing()) r.run(); if (tour != null) tour.recheck(); if (!isFinishing() && Prefs.get(this).contains(Prefs.GAME_STORAGE)) { if (Prefs.get(this).getBoolean(Prefs.TOUR_DONE, false)) AutoSetup.raamNow(this); else AutoSetup.start(this); } });
+        if (Finder.allowed() && !Finder.looked()) Finder.scan(this, () -> { Runnable r = afterFind; afterFind = null; if (r != null && !isFinishing()) r.run(); if (tour != null) { tour.recheck(); askVersions(); } if (!isFinishing() && Prefs.get(this).contains(Prefs.GAME_STORAGE)) { if (Prefs.get(this).getBoolean(Prefs.TOUR_DONE, false)) AutoSetup.raamNow(this); else AutoSetup.start(this); } });
         // Coming back after a while: newer packs come by themselves (the list is looked at twice a day at most).
         if (resumedOnce && games.demo == null) Packs.check(this, false, () -> { if (!isFinishing()) AutoPacks.kick(this); });
         final boolean back = lean;
@@ -1591,7 +1633,7 @@ public final class MainActivity extends Activity {
                 if (!Prefs.get(this).getBoolean(Prefs.PERF_NOTICE, false)) {
                     Prefs.get(this).edit().putBoolean(Prefs.PERF_NOTICE, true).apply();
                     Screens.info(this, T.t("Performance reports"), T.t("After you play, Emergence Native sends a short performance summary to the project: frame rates, slow moments and their causes, which map you were on, shaders that were missing, and your device's chip. No account, no saves, no names. It helps us fix slowdowns in later updates. You can turn it off in Settings, under Privacy."));
-                } else Screens.offerCrash(this);
+                } else if (!WhatsNew.offer(this)) Screens.offerCrash(this);
             }
         }, 1800);
     }
@@ -1611,6 +1653,7 @@ public final class MainActivity extends Activity {
     @Override protected void onStart() { super.onStart(); started = true; root.removeCallbacks(leanLater); reports.start(); if (!dimmed && opening == null) music.want(true); }
     @Override protected void onStop() {
         started = false;
+        if (!isChangingConfigurations() && games.demo == null) LauncherUpdate.putAway(this);
         if (opening != null) opening.skip();   // covered or left mid-opening: it does not play on unseen
         reports.stop();
         music.want(false);
@@ -1763,7 +1806,8 @@ public final class MainActivity extends Activity {
                         + (Finder.allowed() ? "" : T.t("\n\nAndroid asks once: switch on file access for Emergence Native, then come back.")))
                 .at(0).offer(Finder.allowed() ? T.t("RAAM's Shadow?") : T.t("Allow file access"), () -> { if (Finder.allowed()) askRaam(); else Finder.ask(this); })
                 .done(() -> Finder.allowed() && Prefs.get(this).contains(Prefs.RAAM_LOOK))
-                .onShow(() -> { if (Finder.allowed()) askRaam(); });
+                .onShow(() -> { if (Finder.allowed()) askRaam(); })
+                .onArrive(this::askVersions);
         filesStep = files;
         if (dual) files.top(() -> new FoundCard(this)); else files.view(new FoundCard(ui));
         // Where the games live (owner, 2026-12-06: "ask where they want the games to be stored... before the backups").
@@ -1846,6 +1890,21 @@ public final class MainActivity extends Activity {
         Journal.note("raam", yes ? "look for it" : "not wanted");
         if (yes && Prefs.get(this).contains(Prefs.GAME_STORAGE)) AutoSetup.start(this);
         if (tour != null) tour.recheck();
+        askVersions();
+    }
+
+    /**
+     * In the walkthrough, from its file step on: a game found in more than one version asks which one to install,
+     * one game at a time, so the installs that start at the next step take the right disc and its own title update.
+     */
+    void askVersions() {
+        // After the dialog that came before has faded out (closeDialog takes it away a moment later).
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            if (tour == null || filesStep == null || !tour.reached(filesStep) || isFinishing()) return;
+            // Still looking: ask once the look has finished (it may find the second copy).
+            if (Finder.scanning()) { askVersions(); return; }
+            AutoSetup.askNextVersion(this, () -> { if (tour != null) tour.recheck(); askVersions(); });
+        }, Ui.ms(140) + 160);
     }
 
     private static String free(java.io.File f) {
@@ -1911,6 +1970,9 @@ public final class MainActivity extends Activity {
         }
         if (focus != null) focus.post(focus::requestFocus);
     }
+
+    /** A dialog is up (auto setup waits with its own question until it is gone). */
+    boolean dialogOpen() { return dialogs != null && dialogs.getChildCount() > 0; }
 
     void closeDialog() {
         if (dialogs.getChildCount() == 0) return;

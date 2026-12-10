@@ -37,11 +37,15 @@ final class AutoPacks {
     static void kick(MainActivity a) {
         Packs.Index ix = Packs.index;
         if (ix == null || Packs.off) return;
+        LauncherUpdate.kick(a);
+        // Automatic downloads off: a game's code is still fetched the first time (it cannot be played without it),
+        // but updates to what is already here wait for the player on Updates.
+        final boolean auto = Prefs.get(a).getBoolean(Prefs.AUTO_DOWNLOADS, true);
         boolean anyRunning = MainActivity.hostedRunning(a);
         int added = 0;
         for (Packs.Pack p : ix.packs) {
             if (p.needsLauncher()) continue;
-            boolean want = p.kind.equals("game") ? p.installed == 0 || p.newer() : p.installed > 0 && p.newer();
+            boolean want = p.kind.equals("game") ? p.installed == 0 || (auto && p.newer()) : auto && p.installed > 0 && p.newer();
             if (!want) continue;
             if (p.kind.equals("game") ? Games.hostedRunning(a, Games.byId(p.id)) : anyRunning) continue;
             if (queue.add(p.key())) added++;
@@ -53,7 +57,8 @@ final class AutoPacks {
 
     private static void next(final MainActivity a) {
         if (current != null) return;
-        if (queue.isEmpty()) { a.refreshSoon(); return; }
+        // Done: a launcher update that waited for these downloads may be offered now.
+        if (queue.isEmpty()) { a.refreshSoon(); a.maybePromptUpdate(); return; }
         final String key = queue.iterator().next();
         queue.remove(key);
         Packs.Index ix = Packs.index;

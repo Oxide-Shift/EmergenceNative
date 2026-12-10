@@ -63,7 +63,25 @@ final class Tagline extends View {
         setMeasuredDimension(Math.round(textWidth + size * 2.2f), Math.round(size * 2.5f));
     }
 
-    @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); since = SystemClock.uptimeMillis() + 260; }
+    private boolean forged;
+    private RailSwap.Sparks sparks;
+    private final int[] here = new int[2], sky = new int[2];
+    private long lastSpark = -1;
+
+    /**
+     * Comes in the way the game's name does when the game changes (RailSwap.title), not stamped letter by letter:
+     * the stroke is dragged in quickly and the words are drawn out of it by the same molten edge, cooling from amber
+     * to white with sparks off the edge, a moment ahead of the name so the two read as one (owner, 2026-12-09: the
+     * stamped line and the forged name "feel at ends").
+     */
+    Tagline forged() { forged = true; return this; }
+
+    @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); since = SystemClock.uptimeMillis() + (forged ? 0 : 260); }
+
+    @Override protected void onDetachedFromWindow() {
+        if (sparks != null) { sparks.release(); sparks = null; }
+        super.onDetachedFromWindow();
+    }
 
     private static float clamp(float v) { return Math.max(0f, Math.min(1f, v)); }
 
@@ -73,7 +91,7 @@ final class Tagline extends View {
         if (t < 0) { postInvalidateOnAnimation(); return; }
 
         // The stroke: dragged in from the left, hard at first, slowing.
-        float drag = Ui.OUT.getInterpolation(clamp(t / 420f));
+        float drag = Ui.OUT.getInterpolation(clamp(t / (forged ? 300f : 420f)));
         Bitmap smear = Grit.smear();
         c.save();
         c.rotate(-2.2f, 0, cy);
@@ -86,6 +104,7 @@ final class Tagline extends View {
         // The letters: each one comes down large and tilted and is driven flat.
         float x0 = size * 0.9f, base = cy + size * 0.36f;
         boolean moving = drag < 1f;
+        if (forged && !Ui.still()) { if (forge(c, t, x0, base, cy) || moving) postInvalidateOnAnimation(); return; }
         c.save();
         c.rotate(-2.2f, 0, cy);
         for (int i = 0; i < words.length(); i++) {
@@ -110,5 +129,59 @@ final class Tagline extends View {
         }
         c.restore();
         if (moving) postInvalidateOnAnimation();
+    }
+
+    private static final android.view.animation.PathInterpolator FORGE = new android.view.animation.PathInterpolator(0.25f, 0.1f, 0.25f, 1f);
+
+    /** The words drawn out by the molten edge (timing as RailSwap.forge). True while it is still moving. */
+    private boolean forge(Canvas c, long t, float x0, float base, float cy) {
+        float raw = clamp((t - 60) / 720f), k = FORGE.getInterpolation(raw);
+        float band = Ui.dpf(22), cool = Ui.dpf(120), tip = Ui.dpf(4);
+        float edge = x0 - band + (textWidth + band + cool) * k;
+        boolean done = raw >= 1f;
+        c.save();
+        c.rotate(-2.2f, 0, cy);
+        if (!done) {
+            c.clipRect(0, 0, edge + tip, getHeight());
+            ink.setShader(new android.graphics.LinearGradient(edge - cool, 0, edge + tip, 0,
+                    new int[]{Ui.TEXT, 0xFFFFD49A, 0xFFFF6A1E, 0x00FF6A1E},
+                    new float[]{0f, (cool - band) / (cool + tip), cool / (cool + tip), 1f},
+                    android.graphics.Shader.TileMode.CLAMP));
+            float glow = 1f - k * k;
+            ink.setShadowLayer(Ui.dpf(6) + Ui.dpf(10) * glow, 0, Ui.dpf(2) * (1f - glow), RailSwap.mix(0xC0000000, 0xD0FF4A10, glow));
+        }
+        ink.setAlpha(255);
+        for (int i = 0; i < words.length(); i++) {
+            char ch = words.charAt(i);
+            if (ch == ' ') continue;
+            boolean plain = own && Ui.plain(ch);
+            if (plain) ink.setTypeface(Ui.MEDIUM);
+            c.drawText(words, i, i + 1, x0 + at[i], base, ink);
+            if (plain) ink.setTypeface(Ui.DISPLAY);
+            if (marks[i] != 0) Ui.drawMark(c, marks[i], x0 + at[i], base, at[i + 1] - at[i], ink, markPath, markBox);
+        }
+        c.restore();
+        ink.setShader(null);
+        ink.setShadowLayer(Ui.dpf(6), 0, Ui.dpf(2), 0xC0000000);
+
+        // Sparks off the edge while it crosses the words, on the window above everything.
+        long now = SystemClock.uptimeMillis();
+        if (!done && edge > x0 && edge < x0 + textWidth && isAttachedToWindow()) {
+            if (sparks == null) sparks = RailSwap.Sparks.over(this);
+            getLocationInWindow(here);
+            sparks.sky().getLocationInWindow(sky);
+            long dt = lastSpark < 0 ? 16 : now - lastSpark;
+            int n = Math.max(1, Math.round(dt / 12f));
+            double tilt = Math.toRadians(-2.2);
+            for (int i = 0; i < n; i++) {
+                float y = base - size * (0.1f + (float) Math.random() * 0.62f);
+                float rx = (float) (edge * Math.cos(tilt) - (y - cy) * Math.sin(tilt));
+                float ry = (float) (edge * Math.sin(tilt) + (y - cy) * Math.cos(tilt)) + cy;
+                sparks.spawn(here[0] - sky[0] + rx, here[1] - sky[1] + ry);
+            }
+        }
+        lastSpark = now;
+        if (done && sparks != null) { sparks.release(); sparks = null; }
+        return !done;
     }
 }
