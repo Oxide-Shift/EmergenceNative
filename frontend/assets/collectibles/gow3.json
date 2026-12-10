@@ -1,0 +1,522 @@
+{
+ "game": "gow3",
+ "source": "GamePressure, Gears of War 3 guide",
+ "note": "42 collectibles + 15 COG tags; tag 7 only on the quiet-entry route.",
+ "areas_are": "our own short wording, not the guide's",
+ "count": 57,
+ "items": [
+  {
+   "kind": "collectible",
+   "num": 1,
+   "name": "$20 Bill",
+   "act": 1,
+   "chapter": 1,
+   "chapter_name": "Anchored",
+   "area": "Bedside table after waking"
+  },
+  {
+   "kind": "collectible",
+   "num": 2,
+   "name": "Dom's Psych Report",
+   "act": 1,
+   "chapter": 1,
+   "chapter_name": "Anchored",
+   "area": "Left table, first corridor room"
+  },
+  {
+   "kind": "collectible",
+   "num": 3,
+   "name": "Requisition Form",
+   "act": 1,
+   "chapter": 1,
+   "chapter_name": "Anchored",
+   "area": "Table in the second room"
+  },
+  {
+   "kind": "collectible",
+   "num": 4,
+   "name": "Silverback Manual",
+   "act": 1,
+   "chapter": 2,
+   "chapter_name": "Abandon Ship",
+   "area": "Left crate in the robot hangar"
+  },
+  {
+   "kind": "collectible",
+   "num": 5,
+   "name": "Journal",
+   "act": 1,
+   "chapter": 3,
+   "chapter_name": "Homecoming",
+   "area": "Corner by the yard gate"
+  },
+  {
+   "kind": "collectible",
+   "num": 6,
+   "name": "Child's Diary",
+   "act": 1,
+   "chapter": 3,
+   "chapter_name": "Homecoming",
+   "area": "Inside the playground slide house"
+  },
+  {
+   "kind": "collectible",
+   "num": 7,
+   "name": "Grocery List",
+   "act": 1,
+   "chapter": 3,
+   "chapter_name": "Homecoming",
+   "area": "Ruined checkout, supermarket"
+  },
+  {
+   "kind": "collectible",
+   "num": 8,
+   "name": "Times Tribune Clipping",
+   "act": 1,
+   "chapter": 4,
+   "chapter_name": "Helping Hand",
+   "area": "By the armory wall plate"
+  },
+  {
+   "kind": "collectible",
+   "num": 9,
+   "name": "Cougars Season Program",
+   "act": 1,
+   "chapter": 5,
+   "chapter_name": "MVP",
+   "area": "Small room behind desk"
+  },
+  {
+   "kind": "collectible",
+   "num": 10,
+   "name": "Cougars Player Handbook",
+   "act": 1,
+   "chapter": 5,
+   "chapter_name": "MVP",
+   "area": "Corner by the drinks machine"
+  },
+  {
+   "kind": "collectible",
+   "num": 11,
+   "name": "Cole's Championship Ring",
+   "act": 1,
+   "chapter": 5,
+   "chapter_name": "MVP",
+   "area": "By a body past the bomb spot"
+  },
+  {
+   "kind": "collectible",
+   "num": 12,
+   "name": "Toll Booth Tokens",
+   "act": 1,
+   "chapter": 6,
+   "chapter_name": "Hanging by a Thread",
+   "area": "Alley right of first MG nest"
+  },
+  {
+   "kind": "collectible",
+   "num": 13,
+   "name": "Bayonet",
+   "act": 1,
+   "chapter": 6,
+   "chapter_name": "Hanging by a Thread",
+   "area": "Container after the Boomers"
+  },
+  {
+   "kind": "collectible",
+   "num": 14,
+   "name": "Sightseeing Book",
+   "act": 1,
+   "chapter": 6,
+   "chapter_name": "Hanging by a Thread",
+   "area": "Outside after Leviathan tunnel"
+  },
+  {
+   "kind": "collectible",
+   "num": 15,
+   "name": "Tomatoes: Beginner's Guide",
+   "act": 2,
+   "chapter": 1,
+   "chapter_name": "Shipwreck",
+   "area": "Container at mission start"
+  },
+  {
+   "kind": "collectible",
+   "num": 16,
+   "name": "Octus Medal Diploma",
+   "act": 2,
+   "chapter": 1,
+   "chapter_name": "Shipwreck",
+   "area": "By the downed chopper square"
+  },
+  {
+   "kind": "collectible",
+   "num": 17,
+   "name": "Captain's Log",
+   "act": 2,
+   "chapter": 1,
+   "chapter_name": "Shipwreck",
+   "area": "Falls from a crate on the hill"
+  },
+  {
+   "kind": "collectible",
+   "num": 18,
+   "name": "Locust Hammer",
+   "act": 2,
+   "chapter": 4,
+   "chapter_name": "Trench Run",
+   "area": "Past crates in the gas bunker"
+  },
+  {
+   "kind": "collectible",
+   "num": 19,
+   "name": "Queen Symbol",
+   "act": 2,
+   "chapter": 5,
+   "chapter_name": "Hijack",
+   "area": "Small building after wide gate"
+  },
+  {
+   "kind": "collectible",
+   "num": 20,
+   "name": "Manifest",
+   "act": 2,
+   "chapter": 6,
+   "chapter_name": "Airborne",
+   "area": "By the truck on the street"
+  },
+  {
+   "kind": "collectible",
+   "num": 21,
+   "name": "Anvil Gate Plaque",
+   "act": 3,
+   "chapter": 1,
+   "chapter_name": "Unbreakable",
+   "area": "On a metal pillar"
+  },
+  {
+   "kind": "collectible",
+   "num": 22,
+   "name": "Watercolor Painting",
+   "act": 3,
+   "chapter": 1,
+   "chapter_name": "Unbreakable",
+   "area": "Small room right of stairs"
+  },
+  {
+   "kind": "collectible",
+   "num": 23,
+   "name": "Sam's Father's Medals",
+   "act": 3,
+   "chapter": 1,
+   "chapter_name": "Unbreakable",
+   "area": "Roofless room at road end"
+  },
+  {
+   "kind": "collectible",
+   "num": 24,
+   "name": "Journal",
+   "act": 3,
+   "chapter": 2,
+   "chapter_name": "Rescue",
+   "area": "Behind central building, Berserker fight"
+  },
+  {
+   "kind": "collectible",
+   "num": 25,
+   "name": "Panicked Note",
+   "act": 3,
+   "chapter": 4,
+   "chapter_name": "Ghost Town",
+   "area": "Landing above the house stairs"
+  },
+  {
+   "kind": "collectible",
+   "num": 26,
+   "name": "Message",
+   "act": 3,
+   "chapter": 4,
+   "chapter_name": "Ghost Town",
+   "area": "Corridor end after mutant fight"
+  },
+  {
+   "kind": "collectible",
+   "num": 27,
+   "name": "Air Raid Shelter Sign",
+   "act": 3,
+   "chapter": 5,
+   "chapter_name": "Brothers to the End",
+   "area": "Cave left wall past church"
+  },
+  {
+   "kind": "collectible",
+   "num": 28,
+   "name": "Journal",
+   "act": 4,
+   "chapter": 2,
+   "chapter_name": "Crater",
+   "area": "Crate by building at start"
+  },
+  {
+   "kind": "collectible",
+   "num": 29,
+   "name": "Fuel Order",
+   "act": 4,
+   "chapter": 3,
+   "chapter_name": "Hang 'em High",
+   "area": "Body by wall past barbed wire"
+  },
+  {
+   "kind": "collectible",
+   "num": 30,
+   "name": "Old Magazine",
+   "act": 4,
+   "chapter": 3,
+   "chapter_name": "Hang 'em High",
+   "area": "Under second coach in room"
+  },
+  {
+   "kind": "collectible",
+   "num": 31,
+   "name": "Tabloid",
+   "act": 4,
+   "chapter": 4,
+   "chapter_name": "Batten Down the Hatches",
+   "area": "By blue container in square"
+  },
+  {
+   "kind": "collectible",
+   "num": 32,
+   "name": "Bulletin",
+   "act": 4,
+   "chapter": 5,
+   "chapter_name": "Bon Voyage",
+   "area": "Small room past iron passage"
+  },
+  {
+   "kind": "collectible",
+   "num": 33,
+   "name": "Contractor Report",
+   "act": 4,
+   "chapter": 5,
+   "chapter_name": "Bon Voyage",
+   "area": "Room marked 1 after metal gate"
+  },
+  {
+   "kind": "collectible",
+   "num": 34,
+   "name": "Pamphlet",
+   "act": 5,
+   "chapter": 1,
+   "chapter_name": "Home Away From Home",
+   "area": "Corridor end before first station"
+  },
+  {
+   "kind": "collectible",
+   "num": 35,
+   "name": "Assault Plans",
+   "act": 5,
+   "chapter": 1,
+   "chapter_name": "Home Away From Home",
+   "area": "Cave corner behind grating (Silverback)"
+  },
+  {
+   "kind": "collectible",
+   "num": 36,
+   "name": "Schematics",
+   "act": 5,
+   "chapter": 2,
+   "chapter_name": "Blackout",
+   "area": "Safe opened by desk button"
+  },
+  {
+   "kind": "collectible",
+   "num": 37,
+   "name": "Money Stack",
+   "act": 5,
+   "chapter": 3,
+   "chapter_name": "Shattered Paradise",
+   "area": "Behind loose plate in hotel"
+  },
+  {
+   "kind": "collectible",
+   "num": 38,
+   "name": "Diary",
+   "act": 5,
+   "chapter": 3,
+   "chapter_name": "Shattered Paradise",
+   "area": "Table by angel statue after dam"
+  },
+  {
+   "kind": "collectible",
+   "num": 39,
+   "name": "Memorial Announcement",
+   "act": 5,
+   "chapter": 4,
+   "chapter_name": "Threshold",
+   "area": "Statue at corridor end"
+  },
+  {
+   "kind": "collectible",
+   "num": 40,
+   "name": "Announcement",
+   "act": 5,
+   "chapter": 4,
+   "chapter_name": "Threshold",
+   "area": "Open elevator wall, upper floor"
+  },
+  {
+   "kind": "collectible",
+   "num": 41,
+   "name": "Brochure",
+   "act": 5,
+   "chapter": 5,
+   "chapter_name": "Ascension",
+   "area": "Behind pillar, lowest balcony"
+  },
+  {
+   "kind": "collectible",
+   "num": 42,
+   "name": "Fenix Research",
+   "act": 5,
+   "chapter": 5,
+   "chapter_name": "Ascension",
+   "area": "Crate by telescope in father's study"
+  },
+  {
+   "kind": "cog_tag",
+   "num": 1,
+   "name": "COG Tags",
+   "act": 1,
+   "chapter": 0,
+   "chapter_name": "Troubled Past (Prologue)",
+   "area": "Behind metal doors right of cell"
+  },
+  {
+   "kind": "cog_tag",
+   "num": 2,
+   "name": "COG Tags",
+   "act": 1,
+   "chapter": 1,
+   "chapter_name": "Anchored",
+   "area": "Catwalk shot down after Prescott"
+  },
+  {
+   "kind": "cog_tag",
+   "num": 3,
+   "name": "COG Tags",
+   "act": 1,
+   "chapter": 3,
+   "chapter_name": "Homecoming",
+   "area": "Supermarket side-room desk"
+  },
+  {
+   "kind": "cog_tag",
+   "num": 4,
+   "name": "COG Tags",
+   "act": 1,
+   "chapter": 4,
+   "chapter_name": "Helping Hand",
+   "area": "By a body along camp wall"
+  },
+  {
+   "kind": "cog_tag",
+   "num": 5,
+   "name": "COG Tags",
+   "act": 1,
+   "chapter": 6,
+   "chapter_name": "Hanging by a Thread",
+   "area": "Behind low wall, lower bridge"
+  },
+  {
+   "kind": "cog_tag",
+   "num": 6,
+   "name": "COG Tags",
+   "act": 2,
+   "chapter": 1,
+   "chapter_name": "Shipwreck",
+   "area": "Corner by last defense container"
+  },
+  {
+   "kind": "cog_tag",
+   "num": 7,
+   "name": "COG Tags",
+   "act": 2,
+   "chapter": 3,
+   "chapter_name": "Forced Entry",
+   "area": "Bath area, quiet-entry route only"
+  },
+  {
+   "kind": "cog_tag",
+   "num": 8,
+   "name": "COG Tags",
+   "act": 2,
+   "chapter": 6,
+   "chapter_name": "Airborne",
+   "area": "Small room after base defense"
+  },
+  {
+   "kind": "cog_tag",
+   "num": 9,
+   "name": "COG Tags",
+   "act": 3,
+   "chapter": 2,
+   "chapter_name": "Rescue",
+   "area": "Dark space at Berserker fight start"
+  },
+  {
+   "kind": "cog_tag",
+   "num": 10,
+   "name": "COG Tags",
+   "act": 3,
+   "chapter": 4,
+   "chapter_name": "Ghost Town",
+   "area": "Behind sandbags past beam building"
+  },
+  {
+   "kind": "cog_tag",
+   "num": 11,
+   "name": "COG Tags",
+   "act": 4,
+   "chapter": 1,
+   "chapter_name": "Ashes to Ashes",
+   "area": "Ruined house by a body"
+  },
+  {
+   "kind": "cog_tag",
+   "num": 12,
+   "name": "COG Tags",
+   "act": 4,
+   "chapter": 5,
+   "chapter_name": "Bon Voyage",
+   "area": "Behind red-skull container"
+  },
+  {
+   "kind": "cog_tag",
+   "num": 13,
+   "name": "COG Tags",
+   "act": 5,
+   "chapter": 2,
+   "chapter_name": "Blackout",
+   "area": "Cell room, needs Silverback"
+  },
+  {
+   "kind": "cog_tag",
+   "num": 14,
+   "name": "COG Tags",
+   "act": 5,
+   "chapter": 3,
+   "chapter_name": "Shattered Paradise",
+   "area": "Behind last pot, corridor end"
+  },
+  {
+   "kind": "cog_tag",
+   "num": 15,
+   "name": "COG Tags",
+   "act": 5,
+   "chapter": 5,
+   "chapter_name": "Ascension",
+   "area": "Crate recess in dark shaft"
+  }
+ ]
+}

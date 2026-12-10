@@ -87,7 +87,8 @@ final class TourDeck extends FrameLayout {
         barNext = press(c, "A", T.t("Next"), v -> onNext.run());
         hintNext = (TextView) barNext.getChildAt(1);
         bar.addView(barNext);
-        Kit.add(col, bar, -1, -2, 6);
+        bar.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+        Kit.add(col, Fit.of(bar), -1, -2, 6);
         addView(col, Kit.fill());
     }
 
@@ -215,7 +216,7 @@ final class TourDeck extends FrameLayout {
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
         bp.leftMargin = Ui.dp(36);
         keys.addView(b, bp);
-        Kit.add(v, keys, -2, -2, 18);
+        Kit.add(v, Fit.of(keys), -1, -2, 18);
         TextView t = Ui.text(c, T.t("Skip whenever you like."), 15, Ui.MUTED);
         Kit.add(v, t, -2, -2, 10);
         if (s.action != null) {   // Language, on the welcome
@@ -314,7 +315,7 @@ final class TourDeck extends FrameLayout {
         bp.leftMargin = Ui.dp(16);
         row.addView(b, bp);
         x.setVisibility(done ? INVISIBLE : VISIBLE);
-        Kit.add(v, row, -2, -2, 22);
+        Kit.add(v, Fit.of(row), -1, -2, 22);
         stamp(b, s, done, false);
         // How to leave it for now, said with the pad's own X
         LinearLayout later = new LinearLayout(c);
@@ -327,7 +328,7 @@ final class TourDeck extends FrameLayout {
         later.addView(new PadButton(c, "X"), xp);
         later.addView(Ui.text(c, T.t("to do it later."), 15, Ui.MUTED));
         later.setVisibility(done || s.picked() != null ? GONE : VISIBLE);
-        Kit.add(v, later, -2, -2, 14);
+        Kit.add(v, Fit.of(later), -1, -2, 14);
         if (s.chosen != null) {
             TextView where = Ui.text(c, "", 16, Ui.TEXT);
             where.setTag("deck:picked");
@@ -338,7 +339,8 @@ final class TourDeck extends FrameLayout {
             other.setFocusable(false);
             other.setSingleLine(true);   // in the display face it wrapped and was cut in half (Thor, 2026-12-06)
             other.setPadding(Ui.dp(22), 0, Ui.dp(22), 0);
-            Kit.add(v, other, -2, Ui.dp(44), 8);
+            other.setLayoutParams(new LinearLayout.LayoutParams(-2, Ui.dp(44)));
+            Kit.add(v, Fit.of(other), -1, -2, 8);
             picked(v, s, done);
         }
         return v;

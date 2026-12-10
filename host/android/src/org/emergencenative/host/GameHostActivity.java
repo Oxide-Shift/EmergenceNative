@@ -264,6 +264,38 @@ public class GameHostActivity extends SDLActivity {
         return entry;
     }
 
+    /**
+     * Keys for the engine's keyboard-and-mouse pad, after Gears 5 on PC (design/research-multiplayer-keyboard-polish):
+     * WASD move, mouse looks (arrows too), Space cover/run (A), right mouse aims (LT), left mouse fires (RT), middle
+     * mouse or Z zooms (right stick press), R reloads (RB), F melee (B), E action/pick up (X), C or V (Y), Q (LB),
+     * 1-4 the D-pad weapon slots, Tab scoreboard (Back), Esc or Enter pause (Start). Shift and Ctrl cannot be
+     * bound on their own (the engine treats them as modifiers only), so LB is on Q. All four games share it.
+     */
+    private static final String[][] KEYBOARD_LAYOUT = {
+        {"a", "Space"}, {"b", "F"}, {"x", "E"}, {"y", "C,V"},
+        {"left_shoulder", "Q"}, {"right_shoulder", "R"},
+        {"left_trigger", "RMB"}, {"right_trigger", "LMB"},
+        {"lstick_press", "X"}, {"rstick_press", "MMB,Z"},
+        {"back", "Tab"}, {"start", "Escape,Return"}, {"guide", ""},
+        {"dpad_up", "1"}, {"dpad_right", "2"}, {"dpad_down", "3"}, {"dpad_left", "4"},
+        {"lstick_up", "W"}, {"lstick_down", "S"}, {"lstick_left", "A"}, {"lstick_right", "D"},
+        {"rstick_up", "Up"}, {"rstick_down", "Down"}, {"rstick_left", "Left"}, {"rstick_right", "Right"},
+    };
+
+    /** A real keyboard: external, letters on it, not a controller (the Thor's pad reports a keyboard too). */
+    private static boolean keyboardConnected() {
+        for (int id : android.view.InputDevice.getDeviceIds()) {
+            android.view.InputDevice d = android.view.InputDevice.getDevice(id);
+            if (d == null || d.isVirtual()) continue;
+            int src = d.getSources();
+            boolean pad = (src & android.view.InputDevice.SOURCE_GAMEPAD) == android.view.InputDevice.SOURCE_GAMEPAD
+                    || (src & android.view.InputDevice.SOURCE_JOYSTICK) == android.view.InputDevice.SOURCE_JOYSTICK;
+            if (!pad && d.getKeyboardType() == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC
+                    && (android.os.Build.VERSION.SDK_INT < 29 || d.isExternal())) return true;
+        }
+        return false;
+    }
+
     @Override
     protected String[] getArguments() {
         ArrayList<String> args = new ArrayList<String>();
@@ -314,21 +346,34 @@ public class GameHostActivity extends SDLActivity {
         // fit: the engine's default, whole picture with bars. zoom: overscan cut-off on, so up to the 10% edge the
         // games keep clear of their HUD (the engine's 90% safe area) is trimmed before any bar is drawn. stretch:
         // no bars, the picture is scaled to the whole screen. Presentation only: nothing the game draws changes.
+        String options = testOptions();
         String fit = extra("en.screen_fit");
         if ("zoom".equals(fit)) {
             args.add("--gpu.xenos.present_allow_overscan_cutoff=true");
         } else if ("stretch".equals(fit)) {
             args.add("--gpu.xenos.present_letterbox=false");
         }
+        // Keyboard and mouse (owner, 2026-12-09: "Add keyboard for all games"): with a real keyboard plugged in or
+        // paired, the engine's keyboard-and-mouse pad goes on with a layout after Gears 5 on PC, and the mouse looks
+        // around. It joins the controller on player 1, so both work at once. Without one nothing changes, so
+        // controller players are untouched. (The Thor lists its own "virtual mouse", so a mouse alone does not count.)
+        // Test runs: "--en.keyboard=1" in the test options switches it on without a keyboard.
+        boolean forced = options != null && options.contains("--en.keyboard=1");
+        if (forced || keyboardConnected()) {
+            android.util.Log.i(TAG, "keyboard and mouse on" + (forced ? " (test options)" : ""));
+            args.add("--hid.mnk_mode=true");
+            args.add("--hid.mnk_mouse=true");
+            for (String[] bind : KEYBOARD_LAYOUT) args.add("--hid.keybind_" + bind[0] + "=" + bind[1]);
+        }
         // Every game logs each frame over 50 ms with its cause (SDK patch 0027): any session played on a test
         // device, in any of the four games, leaves a record to work from without setting anything up first. It
         // only writes on a slow frame. Test options can still override it (=0 turns it off).
         args.add("--gpu.vulkan.hitch_log_ms=50");
-        String options = testOptions();
         if (options != null) {
             for (String token : options.trim().split("\\s+")) {
                 if (token.startsWith("--") && !token.startsWith("--en.driver=") && !token.startsWith("--en.env=")
-                        && !token.startsWith("--en.sustained=") && !token.startsWith("--en.render_scale=")) {
+                        && !token.startsWith("--en.sustained=") && !token.startsWith("--en.render_scale=")
+                        && !token.startsWith("--en.keyboard=")) {
                     args.add(token);
                 }
             }
@@ -541,7 +586,9 @@ public class GameHostActivity extends SDLActivity {
     @Override
     public boolean dispatchGenericMotionEvent(android.view.MotionEvent event) {
         if (!selectHeld || (event.getSource() & android.view.InputDevice.SOURCE_JOYSTICK) != android.view.InputDevice.SOURCE_JOYSTICK) {
-            return super.dispatchGenericMotionEvent(event);
+            boolean taken = super.dispatchGenericMotionEvent(event);
+            if (gyro != null) gyro.afterMotion(event);
+            return taken;
         }
         long now = android.os.SystemClock.uptimeMillis();
         float stick = event.getAxisValue(android.view.MotionEvent.AXIS_RZ);   // right stick, vertical (down positive)
@@ -1187,7 +1234,26 @@ public class GameHostActivity extends SDLActivity {
             super.dispatchKeyEvent(android.view.KeyEvent.changeAction(selectDown, android.view.KeyEvent.ACTION_UP));
         }
         selectHeld = false; selectPassed = false; selectDown = null;
+        if (gyro != null) gyro.stop();
         super.onPause();
+    }
+
+    /**
+     * Gyro aim, when the player switched it on in the launcher (Settings > In game; off by default):
+     * "en.gyro_aim" is "aim" (while the left trigger is held) or "always", "en.gyro_gain" the stick per rad/s.
+     */
+    private org.libsdl.app.GyroAim gyro;
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        String mode = extra("en.gyro_aim");
+        if (gyro == null && ("aim".equals(mode) || "always".equals(mode))) {
+            float gain = 0.65f;
+            try { gain = Float.parseFloat(String.valueOf(extra("en.gyro_gain"))); } catch (NumberFormatException ignored) {}
+            gyro = new org.libsdl.app.GyroAim(this, mode, Math.max(0.1f, Math.min(2f, gain)));
+        }
+        if (gyro != null) gyro.start();
     }
 
     private void endLoadingView() {

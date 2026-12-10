@@ -42,6 +42,8 @@ final class LoadingView extends View {
     // Each fact stays long enough to read twice, with an unhurried fade either side (owner, 2026-12-08: hold longer,
     // change more slowly).
     private static final long FACT_MS = 15000, FACT_FADE = 1400;
+    /** From the "Did you know" heading's baseline to the fact's first, in layout units. */
+    private static final float HEAD_GAP = 60f;
     private long factsFrom = -1;
     private int factShown = -1;
     private String[] factLines = new String[0];
@@ -220,7 +222,8 @@ final class LoadingView extends View {
         c.drawText(text[5], cx, base + 148 * u, hint);
         // Near the foot of the screen, apart from the numbers: its last line sits a fixed margin above the bottom edge,
         // and never climbs into the explanation above it.
-        drawFact(c, cx, h - 70 * u, base + 190 * u, u, textW * 0.86f);
+        // Wider than the bar (owner, 2026-12-09: "let it go wider"), so most facts take two lines, not three.
+        drawFact(c, cx, h - 70 * u, base + 190 * u, u, Math.min(w * 0.86f, textW * 1.2f));
     }
 
     /** Shrinks a paint's size from want until s fits in maxW. */
@@ -243,10 +246,13 @@ final class LoadingView extends View {
         if (i != factShown) {
             factShown = i;
             // Up to three lines, broken at spaces; a longer fact gets a slightly smaller size rather than a fourth line.
-            for (factSize = 24 * u; ; factSize -= 1.5f * u) {
+            // Large enough to draw the eye while it loads (owner, 2026-12-09: "both bigger"), and kept clear of the
+            // explanation above: a fact that would reach it is set smaller.
+            for (factSize = 29 * u; ; factSize -= 1.5f * u) {
                 factPaint.setTextSize(factSize);
                 factLines = wrap(factPaint, facts[i], maxW);
-                if (factLines.length <= 3 || factSize <= 17 * u) break;
+                float block = HEAD_GAP * u + (factLines.length - 1) * factSize * 1.36f;
+                if ((factLines.length <= 3 && block <= bottom - top) || factSize <= 20 * u) break;
             }
             // Even lines rather than a full line and a lone word: narrow the measure while the count holds.
             if (factLines.length > 1) {
@@ -261,10 +267,10 @@ final class LoadingView extends View {
         factPaint.setTextSize(factSize);
         float step = factSize * 1.36f;
         float first = bottom - (factLines.length - 1) * step;   // baseline of the first line
-        float head = Math.max(top, first - 40 * u);
-        first = head + 40 * u;
+        float head = Math.max(top, first - HEAD_GAP * u);
+        first = head + HEAD_GAP * u;
         if (text.length > 11 && text[11] != null) {
-            eyebrow.setTextSize(17 * u);
+            eyebrow.setTextSize(34 * u);   // the heading larger than the fact under it
             eyebrow.setAlpha(Math.round(255 * a));
             c.drawText(text[11].toUpperCase(java.util.Locale.getDefault()), cx, head, eyebrow);
         }

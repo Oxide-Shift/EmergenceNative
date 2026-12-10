@@ -213,6 +213,7 @@ public final class MainActivity extends Activity {
         if (!firstRun && ("tour".equals(screen) || (!deep && games.demo == null && in.getStringExtra("play") == null
                 && !Prefs.get(this).getBoolean(Prefs.TOUR_DONE, false))))
             root.postDelayed(this::startTour, "tour".equals(screen) ? 700 : withOpening ? 5900 : 1900);
+        if ("show".equals(in.getStringExtra("news"))) root.postDelayed(() -> { if (!isFinishing()) WhatsNew.show(this); }, 2500);
         play(in);
     }
 
@@ -224,8 +225,7 @@ public final class MainActivity extends Activity {
         if (in != null && in.hasExtra("end")) { in.removeExtra("end"); Journal.note("end requested", "by intent, game " + (endHosted(this) ? "ended" : "was not running")); }
         final String id = in == null ? null : in.getStringExtra("play");
         if (id == null || games.demo != null) return;
-        in.removeExtra("play");
-        root.postDelayed(() -> {
+        in.removeExtra("play");        root.postDelayed(() -> {
             Games.Game g = Games.byId(id);
             if (isFinishing() || !g.id.equals(id)) return;
             Games.Status st = games.status(g);
@@ -958,6 +958,7 @@ public final class MainActivity extends Activity {
             case "tu-step": root.postDelayed(() -> TitleUpdateFlow.afterFolder(this, selected, null), 900); break;
             case "tu-later": root.postDelayed(() -> TitleUpdateFlow.addLater(this, selected), 900); break;
             case "achievements": go(new AchievementsScreen(this, selected)); break;
+            case "collectibles": tab(1); go(new CollectiblesScreen(this, selected)); break;
             default: break;
         }
     }
@@ -1823,6 +1824,11 @@ public final class MainActivity extends Activity {
                 T.t("Games we found install by themselves. Anything else: press the game's main button on its card and choose your files.\n\nNo title update yet? Install the game now and add it later; the game tells you which one it needs."))
                 .at(0).live(this::cargoWords);
         if (dual) cargo.top(() -> new InstallsCard(this)); else cargo.view(new InstallsCard(this, ui));
+        // The quick keys, shown as the pad's buttons (owner, 2026-12-09), right before brightness is allowed.
+        Tour.Step quickKeys = new Tour.Step(T.t("Hands on the Lancer"),
+                T.t("Change volume and brightness without leaving the game: hold Select, then use the right stick or the bumpers."))
+                .at(0);
+        if (dual) quickKeys.top(() -> QuickKeysCard.build(this)); else quickKeys.view(QuickKeysCard.build(ui));
         tour.add(needs).add(files).add(depot).add(cargo)
                 .add(new Tour.Step(T.t("Never Leave a Gear Behind"),
                         T.t("Storage holds your saves for every game. Choose or create a backup folder and your saves are copied there by themselves; your profile and achievement progress are kept beside them.\n\nNo backup folder yet? Make a new one in the picker with its new-folder button, then use it.\n\nSaves also move in and out, to and from other Xbox 360 emulators."))
@@ -1832,9 +1838,9 @@ public final class MainActivity extends Activity {
                 .add(new Tour.Step(T.t("Raven Standing By"),
                         T.t("Games, the engine and the graphics driver update inside this app, under Settings > Updates. One button brings everything up to date, and any part can go back to the version before.\n\nEvery download is checked against Emergence Native's own signature first."))
                         .at(3))
+                .add(quickKeys)
                 .add(new Tour.Step(T.t("Azura Clearance"),
-                        T.t("Change brightness from inside a game, without leaving it. Android asks once: press below, switch it on for Emergence Native, then come back. You can skip this and still play.")
-                                + "\n\n" + T.t("In a game, hold Select: right stick for brightness, bumpers for volume."))
+                        T.t("Change brightness from inside a game, without leaving it. Android asks once: press below, switch it on for Emergence Native, then come back. You can skip this and still play."))
                         .at(0).offer(T.t("Allow brightness control"), () -> {
                             try { startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS,
                                     android.net.Uri.parse("package:" + getPackageName()))); } catch (RuntimeException ignored) {}

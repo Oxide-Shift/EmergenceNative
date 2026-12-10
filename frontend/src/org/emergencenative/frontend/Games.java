@@ -438,6 +438,10 @@ final class Games {
         if (Prefs.get(c).getBoolean(Prefs.CINEMATIC_BLUR, false)) in.putExtra("en.cinematic_blur", "1");
         // How the 16:9 picture meets a screen of another shape: fit, zoom or stretch (Settings > Picture).
         in.putExtra("en.screen_fit", Prefs.screenFit(c));
+        // Gyro aim, only when the player switched it on (off by default) and the device has a gyroscope.
+        String gyro = Prefs.gyroAim(c);
+        if (!"off".equals(gyro) && org.libsdl.app.GyroAim.available(c))
+            in.putExtra("en.gyro_aim", gyro).putExtra("en.gyro_gain", String.valueOf(Prefs.gyroGain(c)));
         // Gears of War 2's lower render scale, only when the player chose it (never picked automatically).
         if (g.id.equals("gow2")) in.putExtra("en.render_scale", Prefs.get(c).getBoolean(Prefs.GOW2_FAST, false) ? "71" : "100");   // 71: the sharpest scale at which the scene fits one EDRAM tile (72 needs two)
         String name = Prefs.cleanName(Prefs.get(c).getString(Prefs.PLAYER_NAME, ""));

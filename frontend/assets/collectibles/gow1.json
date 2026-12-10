@@ -1,0 +1,279 @@
+{
+ "game": "gow1",
+ "source": "Gears of War Wiki, COG Tag Locations (CC-BY-SA 3.0)",
+ "note": "30 tags in the 360 original; the 3 PC/Ultimate-only tags are left out.",
+ "areas_are": "our own short wording, not the guide's",
+ "count": 30,
+ "items": [
+  {
+   "num": 1,
+   "act": 1,
+   "act_name": "Ashes",
+   "chapter": 1,
+   "chapter_name": "14 Years After E-Day",
+   "area": "Under the omen across from the cell",
+   "name": "COG Tags"
+  },
+  {
+   "num": 2,
+   "act": 1,
+   "act_name": "Ashes",
+   "chapter": 1,
+   "chapter_name": "14 Years After E-Day",
+   "area": "Under the stairs, first cut-open room",
+   "name": "COG Tags"
+  },
+  {
+   "num": 3,
+   "act": 1,
+   "act_name": "Ashes",
+   "chapter": 1,
+   "chapter_name": "14 Years After E-Day",
+   "area": "Top of left stairs entering courtyard",
+   "name": "COG Tags"
+  },
+  {
+   "num": 4,
+   "act": 1,
+   "act_name": "Ashes",
+   "chapter": 2,
+   "chapter_name": "Trial By Fire",
+   "area": "First small yard, by low wall",
+   "name": "COG Tags"
+  },
+  {
+   "num": 5,
+   "act": 1,
+   "act_name": "Ashes",
+   "chapter": 2,
+   "chapter_name": "Trial By Fire",
+   "area": "Weeds by second E-hole, after bridge",
+   "name": "COG Tags"
+  },
+  {
+   "num": 6,
+   "act": 1,
+   "act_name": "Ashes",
+   "chapter": 3,
+   "chapter_name": "Fish in a Barrel",
+   "area": "Far left corner after troika street",
+   "name": "COG Tags"
+  },
+  {
+   "num": 7,
+   "act": 1,
+   "act_name": "Ashes",
+   "chapter": 5,
+   "chapter_name": "Knock Knock",
+   "area": "Corner left of the white van",
+   "name": "COG Tags"
+  },
+  {
+   "num": 8,
+   "act": 1,
+   "act_name": "Ashes",
+   "chapter": 6,
+   "chapter_name": "Hammer",
+   "area": "Left of the door Jack opens",
+   "name": "COG Tags"
+  },
+  {
+   "num": 9,
+   "act": 1,
+   "act_name": "Ashes",
+   "chapter": 6,
+   "chapter_name": "Hammer",
+   "area": "Behind a pillar in Rojas's room",
+   "name": "COG Tags"
+  },
+  {
+   "num": 10,
+   "act": 1,
+   "act_name": "Ashes",
+   "chapter": 8,
+   "chapter_name": "China Shop",
+   "area": "Dead end where Gyules falls",
+   "name": "COG Tags"
+  },
+  {
+   "num": 11,
+   "act": 1,
+   "act_name": "Ashes",
+   "chapter": 8,
+   "chapter_name": "China Shop",
+   "area": "Alcove left of the third smashed door",
+   "name": "COG Tags"
+  },
+  {
+   "num": 12,
+   "act": 1,
+   "act_name": "Ashes",
+   "chapter": 8,
+   "chapter_name": "China Shop",
+   "area": "Behind a pillar in the Berserker yard",
+   "name": "COG Tags"
+  },
+  {
+   "num": 13,
+   "act": 2,
+   "act_name": "Nightfall",
+   "chapter": 1,
+   "chapter_name": "Tick Tick Boom",
+   "area": "Under the couch past Jack's door",
+   "name": "COG Tags"
+  },
+  {
+   "num": 14,
+   "act": 2,
+   "act_name": "Nightfall",
+   "chapter": 2,
+   "chapter_name": "Grist",
+   "area": "Behind rocks under stairs after catwalk",
+   "name": "COG Tags"
+  },
+  {
+   "num": 15,
+   "act": 2,
+   "act_name": "Nightfall",
+   "chapter": 2,
+   "chapter_name": "Grist",
+   "area": "Newspaper boxes left of Stranded gate",
+   "name": "COG Tags"
+  },
+  {
+   "num": 16,
+   "act": 2,
+   "act_name": "Nightfall",
+   "chapter": 5,
+   "chapter_name": "Lethal Dusk",
+   "area": "Shed lit by the propane tank",
+   "name": "COG Tags"
+  },
+  {
+   "num": 17,
+   "act": 2,
+   "act_name": "Nightfall",
+   "chapter": 5,
+   "chapter_name": "Lethal Dusk",
+   "area": "Dark rubble, spotlight street, far left",
+   "name": "COG Tags"
+  },
+  {
+   "num": 18,
+   "act": 2,
+   "act_name": "Nightfall",
+   "chapter": 6,
+   "chapter_name": "Dark Labyrinth",
+   "area": "Right of the exit, burning-car road",
+   "name": "COG Tags"
+  },
+  {
+   "num": 19,
+   "act": 3,
+   "act_name": "Belly of the Beast",
+   "chapter": 1,
+   "chapter_name": "Downpour",
+   "area": "End of the dock behind elevator building",
+   "name": "COG Tags"
+  },
+  {
+   "num": 20,
+   "act": 3,
+   "act_name": "Belly of the Beast",
+   "chapter": 2,
+   "chapter_name": "Evolution",
+   "area": "Far right corner, rotten-floor room",
+   "name": "COG Tags"
+  },
+  {
+   "num": 21,
+   "act": 3,
+   "act_name": "Belly of the Beast",
+   "chapter": 2,
+   "chapter_name": "Evolution",
+   "area": "Right of stairs below cart control",
+   "name": "COG Tags"
+  },
+  {
+   "num": 22,
+   "act": 3,
+   "act_name": "Belly of the Beast",
+   "chapter": 5,
+   "chapter_name": "Darkest Before Dawn",
+   "area": "By a Bolo after the drill platforms",
+   "name": "COG Tags"
+  },
+  {
+   "num": 23,
+   "act": 3,
+   "act_name": "Belly of the Beast",
+   "chapter": 5,
+   "chapter_name": "Darkest Before Dawn",
+   "area": "Right of stairs by the omen building",
+   "name": "COG Tags"
+  },
+  {
+   "num": 24,
+   "act": 3,
+   "act_name": "Belly of the Beast",
+   "chapter": 5,
+   "chapter_name": "Darkest Before Dawn",
+   "area": "Ledge over the pool before the Corpser",
+   "name": "COG Tags"
+  },
+  {
+   "num": 25,
+   "act": 4,
+   "act_name": "The Long Road Home",
+   "chapter": 1,
+   "chapter_name": "Campus Grinder",
+   "area": "By the second staircase on the right",
+   "name": "COG Tags"
+  },
+  {
+   "num": 26,
+   "act": 4,
+   "act_name": "The Long Road Home",
+   "chapter": 2,
+   "chapter_name": "Bad to Worse",
+   "area": "Sidewalk behind the second rusted car",
+   "name": "COG Tags"
+  },
+  {
+   "num": 27,
+   "act": 4,
+   "act_name": "The Long Road Home",
+   "chapter": 5,
+   "chapter_name": "Imaginary Place",
+   "area": "Inside the library desk, Haldane Hall",
+   "name": "COG Tags"
+  },
+  {
+   "num": 28,
+   "act": 5,
+   "act_name": "Desperation",
+   "chapter": 1,
+   "chapter_name": "Train Wreck",
+   "area": "Left inside the first passenger car",
+   "name": "COG Tags"
+  },
+  {
+   "num": 29,
+   "act": 5,
+   "act_name": "Desperation",
+   "chapter": 1,
+   "chapter_name": "Train Wreck",
+   "area": "By a wall before the third car's ladder",
+   "name": "COG Tags"
+  },
+  {
+   "num": 30,
+   "act": 5,
+   "act_name": "Desperation",
+   "chapter": 1,
+   "chapter_name": "Train Wreck",
+   "area": "Fifth car's cabin after the cylinders",
+   "name": "COG Tags"
+  }
+ ]
+}

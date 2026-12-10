@@ -89,6 +89,38 @@ final class AchievementsHub extends Screens.Screen {
             Kit.add(col, slab, -1, -2, i == 0 ? 16 : 10);
             if (focus == null && slab.isFocusable()) focus = slab;
         }
+
+        // Collectibles: the campaign's COG tags and documents, one row per game, each opening its finder.
+        TextView ch = Ui.display(a.ui, T.t("Collectibles"), Ui.locust ? 14 : 17, Ui.TEXT);
+        ch.setLetterSpacing(Ui.locust ? 0.04f : 0.1f);
+        Kit.add(col, ch, -1, -2, 26);
+        Kit.add(col, Ui.text(a.ui, T.t("Where every COG tag and document is, and which you have."), 13.5f, Ui.MUTED), -1, -2, 4);
+        for (int i = 0; i < Games.ALL.length; i++) {
+            final Games.Game g = Games.ALL[i];
+            Collectibles.Set cs = Collectibles.load(a, g);
+            if (cs == null || cs.items.isEmpty()) continue;
+            LinearLayout row = new LinearLayout(a.ui);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackground(new Plate(Plate.CARD).accent(g.tint));
+            row.setPadding(Ui.dp(14), Ui.dp(12), Ui.dp(14), Ui.dp(12));
+            Kit.Seal seal = new Kit.Seal(a.ui, g.kind, g.tint);
+            seal.tile = true;
+            row.addView(seal, new LinearLayout.LayoutParams(Ui.dp(36), Ui.dp(36)));
+            LinearLayout words = Kit.column(a.ui);
+            words.setPadding(Ui.dp(12), 0, Ui.dp(10), 0);
+            words.addView(Ui.medium(a.ui, g.title, 15.5f, Ui.TEXT));
+            Kit.add(words, new Screens.Bar(a.ui, cs.found / (float) cs.items.size()), -1, Ui.dp(4), 8);
+            row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+            row.addView(Ui.medium(a.ui, cs.found + " / " + cs.items.size(), 16, Ui.TEXT));
+            View chev = new Kit.Glyph(a.ui, Art.CHEVRON, Ui.MUTED);
+            row.addView(chev, new LinearLayout.LayoutParams(Ui.dp(18), Ui.dp(18)));
+            Ui.margins(chev, 10, 0, 0, 0);
+            row.setContentDescription(g.title + ", " + cs.found + T.t(" of ") + cs.items.size() + T.t(" collectibles found"));
+            Kit.pressable(row);
+            row.setOnClickListener(v -> a.go(new CollectiblesScreen(a, g)));
+            Kit.add(col, row, -1, -2, i == 0 ? 12 : 8);
+            if (focus == null) focus = row;
+        }
         return s[0];
     }
 

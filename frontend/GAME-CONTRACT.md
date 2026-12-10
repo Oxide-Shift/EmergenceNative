@@ -98,6 +98,17 @@ Agreed with the Gears 3 session on 2026-11-29; compiled into the launcher, not y
   each checkpoint or save, and when a counter the game reports changes; written to a temporary file and renamed
   so the launcher never reads half a file. The launcher shows a bar and "37 / 100" on the locked card and lists
   achievements under way first. A game that writes nothing shows its cards as before.
+- Collectibles (optional): `collectibles.json` in the game folder, `{"found": ["3", "12"]}`: the collectibles this
+  profile has picked up, by the numbers in the launcher's own list (`frontend/assets/collectibles/<game>.json`,
+  field `num`). Gears of War 3 numbers its collectibles and its COG tags separately, so there the keys are `"C12"`
+  (collectible 12) and `"T3"` (tag 3). Written by the game's hooks from the game's own record of what is found
+  (the profile or save, so items found before this existed count too): at start, and whenever one is picked up;
+  temporary file and rename, as above. The launcher's finder (Achievements > Collectibles, and the lower screen
+  during play) ticks these; until a game writes the file the player ticks by hand. If the list's order or
+  numbering does not match the game's own, say so and the list is changed, not the game.
+- Where the player is (optional): `status.json` in the game folder, `{"act": 2, "chapter": 3}`, the campaign act
+  and chapter being played, numbered as in the same list (`act`, `chapter`); `{}` or no file outside the campaign.
+  Written when the chapter changes. The finder marks that chapter "You are here" and opens on it.
 - News, as broadcasts limited to this package: `org.emergencenative.host.UNLOCKED` (`game`, `achievement`) and
   `org.emergencenative.host.SAVED` (`game`). The launcher shows the unlock card and starts the backup.
 - Install: the game provides `Gow3Install.run(Context, Uri source, File root, InstallSink)` in the host package,

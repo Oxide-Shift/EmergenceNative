@@ -101,6 +101,23 @@ final class Prefs {
      */
     static final String SCREEN_FIT = "screenFit";
 
+    /**
+     * Gyro aim (owner, 2026-12-09: detected, "defaulted to off"): "off", "aim" (while the left trigger is held) or
+     * "always"; and its sensitivity, "low", "medium" or "high". Offered only on a device with a gyroscope.
+     */
+    static final String GYRO_AIM = "gyroAim", GYRO_SENS = "gyroSens";
+
+    static String gyroAim(android.content.Context c) {
+        String v = get(c).getString(GYRO_AIM, "off");
+        return "aim".equals(v) || "always".equals(v) ? v : "off";
+    }
+
+    /** Stick per radian per second for the chosen sensitivity. */
+    static float gyroGain(android.content.Context c) {
+        String v = get(c).getString(GYRO_SENS, "medium");
+        return "low".equals(v) ? 0.4f : "high".equals(v) ? 1.0f : 0.65f;
+    }
+
     static String screenFit(android.content.Context c) {
         String v = get(c).getString(SCREEN_FIT, "fit");
         return "zoom".equals(v) || "stretch".equals(v) ? v : "fit";

@@ -161,8 +161,10 @@ final class TourStage extends FrameLayout {
             if (v != null) {
                 if (v.getParent() instanceof ViewGroup) ((ViewGroup) v.getParent()).removeView(v);
                 // Cards get a set width; the words keep at least half the screen.
-                boolean card = v instanceof FoundCard || "needs".equals(v.getTag());
-                slot.addView(v, new LayoutParams(card ? Math.min(Ui.dp(420), getWidth() / 2 - Ui.dp(60)) : -2, -2));
+                boolean wide = "wide".equals(v.getTag());   // a controls card: rows of keys and words side by side
+                boolean card = wide || v instanceof FoundCard || "needs".equals(v.getTag());
+                int cw = wide ? Math.min(Ui.dp(540), getWidth() / 2 - Ui.dp(10)) : Math.min(Ui.dp(420), getWidth() / 2 - Ui.dp(60));
+                slot.addView(v, new LayoutParams(card ? cw : -2, -2));
                 title.setTextSize(v != null && card ? (Ui.locust ? 26 : 30) : (Ui.locust ? 30 : 34));
             }
             slot.setVisibility(v == null ? GONE : VISIBLE);

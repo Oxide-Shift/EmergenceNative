@@ -1,0 +1,378 @@
+{
+    "game":  "gow2",
+    "source":  "Gears of War Wiki, Collectibles (Gears of War 2) (CC BY-SA); AlteredGamer guide",
+    "note":  "Single source; 1 and 2 only on the training route; 40 is filed under chapter 4 in the War Journal.",
+    "areas_are":  "our own short wording, not the guide\u0027s",
+    "count":  41,
+    "items":  [
+                  {
+                      "num":  1,
+                      "name":  "The Eagle Newspaper",
+                      "act":  1,
+                      "act_name":  "Tip of the Spear",
+                      "chapter":  1,
+                      "chapter_name":  "Welcome to Delta",
+                      "area":  "Alley by a desk (training route)"
+                  },
+                  {
+                      "num":  2,
+                      "name":  "Ambulance Driver\u0027s Log",
+                      "act":  1,
+                      "act_name":  "Tip of the Spear",
+                      "chapter":  1,
+                      "chapter_name":  "Welcome to Delta",
+                      "area":  "Dead-end garage on hospital route (training)"
+                  },
+                  {
+                      "num":  3,
+                      "name":  "Doctor\u0027s Journal",
+                      "act":  1,
+                      "act_name":  "Tip of the Spear",
+                      "chapter":  2,
+                      "chapter_name":  "Desperation",
+                      "area":  "Room off balcony past Surgery sign"
+                  },
+                  {
+                      "num":  4,
+                      "name":  "Jacinto Medical Center File",
+                      "act":  1,
+                      "act_name":  "Tip of the Spear",
+                      "chapter":  2,
+                      "chapter_name":  "Desperation",
+                      "area":  "Between two reception desks downstairs"
+                  },
+                  {
+                      "num":  5,
+                      "name":  "COG Letterhead",
+                      "act":  1,
+                      "act_name":  "Tip of the Spear",
+                      "chapter":  2,
+                      "chapter_name":  "Desperation",
+                      "area":  "Cafeteria behind blue double doors"
+                  },
+                  {
+                      "num":  6,
+                      "name":  "COG Proclamation",
+                      "act":  1,
+                      "act_name":  "Tip of the Spear",
+                      "chapter":  2,
+                      "chapter_name":  "Desperation",
+                      "area":  "Dead-end ammo box, upper lobby"
+                  },
+                  {
+                      "num":  7,
+                      "name":  "COG Tags: Pvt. Dylan Murphy",
+                      "act":  1,
+                      "act_name":  "Tip of the Spear",
+                      "chapter":  2,
+                      "chapter_name":  "Desperation",
+                      "area":  "Behind pillar outside hospital"
+                  },
+                  {
+                      "num":  8,
+                      "name":  "Grindlift Notice",
+                      "act":  1,
+                      "act_name":  "Tip of the Spear",
+                      "chapter":  3,
+                      "chapter_name":  "Rolling Thunder",
+                      "area":  "Next to the ladder at start"
+                  },
+                  {
+                      "num":  9,
+                      "name":  "Munitions Requisition Form",
+                      "act":  1,
+                      "act_name":  "Tip of the Spear",
+                      "chapter":  3,
+                      "chapter_name":  "Rolling Thunder",
+                      "area":  "By ammo crates after the Derrick"
+                  },
+                  {
+                      "num":  10,
+                      "name":  "Jacinto Sentinel Newspaper",
+                      "act":  1,
+                      "act_name":  "Tip of the Spear",
+                      "chapter":  5,
+                      "chapter_name":  "Roadblocks",
+                      "area":  "Upstairs, first building, by grenades"
+                  },
+                  {
+                      "num":  11,
+                      "name":  "Memorial Inscription",
+                      "act":  1,
+                      "act_name":  "Tip of the Spear",
+                      "chapter":  5,
+                      "chapter_name":  "Roadblocks",
+                      "area":  "Plaque by tombstones after barricade"
+                  },
+                  {
+                      "num":  12,
+                      "name":  "Truck Driver\u0027s Note",
+                      "act":  1,
+                      "act_name":  "Tip of the Spear",
+                      "chapter":  5,
+                      "chapter_name":  "Roadblocks",
+                      "area":  "Back room of the gas station"
+                  },
+                  {
+                      "num":  13,
+                      "name":  "COG Tags: Pvt. Samuel Lee",
+                      "act":  1,
+                      "act_name":  "Tip of the Spear",
+                      "chapter":  5,
+                      "chapter_name":  "Roadblocks",
+                      "area":  "Small room before tunnel stairs"
+                  },
+                  {
+                      "num":  14,
+                      "name":  "Gear\u0027s Journal",
+                      "act":  2,
+                      "act_name":  "Denizens",
+                      "chapter":  2,
+                      "chapter_name":  "Indigenous Creatures",
+                      "area":  "Vine room near the grindlift"
+                  },
+                  {
+                      "num":  15,
+                      "name":  "Kantus Scroll",
+                      "act":  2,
+                      "act_name":  "Denizens",
+                      "chapter":  2,
+                      "chapter_name":  "Indigenous Creatures",
+                      "area":  "Back of troika room after snipers"
+                  },
+                  {
+                      "num":  16,
+                      "name":  "Locust Emblem",
+                      "act":  2,
+                      "act_name":  "Denizens",
+                      "chapter":  3,
+                      "chapter_name":  "Disturbing Revelations",
+                      "area":  "Floor by ammo crate past door"
+                  },
+                  {
+                      "num":  17,
+                      "name":  "Ilima City Help-Wanted Ad",
+                      "act":  2,
+                      "act_name":  "Denizens",
+                      "chapter":  4,
+                      "chapter_name":  "Sinking Feeling",
+                      "area":  "Behind overturned car by Gorgon pistol"
+                  },
+                  {
+                      "num":  18,
+                      "name":  "COG Tags: Pvt. Hank Bissell",
+                      "act":  2,
+                      "act_name":  "Denizens",
+                      "chapter":  4,
+                      "chapter_name":  "Sinking Feeling",
+                      "area":  "Body left of the building"
+                  },
+                  {
+                      "num":  19,
+                      "name":  "Stranded\u0027s Journal",
+                      "act":  2,
+                      "act_name":  "Denizens",
+                      "chapter":  5,
+                      "chapter_name":  "Captivity",
+                      "area":  "Dead end past the freed prisoner\u0027s cell"
+                  },
+                  {
+                      "num":  20,
+                      "name":  "Car Gold Magazine",
+                      "act":  2,
+                      "act_name":  "Denizens",
+                      "chapter":  6,
+                      "chapter_name":  "Intestinal Fortitude",
+                      "area":  "Ground on the left at start"
+                  },
+                  {
+                      "num":  21,
+                      "name":  "COG Tags",
+                      "act":  2,
+                      "act_name":  "Denizens",
+                      "chapter":  6,
+                      "chapter_name":  "Intestinal Fortitude",
+                      "area":  "Dark left side after cutscene"
+                  },
+                  {
+                      "num":  22,
+                      "name":  "Interoffice Memo",
+                      "act":  3,
+                      "act_name":  "Gathering Storm",
+                      "chapter":  2,
+                      "chapter_name":  "Origins",
+                      "area":  "Between desk and filing cabinet"
+                  },
+                  {
+                      "num":  23,
+                      "name":  "Memo",
+                      "act":  3,
+                      "act_name":  "Gathering Storm",
+                      "chapter":  2,
+                      "chapter_name":  "Origins",
+                      "area":  "Closed door at hallway end"
+                  },
+                  {
+                      "num":  24,
+                      "name":  "New Hope Medical File",
+                      "act":  3,
+                      "act_name":  "Gathering Storm",
+                      "chapter":  2,
+                      "chapter_name":  "Origins",
+                      "area":  "Room left past turret switch"
+                  },
+                  {
+                      "num":  25,
+                      "name":  "Doctor\u0027s Journal",
+                      "act":  3,
+                      "act_name":  "Gathering Storm",
+                      "chapter":  3,
+                      "chapter_name":  "Rude Awakening",
+                      "area":  "Back of the barn-like building"
+                  },
+                  {
+                      "num":  26,
+                      "name":  "Captivity Marks",
+                      "act":  3,
+                      "act_name":  "Gathering Storm",
+                      "chapter":  3,
+                      "chapter_name":  "Rude Awakening",
+                      "area":  "Tally marks on wall, building left"
+                  },
+                  {
+                      "num":  27,
+                      "name":  "Stranded\u0027s Journal",
+                      "act":  3,
+                      "act_name":  "Gathering Storm",
+                      "chapter":  5,
+                      "chapter_name":  "Displacement",
+                      "area":  "Top of stairs after the gunboat"
+                  },
+                  {
+                      "num":  28,
+                      "name":  "Locust Terminal",
+                      "act":  4,
+                      "act_name":  "Hive",
+                      "chapter":  1,
+                      "chapter_name":  "Priorities",
+                      "area":  "Terminal after elevator spotlight"
+                  },
+                  {
+                      "num":  29,
+                      "name":  "Prisoner\u0027s Journal",
+                      "act":  4,
+                      "act_name":  "Hive",
+                      "chapter":  2,
+                      "chapter_name":  "Answers",
+                      "area":  "By trailer left of second terminal"
+                  },
+                  {
+                      "num":  30,
+                      "name":  "Locust Jailer Document",
+                      "act":  4,
+                      "act_name":  "Hive",
+                      "chapter":  3,
+                      "chapter_name":  "Hornets\u0027 Nest",
+                      "area":  "By Locust symbol down corridor"
+                  },
+                  {
+                      "num":  31,
+                      "name":  "Human Finger Necklace",
+                      "act":  4,
+                      "act_name":  "Hive",
+                      "chapter":  3,
+                      "chapter_name":  "Hornets\u0027 Nest",
+                      "area":  "Floor past closing door upstairs"
+                  },
+                  {
+                      "num":  32,
+                      "name":  "Locust Calendar",
+                      "act":  4,
+                      "act_name":  "Hive",
+                      "chapter":  4,
+                      "chapter_name":  "No Turning Back",
+                      "area":  "Left wall at spiral stairs top"
+                  },
+                  {
+                      "num":  33,
+                      "name":  "Locust Defense Plans",
+                      "act":  4,
+                      "act_name":  "Hive",
+                      "chapter":  4,
+                      "chapter_name":  "No Turning Back",
+                      "area":  "Ammo crate across bridge after lever"
+                  },
+                  {
+                      "num":  34,
+                      "name":  "Locust Invasion Map",
+                      "act":  4,
+                      "act_name":  "Hive",
+                      "chapter":  5,
+                      "chapter_name":  "The Best-Laid Plans",
+                      "area":  "Gated stairway near first cover"
+                  },
+                  {
+                      "num":  35,
+                      "name":  "Trinity of Worms Artifact",
+                      "act":  4,
+                      "act_name":  "Hive",
+                      "chapter":  5,
+                      "chapter_name":  "The Best-Laid Plans",
+                      "area":  "Balcony path to locked door"
+                  },
+                  {
+                      "num":  36,
+                      "name":  "Locust Tablets",
+                      "act":  4,
+                      "act_name":  "Hive",
+                      "chapter":  6,
+                      "chapter_name":  "Royal Inquisition",
+                      "area":  "Behind last pillars on left"
+                  },
+                  {
+                      "num":  37,
+                      "name":  "COG Recon Report",
+                      "act":  5,
+                      "act_name":  "Aftermath",
+                      "chapter":  2,
+                      "chapter_name":  "Desperate Stand",
+                      "area":  "Ammo crate, lower platform"
+                  },
+                  {
+                      "num":  38,
+                      "name":  "COG Tags: Sgt. Devon Jackson",
+                      "act":  5,
+                      "act_name":  "Aftermath",
+                      "chapter":  2,
+                      "chapter_name":  "Desperate Stand",
+                      "area":  "Balcony by sniper rifle after gate"
+                  },
+                  {
+                      "num":  39,
+                      "name":  "Jacinto Sentinel Newspaper",
+                      "act":  5,
+                      "act_name":  "Aftermath",
+                      "chapter":  3,
+                      "chapter_name":  "Free Parking",
+                      "area":  "Leaf pile by red car"
+                  },
+                  {
+                      "num":  40,
+                      "name":  "COG Tags: Sgt. Jonathan Harper",
+                      "act":  5,
+                      "act_name":  "Aftermath",
+                      "chapter":  4,
+                      "chapter_name":  "Tenuous Footing",
+                      "area":  "Blown-up building left after Reaver"
+                  },
+                  {
+                      "num":  41,
+                      "name":  "Stranded\u0027s Journal",
+                      "act":  5,
+                      "act_name":  "Aftermath",
+                      "chapter":  4,
+                      "chapter_name":  "Tenuous Footing",
+                      "area":  "Back corner by desk through windows"
+                  }
+              ]
+}

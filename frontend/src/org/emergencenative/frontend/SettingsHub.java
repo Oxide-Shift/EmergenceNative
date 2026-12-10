@@ -145,6 +145,10 @@ final class SettingsHub {
             case PLAYING: {
                 ArrayList<String[]> r = new ArrayList<>();
                 r.add(new String[]{T.t("Overlay"), sp.getBoolean(Prefs.OVERLAY_RIGHT, false) ? T.t("Right") : T.t("Left"), ""});
+                if (org.libsdl.app.GyroAim.available(a)) {
+                    String g = Prefs.gyroAim(a);
+                    r.add(new String[]{T.t("Gyro aim"), "off".equals(g) ? T.t("Off") : "aim".equals(g) ? T.t("While aiming") : T.t("Always"), ""});
+                }
                 if (second) {
                     r.add(new String[]{T.t("Lower screen"), sp.getBoolean(Prefs.LOWER_BLACK, false) ? T.t("Black") : T.t("Dims"), ""});
                     r.add(new String[]{T.t("Session controls"), sp.getBoolean(Prefs.LOWER_ALWAYS_CONTROLS, false) ? T.t("Always") : T.t("On touch"), ""});
@@ -683,6 +687,21 @@ final class SettingsHub {
                 case PLAYING:
                     add(Kit.choice(a.ui, T.t("Overlay side"), T.t("Where the in-game overlay swings in from"), new String[]{T.t("Left"), T.t("Right")},
                             sp.getBoolean(Prefs.OVERLAY_RIGHT, false) ? 1 : 0, i -> { sp.edit().putBoolean(Prefs.OVERLAY_RIGHT, i == 1).apply(); a.refresh(); }));
+                    // Gyro aim: only where there is a gyroscope; off until the player turns it on.
+                    if (org.libsdl.app.GyroAim.available(a)) {
+                        final String[] modes = {"off", "aim", "always"};
+                        int gm = java.util.Arrays.asList(modes).indexOf(Prefs.gyroAim(a));
+                        add(Kit.choice(a.ui, T.t("Gyro aim"), T.t("Turn the device to aim, on top of the right stick. While aiming: only while you aim down the sights (left trigger held). Used from the next start"),
+                                new String[]{T.t("Off"), T.t("While aiming"), T.t("Always")}, Math.max(0, gm),
+                                i -> { sp.edit().putString(Prefs.GYRO_AIM, modes[i]).apply(); a.refresh(); }));
+                        if (!"off".equals(Prefs.gyroAim(a))) {
+                            final String[] sens = {"low", "medium", "high"};
+                            int gs = java.util.Arrays.asList(sens).indexOf(sp.getString(Prefs.GYRO_SENS, "medium"));
+                            add(Kit.choice(a.ui, T.t("Gyro sensitivity"), T.t("How far the camera turns for each turn of the device"),
+                                    new String[]{T.t("Low"), T.t("Medium"), T.t("High")}, Math.max(0, gs),
+                                    i -> { sp.edit().putString(Prefs.GYRO_SENS, sens[i]).apply(); a.refresh(); }));
+                        }
+                    }
                     if (second) {
                         add(Kit.choice(a.ui, T.t("Lower screen"), T.t("What the second screen does during a game"), new String[]{T.t("Dims"), T.t("Goes black")},
                                 sp.getBoolean(Prefs.LOWER_BLACK, false) ? 1 : 0, i -> { sp.edit().putBoolean(Prefs.LOWER_BLACK, i == 1).apply(); a.refresh(); }));

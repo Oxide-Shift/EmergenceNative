@@ -39,6 +39,8 @@ final class LowerScreenView extends FrameLayout {
     private StatusStrip strip;
     private SessionPanel panel;
     private boolean awake, wall;
+    /** How far the open layer fades when the screen rests. The collectible finder stays readable: it is looked at while playing. */
+    private float rest = ASLEEP;
     private final UnlockCard unlock;
     /** The unlocked count under the mark, or null when it is not shown. */
     private TextView score;
@@ -114,7 +116,7 @@ final class LowerScreenView extends FrameLayout {
         if (awake == on) return;
         awake = on;
         long ms = Ui.ms(on ? 320 : 900);
-        if (layer != null) layer.animate().alpha(on ? 1f : ASLEEP).setDuration(ms).start();
+        if (layer != null) layer.animate().alpha(on ? 1f : rest).setDuration(ms).start();
         mark.animate().alpha(wall ? 0.25f : on ? 1f : 0.75f).setDuration(ms).start();
         if (strip != null) strip.dim(!on);
         final View t = tray;
@@ -153,7 +155,7 @@ final class LowerScreenView extends FrameLayout {
     void dim(boolean animate) {
         Context c = getContext();
         boolean black = Prefs.get(c).getBoolean(Prefs.LOWER_BLACK, false);
-        wall = false;
+        wall = false; rest = ASLEEP;
         mark.setVisibility(black ? INVISIBLE : VISIBLE);
         mark.scene(0.5f, 0.44f, 96, 0.3f, 0f, Art.TALONS, Ui.CLOT);   // a little below the middle: it sits better under the upper screen
         FrameLayout q = new FrameLayout(c);
@@ -224,7 +226,15 @@ final class LowerScreenView extends FrameLayout {
         t.setGravity(Gravity.CENTER);
         t.setClipChildren(false);
         // Achievements are opened from the overlay over the game now, not from down here.
-        if (host != null) t.addView(entry(c, Art.SETTINGS, T.t("Session controls"), v -> controls(true)));
+        // The collectible finder (owner, 2026-12-09: "some sort of streamlined collectible finder/helper on the lower
+        // screen"): what is still missing in this game, with a hint to each, a touch away while playing.
+        View finder = entry(c, Art.CHECK, T.t("Collectibles"), v -> collectibles());
+        t.addView(finder);
+        if (host != null) {
+            View session = entry(c, Art.SETTINGS, T.t("Session controls"), v -> controls(true));
+            t.addView(session);
+            Ui.margins(session, 12, 0, 0, 0);
+        }
         LayoutParams tp = new LayoutParams(-1, Ui.dp(52), Gravity.BOTTOM);
         tp.bottomMargin = Ui.dp(26);
         q.addView(t, tp);
@@ -310,12 +320,63 @@ final class LowerScreenView extends FrameLayout {
         postDelayed(sleep, STAY);
     }
 
+    // ---- Collectibles, opened beside the running game ----
+
+    /** This game's collectible finder. It stays up while it is being used and sinks to the dim with the rest. */
+    private void collectibles() {
+        Context c = getContext();
+        wall = true; rest = 0.8f;
+        mark.animate().alpha(0.25f).setDuration(Ui.ms(300)).start();
+        FrameLayout wrap = new FrameLayout(c);
+        wrap.setBackgroundColor(0xE6090707);
+        LinearLayout col = Kit.column(c);
+        col.setPadding(Ui.dp(18), Ui.dp(16), Ui.dp(18), Ui.dp(24));
+        col.setClipChildren(false); col.setClipToPadding(false);
+
+        LinearLayout head = new LinearLayout(c);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout back = new FrameLayout(c);
+        back.setBackground(new Plate(Plate.SECONDARY).cut(6));
+        back.addView(new Kit.Glyph(c, Art.BACK, Ui.TEXT), new LayoutParams(Ui.dp(20), Ui.dp(20), Gravity.CENTER));
+        back.setContentDescription(T.t("Back"));
+        Kit.pressable(back);
+        back.setOnClickListener(v -> dim(true));
+        head.addView(back, new LinearLayout.LayoutParams(Ui.dp(48), Ui.dp(48)));
+        LinearLayout titles = Kit.column(c);
+        titles.setPadding(Ui.dp(16), 0, 0, 0);
+        titles.addView(Ui.eyebrow(c, game.title.replace(":", ""), Ui.ACCENT_TEXT));
+        TextView title = Ui.display(c, T.t("Collectibles"), Ui.locust ? 16 : 20, Ui.TEXT);
+        title.setPadding(0, Ui.dp(4), 0, 0);
+        titles.addView(title);
+        head.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
+        col.addView(head);
+
+        final CollectiblesView list = new CollectiblesView(c, game, true);
+        Kit.add(col, list, -1, -2, 14);
+        final ScrollView scroll = new ScrollView(c);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setClipToPadding(false);
+        scroll.addView(col, new ScrollView.LayoutParams(-1, -2));
+        wrap.addView(scroll, Kit.fill());
+        // Where the player is comes first, when the game says where that is.
+        scroll.post(() -> { if (list.here != null) scroll.scrollTo(0, Math.max(0, list.getTop() + list.here.getTop() - Ui.dp(12))); });
+        tray = null; strip = null;
+        swap(wrap, false, 1f);
+        if (!Ui.still()) {
+            wrap.setAlpha(0f); wrap.setTranslationY(Ui.dp(60));
+            wrap.animate().alpha(1f).translationY(0).setDuration(380).setInterpolator(Ui.OUT).start();
+        }
+        awake = true;
+        removeCallbacks(sleep);
+        postDelayed(sleep, STAY);
+    }
+
     // ---- Session controls ----
 
     void controls(boolean animate) {
         Context c = getContext();
         removeCallbacks(sleep);
-        awake = true; wall = false;
+        awake = true; wall = false; rest = ASLEEP;
         mark.setVisibility(VISIBLE);
         mark.setAlpha(1f);
         FrameLayout wrap = new FrameLayout(c);

@@ -16,6 +16,18 @@ final class WhatsNew {
 
     /** Notes per launcher version, newest first. Keep each to a short line. */
     private static final String[][] NOTES = {
+        // Everything since 0.5.4, the last GitHub release: most players come straight from there.
+        {"0.6.0",
+            "Collectible finder: every COG tag and document with a hint to where it is. Under Achievements, and on the lower screen while you play.",
+            "Gyro aim: turn the device to aim, always or only while aiming down the sights. Off by default; switch it on in Settings > In game.",
+            "Keyboard and mouse (early): connect a keyboard and play with WASD and the mouse.",
+            "A controls screen in the walkthrough: Select + right stick for brightness, Select + LB / RB for volume, Home for the overlay.",
+            "Bigger \"Did you know\" facts while a game loads."},
+        {"0.5.5",
+            "Gyro aim: turn the device to aim, always or only while aiming down the sights. Off by default; switch it on in Settings > In game.",
+            "The walkthrough shows the quick keys for volume and brightness.",
+            "Bigger \"Did you know\" facts while a game loads.",
+            "Walkthrough buttons fit at larger display and text sizes."},
         {"0.5.4",
             "More disc versions work: European, German, Italian, Spanish and more.",
             "Two copies of a game? Pick one; its title update comes with it.",
@@ -38,6 +50,12 @@ final class WhatsNew {
         String v = version(a);
         if (v.equals(Prefs.get(a).getString(Prefs.NEWS_SEEN, ""))) return false;
         seen(a);
+        return show(a);
+    }
+
+    /** Shows this version's note whether seen or not ("--es news show" on the launch intent, for design review). */
+    static boolean show(MainActivity a) {
+        String v = version(a);
         String[] n = notes(v);
         if (n == null) return false;
         Journal.note("whats new", "shown for " + v);
