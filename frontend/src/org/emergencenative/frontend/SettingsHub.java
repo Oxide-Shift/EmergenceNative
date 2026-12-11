@@ -691,7 +691,7 @@ final class SettingsHub {
                     if (org.libsdl.app.GyroAim.available(a)) {
                         final String[] modes = {"off", "aim", "always"};
                         int gm = java.util.Arrays.asList(modes).indexOf(Prefs.gyroAim(a));
-                        add(Kit.choice(a.ui, T.t("Gyro aim"), T.t("Turn the device to aim, on top of the right stick. While aiming: only while you aim down the sights (left trigger held). Used from the next start"),
+                        add(Kit.choice(a.ui, T.t("Gyro aim"), T.t("Turn the device to aim, on top of the right stick. While aiming: only while you aim down the sights (left trigger held). Also in the overlay during play"),
                                 new String[]{T.t("Off"), T.t("While aiming"), T.t("Always")}, Math.max(0, gm),
                                 i -> { sp.edit().putString(Prefs.GYRO_AIM, modes[i]).apply(); a.refresh(); }));
                         if (!"off".equals(Prefs.gyroAim(a))) {
@@ -699,7 +699,7 @@ final class SettingsHub {
                             int gs = java.util.Arrays.asList(sens).indexOf(sp.getString(Prefs.GYRO_SENS, "medium"));
                             add(Kit.choice(a.ui, T.t("Gyro sensitivity"), T.t("How far the camera turns for each turn of the device"),
                                     new String[]{T.t("Low"), T.t("Medium"), T.t("High")}, Math.max(0, gs),
-                                    i -> { sp.edit().putString(Prefs.GYRO_SENS, sens[i]).apply(); a.refresh(); }));
+                                    i -> { sp.edit().putString(Prefs.GYRO_SENS, sens[i]).remove(Prefs.GYRO_LEVEL).apply(); a.refresh(); }));
                         }
                     }
                     if (second) {

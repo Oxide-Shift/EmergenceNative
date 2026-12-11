@@ -16,6 +16,15 @@ final class WhatsNew {
 
     /** Notes per launcher version, newest first. Keep each to a short line. */
     private static final String[][] NOTES = {
+        // Everything since 0.6.0: 0.6.1 and 0.6.2 went out quietly, with no note of their own.
+        {"0.6.3",
+            "Collectibles has its own section, with a new upper screen: the Crimson Omen fills in as you find them.",
+            "Read what you find: a found collectible opens its own text in Gears of War 2, 3 and Judgment, read from your own game. COG tags hang as COG tags.",
+            "The games track collectibles themselves now, and show where you are in the campaign.",
+            "Gyro aim can be switched and tuned in the in-game overlay.",
+            "The screen turns to either landscape side.",
+            "Gears of War: the black wedge on Marcus's back is gone, and starting a new campaign is guarded against a crash.",
+            "Home, or B on the Library, asks before leaving."},
         // Everything since 0.5.4, the last GitHub release: most players come straight from there.
         {"0.6.0",
             "Collectible finder: every COG tag and document with a hint to where it is. Under Achievements, and on the lower screen while you play.",

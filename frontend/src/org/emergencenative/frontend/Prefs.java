@@ -112,10 +112,32 @@ final class Prefs {
         return "aim".equals(v) || "always".equals(v) ? v : "off";
     }
 
+    /**
+     * Finer sensitivity, set from the in-game overlay's gyro bar (owner, 2026-12-09: "tweak it live"): a step from 1
+     * to GYRO_LEVELS, each GYRO_STEP stick per rad/s. Absent until the bar is used; Settings' Low/Medium/High clears it.
+     */
+    static final String GYRO_LEVEL = "gyroLevel";
+    static final int GYRO_LEVELS = 20;
+    private static final float GYRO_STEP = 0.075f;
+
     /** Stick per radian per second for the chosen sensitivity. */
     static float gyroGain(android.content.Context c) {
-        String v = get(c).getString(GYRO_SENS, "medium");
+        SharedPreferences p = get(c);
+        if (p.contains(GYRO_LEVEL)) return Math.max(1, Math.min(GYRO_LEVELS, p.getInt(GYRO_LEVEL, 9))) * GYRO_STEP;
+        String v = p.getString(GYRO_SENS, "medium");
         return "low".equals(v) ? 0.4f : "high".equals(v) ? 1.0f : 0.65f;
+    }
+
+    /** The sensitivity as a bar step: the overlay's own, or the nearest to Low/Medium/High. */
+    static int gyroLevel(android.content.Context c) {
+        return Math.max(1, Math.min(GYRO_LEVELS, Math.round(gyroGain(c) / GYRO_STEP)));
+    }
+
+    /** From the overlay: mode and step; Settings shows the nearest of Low/Medium/High. */
+    static void setGyro(android.content.Context c, String mode, int level) {
+        float g = level * GYRO_STEP;
+        get(c).edit().putString(GYRO_AIM, mode).putInt(GYRO_LEVEL, level)
+                .putString(GYRO_SENS, g < 0.52f ? "low" : g < 0.83f ? "medium" : "high").apply();
     }
 
     static String screenFit(android.content.Context c) {

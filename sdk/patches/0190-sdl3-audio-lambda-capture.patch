@@ -1,0 +1,19 @@
+Subject: Keep the SDL audio driver's lambda warning-free on non-Android builds
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-10. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: SDL3AudioDriver::Initialize's UI-thread lambda captures `this` but uses it only on
+ Android (the device-removal event watch), so the Windows host build failed with
+ -Werror=unused-lambda-capture. The other platforms now mark it used. No behaviour change.
+diff --git a/src/apu/sdl3/sdl3_audio_driver.cpp b/src/apu/sdl3/sdl3_audio_driver.cpp
+--- a/src/apu/sdl3/sdl3_audio_driver.cpp
++++ b/src/apu/sdl3/sdl3_audio_driver.cpp
+@@ -80,6 +80,8 @@
+     // Only Android starts its output again on a removal (RestartOutput); elsewhere SDL moves the
+     // stream to the new default device itself.
+     watching_ = SDL_AddEventWatch(&OnEvent, this);
++#else
++    (void)this;  // used on Android only; keeps -Werror=unused-lambda-capture quiet elsewhere
+ #endif
+     output = OutputName(SDL_GetCurrentAudioDriver());
+   });

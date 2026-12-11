@@ -52,9 +52,9 @@ rexglue_apply_recomp_settings(gow3_recompiled "${GOW3_GENERATED_DIR}/${GENERATED
 # On Android the engine is a shared library that the app loads from Java. Elsewhere (the Windows
 # reference build) it is an ordinary executable.
 if (ANDROID)
-  add_library(gow3 SHARED src/title_main.cpp src/perf_hooks.cpp src/game_fixes.cpp)
+  add_library(gow3 SHARED src/title_main.cpp src/perf_hooks.cpp src/game_fixes.cpp src/tracker.cpp)
 else ()
-  add_executable(gow3 src/title_main.cpp src/perf_hooks.cpp src/game_fixes.cpp)
+  add_executable(gow3 src/title_main.cpp src/perf_hooks.cpp src/game_fixes.cpp src/tracker.cpp)
 endif ()
 target_include_directories(gow3 PRIVATE "${GOW3_GENERATED_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(gow3 PRIVATE gow3_recompiled rex::sdk)

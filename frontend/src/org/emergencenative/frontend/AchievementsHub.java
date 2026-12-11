@@ -15,17 +15,22 @@ import java.util.ArrayList;
 
 /**
  * Every game's achievements in one place: the total across all four at the top, then a slab per game with how
- * far the player is and a row of its medals. Opening a slab goes to that game's wall.
+ * far the player is and a row of its medals. Opening a slab goes to that game's wall; coming back returns to it.
  *
  * The slabs come up one after another when the screen opens and the totals count up. The slab under the cursor
  * lifts and one wave runs along its medals, each one rising, turning its ring and catching the light in turn.
  * Then it is still: nothing on this screen moves unless the cursor does.
  */
 final class AchievementsHub extends Screens.Screen {
-    AchievementsHub(MainActivity a) { super(a); }
+    /** The game whose wall was opened from here: coming back, the cursor returns to its slab, not to the top. */
+    private String opened;
+    private final String resume;
+
+    AchievementsHub(MainActivity a) { this(a, null); }
+    private AchievementsHub(MainActivity a, String resume) { super(a); this.resume = resume; }
 
     @Override boolean top() { return true; }
-    @Override Screens.Screen fresh() { return new AchievementsHub(a); }
+    @Override Screens.Screen fresh() { return new AchievementsHub(a, opened); }
     @Override void scene(BreachView b) {
         if (a.wide) b.scene(0.84f, 0.3f, 76, 0.75f, 0.9f, Art.TALONS, Ui.BLOOD);
         else b.scene(0.5f, 1.05f, 120, 0.5f, 0f, Art.TALONS, Ui.BLOOD);
@@ -87,39 +92,12 @@ final class AchievementsHub extends Screens.Screen {
             if (sets[i] == null) continue;
             Slab slab = new Slab(a.ui, Games.ALL[i], sets[i], i);
             Kit.add(col, slab, -1, -2, i == 0 ? 16 : 10);
-            if (focus == null && slab.isFocusable()) focus = slab;
+            if (slab.isFocusable() && (focus == null || Games.ALL[i].id.equals(resume))) focus = slab;
         }
 
-        // Collectibles: the campaign's COG tags and documents, one row per game, each opening its finder.
-        TextView ch = Ui.display(a.ui, T.t("Collectibles"), Ui.locust ? 14 : 17, Ui.TEXT);
-        ch.setLetterSpacing(Ui.locust ? 0.04f : 0.1f);
-        Kit.add(col, ch, -1, -2, 26);
-        Kit.add(col, Ui.text(a.ui, T.t("Where every COG tag and document is, and which you have."), 13.5f, Ui.MUTED), -1, -2, 4);
-        for (int i = 0; i < Games.ALL.length; i++) {
-            final Games.Game g = Games.ALL[i];
-            Collectibles.Set cs = Collectibles.load(a, g);
-            if (cs == null || cs.items.isEmpty()) continue;
-            LinearLayout row = new LinearLayout(a.ui);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setBackground(new Plate(Plate.CARD).accent(g.tint));
-            row.setPadding(Ui.dp(14), Ui.dp(12), Ui.dp(14), Ui.dp(12));
-            Kit.Seal seal = new Kit.Seal(a.ui, g.kind, g.tint);
-            seal.tile = true;
-            row.addView(seal, new LinearLayout.LayoutParams(Ui.dp(36), Ui.dp(36)));
-            LinearLayout words = Kit.column(a.ui);
-            words.setPadding(Ui.dp(12), 0, Ui.dp(10), 0);
-            words.addView(Ui.medium(a.ui, g.title, 15.5f, Ui.TEXT));
-            Kit.add(words, new Screens.Bar(a.ui, cs.found / (float) cs.items.size()), -1, Ui.dp(4), 8);
-            row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
-            row.addView(Ui.medium(a.ui, cs.found + " / " + cs.items.size(), 16, Ui.TEXT));
-            View chev = new Kit.Glyph(a.ui, Art.CHEVRON, Ui.MUTED);
-            row.addView(chev, new LinearLayout.LayoutParams(Ui.dp(18), Ui.dp(18)));
-            Ui.margins(chev, 10, 0, 0, 0);
-            row.setContentDescription(g.title + ", " + cs.found + T.t(" of ") + cs.items.size() + T.t(" collectibles found"));
-            Kit.pressable(row);
-            row.setOnClickListener(v -> a.go(new CollectiblesScreen(a, g)));
-            Kit.add(col, row, -1, -2, i == 0 ? 12 : 8);
-            if (focus == null) focus = row;
+        if (resume != null && focus != null) {
+            final View to = focus;
+            s[0].post(() -> s[0].scrollTo(0, Math.max(0, to.getTop() - Ui.dp(72))));   // touch has no cursor to follow
         }
         return s[0];
     }
@@ -196,7 +174,7 @@ final class AchievementsHub extends Screens.Screen {
             }
             Kit.add(body, row, -1, -2, 12);
 
-            setOnClickListener(v -> a.go(new AchievementsScreen(a, g)));
+            setOnClickListener(v -> { opened = g.id; a.go(new AchievementsScreen(a, g)); });
             if (!Ui.still()) {
                 body.setAlpha(0f); body.setTranslationY(Ui.dp(30)); body.setRotationX(-24f);
                 body.animate().alpha(1f).translationY(0f).rotationX(0f).setStartDelay(20 + index * 40L).setDuration(320).setInterpolator(Ui.OUT).start();

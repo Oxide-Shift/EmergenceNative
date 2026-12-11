@@ -36,6 +36,7 @@
 #include <mutex>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 
 #include <filesystem>
 #include <fstream>
@@ -1114,11 +1115,10 @@ REX_EXTERN(__imp__sub_829F3B10);
 REX_EXTERN(__imp__sub_825494D0);
 REX_EXTERN(__imp__sub_82458A88);
 
-// The game's fatal-error path (sub_82458A88 -> abort, reached from sub_8244EA00): one Thor run of chapter 39
-// ended there 12 s into a stall at the resonator cutscene's start (2026-12-05), with nothing in the log. Before
-// calling through, print what its first arguments point at: UE3's error functions take a TCHAR (UTF-16, big
-// endian here) format string and varargs. Only pointers into the heap or the image are read. Always on: it runs
-// once, when the game is ending anyway.
+// sub_82458A88 is not an error function, as first thought (2026-12-05): it runs the queue of pending game
+// commands (list at 0x82FED778), calling each one's virtual slot 1 and then slot 0 with r4 = 0 (execute, then
+// release). The game calls it routinely; the line below is printed in every run. Before calling through, print
+// what its first arguments point at. Only pointers into the heap or the image are read.
 namespace {
 std::string GuestText(const uint8_t* base, uint32_t address) {
   const bool readable = (address >= 0x40000000u && address < 0x80000000u) || (address >= 0x82000000u && address < 0x84000000u);
@@ -1149,7 +1149,7 @@ std::string GuestText(const uint8_t* base, uint32_t address) {
 
 REX_HOOK_RAW(sub_82458A88) {
   const uint32_t args[6] = {ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, ctx.r8.u32};
-  std::fprintf(stderr, "gow1 FATAL: the game's error function sub_82458A88 was called from %08X\n",
+  std::fprintf(stderr, "gow1 FATAL: the game's command queue sub_82458A88 was run from %08X\n",
                static_cast<uint32_t>(ctx.lr));
   for (int i = 0; i < 6; ++i) {
     const std::string text = GuestText(base, args[i]);
@@ -1169,6 +1169,31 @@ REX_HOOK_RAW(sub_82458A88) {
   }
   std::fflush(stderr);
   __imp__sub_82458A88(ctx, base);
+}
+
+// Bink's open (sub_82EA9F20: r3 a file name or, with BINKFROMMEMORY 0x04000000 in the flags r4, the movie's data;
+// it reads the 44-byte header from r3 first). A movie texture whose data is empty reaches it from the command
+// queue (sub_8222E6D0 -> sub_8222D250, mode 2, flags 0x04004400) with r3 = 0, and the header copy reads guest
+// address 0: a player's 0.6.2 Thor, New Campaign on a first run, SIGSEGV every time (2026-12-10). Return 0, Bink's
+// own "could not open" answer, which sub_8222D250 already handles (it tidies up and reports failure): that movie
+// does not play instead of the game ending. Logged once per call site.
+REX_EXTERN(__imp__sub_82EA9F20);
+REX_HOOK_RAW(sub_82EA9F20) {
+  const uint32_t data = ctx.r3.u32;
+  const uint32_t flags = ctx.r4.u32;
+  if ((flags & 0x04000000u) && data < 0x10000u) {
+    static std::mutex lock;
+    static std::unordered_set<uint32_t> told;
+    std::lock_guard<std::mutex> hold(lock);
+    if (told.insert(static_cast<uint32_t>(ctx.lr)).second) {
+      std::fprintf(stderr, "gow1 movie: open from memory with no data (%08X, flags %08X) from %08X; not played\n",
+                   data, flags, static_cast<uint32_t>(ctx.lr));
+      std::fflush(stderr);
+    }
+    ctx.r3.u64 = 0;
+    return;
+  }
+  __imp__sub_82EA9F20(ctx, base);
 }
 
 namespace {
@@ -1358,17 +1383,206 @@ std::set<int> ReadUnlocked(const std::filesystem::path& toml) {
   return ids;
 }
 
+// --- Collectibles and where the player is, for the launcher's finder (frontend/GAME-CONTRACT.md) ---
+//
+// collectibles.json: the COG tags this profile has, numbered as the launcher's list
+// (frontend/assets/collectibles/gow1.json). The game's ECogTag list (WarfareGame.xxx) runs Prison,
+// Embry, House, Tomb, Ephyra, Kryll, three obsolete Viaducts slots, Factory, Caves, EBA, three
+// obsolete Drive slots, Tyro, three tags each; GiveCogTag keeps tag n as bit n % 3 of profile setting
+// 80 + n / 3. The launcher's 30 are that list without the obsolete slots, in the same order: each map's
+// WarCrimsonOmenPickupFactory TagIDs (disc, 2026-12-09) follow the levels' order (Factory_P 21 then
+// FactoryInterior 22-23; EBA 27, EBA_RiverWalk 28, Adams 29) and the path through each map.
+//
+// status.json: act and chapter from the checkpoint save (user/B13EBABEBABEBABE/4D5307D5/00000001/
+// default_checkpoint.sav/<profile>), which names its level and WarCheckpoint actor. The disc's
+// WarGame/Checkpoints/chapter37..69.sav name the checkpoint each chapter starts at (table below); any
+// other checkpoint save carries its chapter number itself (CheckpointOf). What was seen is kept in
+// cache/gow1-checkpoint-chapters.txt so a later session's Continue finds it. "{}" while the map open is
+// not a campaign map (title, menus).
+namespace {
+const int kTagAreaId[] = {80, 81, 82, 83, 84, 85, 87, 88, 89, 91};  // the ten areas with tags, list order
+
+std::atomic<int> g_in_campaign{-1};  // -1 unknown, 0 menus, 1 an SP_ map; set by the place hook
+
+struct ChapterStart {
+  const char* checkpoint;  // "<level lowercase>/<checkpoint actor>"
+  int number;              // the game's chapter number, 37..69
+};
+const ChapterStart kChapterStarts[] = {
+    {"sp_prison_p/WarCheckpoint_0", 37},           {"sp_embry_p/WarCheckpoint_0", 38},
+    {"sp_embry_scripting_03/WarCheckpoint_2", 39}, {"sp_embry_scripting_05/WarCheckpoint_0", 40},
+    {"sp_hos_p/WarCheckpoint_21", 41},             {"sp_hos_p/WarCheckpoint_12", 42},
+    {"sp_hos_p/WarCheckpoint_5", 43},              {"sp_tomb_p/WarCheckpoint_0", 44},
+    {"sp_ephyrastreets_p/WarCheckpoint_8", 45},    {"sp_ephyrastreets_p/WarCheckpoint_2", 46},
+    {"sp_ephyrastreets_p/WarCheckpoint_0", 47},    {"sp_oldephyra_p/WarCheckpoint_1", 48},
+    {"sp_oldephyra_s02river_s/WarCheckpoint_3", 49}, {"sp_oldephyra_s04spotlight_s3/WarCheckpoint_0", 50},
+    {"sp_oldephyra_s06gasstation_s/WarCheckpoint_1", 51}, {"sp_viaducts_p/WarCheckpoint_1", 52},
+    {"sp_factory_p/WarCheckpoint_0", 53},          {"sp_factoryinterior_p/WarCheckpoint_3", 54},
+    {"sp_factoryinterior_p/WarCheckpoint_5", 55},  {"sp_factoryinterior_p/WarCheckpoint_9", 56},
+    {"sp_caves_p/WarCheckpoint_4", 57},            {"sp_caves_scripting_3/WarCheckpoint_0", 58},
+    {"sp_caves_p/WarCheckpoint_1", 59},            {"sp_eba_p/WarCheckpoint_0", 60},
+    {"sp_eba_riverwalk_p/WarCheckpoint_1", 61},    {"sp_eba_riverwalk_p/WarCheckpoint_2", 62},
+    {"sp_eba_riverwalk_p/WarCheckpoint_4", 63},    {"sp_adams_p/WarCheckpoint_8", 64},
+    {"sp_adams_p/WarCheckpoint_7", 65},            {"sp_station_p/WarCheckpoint_1", 66},
+    {"sp_tyro_p/WarCheckpoint_0", 67},             {"sp_tyro_p/WarCheckpoint_9", 68},
+    {"sp_alamo_p/WarCheckpoint_0", 69},
+};
+
+// The game's chapter number (37..69) as the launcher's act and chapter.
+std::pair<int, int> ActChapter(int n) {
+  static const int first[] = {37, 45, 53, 60, 67, 70};
+  for (int a = 0; a < 5; ++a) {
+    if (n >= first[a] && n < first[a + 1]) return {a + 1, n - first[a] + 1};
+  }
+  return {0, 0};
+}
+
+bool WriteFileAtomically(const std::filesystem::path& file, const std::string& text) {
+  std::error_code ec;
+  std::filesystem::create_directories(file.parent_path(), ec);
+  const auto temp = file.parent_path() / (file.filename().string() + ".part");
+  {
+    std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+    if (!out) return false;
+    out << text;
+    if (!out) return false;
+  }
+  std::filesystem::rename(temp, file, ec);
+  return !ec;
+}
+
+std::string CollectiblesText(std::unordered_map<int32_t, int32_t>& v) {
+  std::ostringstream json;
+  json << "{\"found\": [";
+  bool first = true;
+  for (int a = 0; a < 10; ++a) {
+    const uint32_t bits = static_cast<uint32_t>(v.count(kTagAreaId[a]) ? v[kTagAreaId[a]] : 0);
+    for (int b = 0; b < 3; ++b) {
+      if (bits & (1u << b)) {
+        json << (first ? "" : ", ") << "\"" << a * 3 + b + 1 << "\"";
+        first = false;
+      }
+    }
+  }
+  json << "]}\n";
+  return json.str();
+}
+
+// "<level lowercase>/<checkpoint actor>" from a checkpoint save, or "" (the level is the length-prefixed
+// string "<level>.TheWorld.PersistentLevel.WarCheckpoint_<n>").
+std::string CheckpointOf(const std::filesystem::path& save, int* chapter_word = nullptr) {
+  std::ifstream in(save, std::ios::binary);
+  const std::string blob((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  // The save's second big-endian word is the game's chapter number (37..69): equal to NN in every disc
+  // chapterNN.sav, and 37/38/45 in mid-chapter saves of the Prison, Embry Scripting_01 and Ephyra
+  // streets. At a chapter's own start checkpoint reached in play it still names the chapter before
+  // (sp_embry_p WarCheckpoint_0 saved with 37), so the chapter-start table wins over it.
+  if (chapter_word) {
+    *chapter_word = 0;
+    if (blob.size() >= 8) {
+      const int n = (uint8_t(blob[4]) << 24) | (uint8_t(blob[5]) << 16) | (uint8_t(blob[6]) << 8) | uint8_t(blob[7]);
+      if (n >= 37 && n <= 69) *chapter_word = n;
+    }
+  }
+  static const std::string kMid = ".TheWorld.PersistentLevel.";
+  const size_t mid = blob.find(kMid);
+  if (mid == std::string::npos) return {};
+  size_t end = mid + kMid.size();
+  while (end < blob.size() && blob[end] != 0) ++end;
+  for (size_t s = mid; s >= 4 && mid - s < 64; --s) {  // the level starts where the length before it fits
+    const uint32_t len = (uint32_t(uint8_t(blob[s - 4])) << 24) | (uint32_t(uint8_t(blob[s - 3])) << 16) |
+                         (uint32_t(uint8_t(blob[s - 2])) << 8) | uint32_t(uint8_t(blob[s - 1]));
+    if (len == end - s + 1) {
+      std::string level = blob.substr(s, mid - s);
+      for (char& c : level) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+      return level + "/" + blob.substr(mid + kMid.size(), end - mid - kMid.size());
+    }
+  }
+  return {};
+}
+
+struct WhereState {
+  std::unordered_map<std::string, int> seen;  // checkpoint -> chapter, kept in the cache file
+  std::string checkpoint;                     // the last checkpoint read
+  int chapter = 0;                            // 37..69, 0 unknown
+  std::string last_text;
+  bool loaded = false;
+};
+
+void WriteWhereOnce(const std::filesystem::path& user_root, WhereState& st) {
+  const auto game = user_root.parent_path();
+  const auto memo = game / "cache" / "gow1-checkpoint-chapters.txt";
+  if (!st.loaded) {
+    st.loaded = true;
+    std::ifstream in(memo);
+    std::string key;
+    int n = 0;
+    while (in >> key >> n) st.seen[key] = n;
+  }
+  const int campaign = g_in_campaign.load(std::memory_order_relaxed);
+  if (campaign == 1) {
+    std::error_code ec;
+    const auto folder = user_root / "B13EBABEBABEBABE" / "4D5307D5" / "00000001" / "default_checkpoint.sav";
+    std::filesystem::path newest;
+    std::filesystem::file_time_type newest_t{};
+    for (const auto& e : std::filesystem::directory_iterator(folder, ec)) {
+      if (e.is_regular_file(ec) && (newest.empty() || e.last_write_time(ec) > newest_t)) {
+        newest = e.path();
+        newest_t = e.last_write_time(ec);
+      }
+    }
+    int word = 0;
+    const std::string cp = newest.empty() ? std::string() : CheckpointOf(newest, &word);
+    if (!cp.empty() && cp != st.checkpoint) {
+      const bool follows = !st.checkpoint.empty() && st.chapter;  // reached in play after a known one
+      st.checkpoint = cp;
+      int n = 0;
+      for (const auto& s : kChapterStarts) {
+        if (cp == s.checkpoint) n = s.number;
+      }
+      if (!n) n = word;  // the save's own chapter number: any mid-chapter checkpoint, first time seen
+      if (!n && st.seen.count(cp)) n = st.seen[cp];
+      if (!n && follows) n = st.chapter;
+      if (n) {
+        st.chapter = n;
+        if (!st.seen.count(cp) || st.seen[cp] != n) {
+          st.seen[cp] = n;
+          std::ostringstream out;
+          for (const auto& [k, c] : st.seen) out << k << " " << c << "\n";
+          WriteFileAtomically(memo, out.str());
+        }
+      }
+    }
+  }
+  std::string text = "{}\n";
+  if (campaign == 1 && st.chapter) {
+    const auto [act, chapter] = ActChapter(st.chapter);
+    text = "{\"act\": " + std::to_string(act) + ", \"chapter\": " + std::to_string(chapter) + "}\n";
+  }
+  if (campaign == -1 || text == st.last_text) return;
+  if (WriteFileAtomically(game / "status.json", text)) {
+    st.last_text = text;
+    std::fprintf(stderr, "gow1 status: %s", text.c_str());
+  }
+}
+}  // namespace
+
 std::filesystem::file_time_type StampOf(const std::filesystem::path& p) {
   std::error_code ec;
   const auto t = std::filesystem::last_write_time(p, ec);
   return ec ? std::filesystem::file_time_type{} : t;
 }
 
-void WriteProgressOnce(const std::filesystem::path& user_root, std::string& last_text) {
+void WriteProgressOnce(const std::filesystem::path& user_root, std::string& last_text, std::string& last_found) {
   const auto profile = user_root / "4D5307D5" / "profile" / "User";
   const auto unlocked = ReadUnlocked(user_root / "achievements" / "4D5307D5.toml");
   std::unordered_map<int32_t, int32_t> v;
   if (ReadProfileValue(profile, v).empty()) return;  // no profile yet (first start before any save)
+  if (const std::string found = CollectiblesText(v); found != last_found &&
+      WriteFileAtomically(std::filesystem::absolute(user_root).parent_path() / "collectibles.json", found)) {
+    last_found = found;
+    std::fprintf(stderr, "gow1 collectibles: %s", found.c_str());
+  }
   int tags = 0;
   for (int id = 80; id <= 91; ++id) {
     const uint32_t bits = static_cast<uint32_t>(v.count(id) ? v[id] : 0) & 7u;  // three tags per area
@@ -1426,7 +1640,8 @@ void StartProgressWatch() {
                                                user_root / "4D5307D5" / "profile" / "User" / "63E83FFE",
                                                user_root / "achievements" / "4D5307D5.toml"};
       std::filesystem::file_time_type seen[3] = {};
-      std::string last_text;
+      std::string last_text, last_found;
+      WhereState where;
       bool started = false;
       for (;;) {
         bool changed = !started;
@@ -1439,8 +1654,9 @@ void StartProgressWatch() {
         }
         if (changed) {
           started = true;
-          WriteProgressOnce(user_root, last_text);
+          WriteProgressOnce(user_root, last_text, last_found);
         }
+        WriteWhereOnce(user_root, where);
         std::this_thread::sleep_for(std::chrono::seconds(3));
       }
     }).detach();
@@ -1475,6 +1691,8 @@ REX_HOOK_RAW(sub_829F3B10) {
     };
     if (file.size() > 6 && file.size() <= 48 + 4 && ends_with("_p.xxx")) {
       rex::perf::SetPlace(file.substr(0, file.size() - 4));
+      const bool sp = (file[0] == 's' || file[0] == 'S') && (file[1] == 'p' || file[1] == 'P') && file[2] == '_';
+      g_in_campaign.store(sp ? 1 : 0, std::memory_order_relaxed);  // campaign maps are SP_*_P; title, menus, versus are not
     }
   }
   __imp__sub_829F3B10(ctx, base);

@@ -197,6 +197,8 @@ void ApplyHashFixups(rex::kernel::TitleRuntime& title, const std::string& path) 
 
 }  // namespace
 
+void StartCollectibles(const rex::kernel::GuestMemory& memory);  // perf_hooks.cpp
+
 class GowjApp : public rex::app::TitleApp {
  public:
   GowjApp() : TitleApp("gowj", kPPCImageConfig) {}
@@ -288,6 +290,7 @@ class GowjApp : public rex::app::TitleApp {
       hashes = "en_hashes.txt";  // the working directory (the PC rig starts the game in its app root)
     }
     ApplyHashFixups(title, hashes);
+    StartCollectibles(title.GetGuestMemory());  // collectibles.json / status.json for the launcher (perf_hooks.cpp)
     // EN_GOWJ_DUMP_IMAGE=<file>: write the loaded executable image (base 0x82000000, title update
     // applied, up to the first unmapped 64 KiB page) to a file, for tools/scan_pointer_tables.py.
     // Development aid; the file is game code and stays in private/work.

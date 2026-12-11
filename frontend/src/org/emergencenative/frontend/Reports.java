@@ -104,9 +104,22 @@ final class Reports {
             PackageInfo info = app.getPackageManager().getPackageInfo(app.getPackageName(), 0);
             version = info.versionName;
             versionCode = info.versionCode;
-            final long since = info.lastUpdateTime;
-            new Thread(() -> { try { readOwnExits(since); } catch (RuntimeException ignored) {} }, "own-exits").start();
+            installedAt = info.lastUpdateTime;
+            lookForExits();
         } catch (PackageManager.NameNotFoundException ignored) {}
+    }
+
+    private long installedAt;
+
+    /**
+     * Looks at Android's exit history again. At the launcher's own start, and each time it comes back to the front:
+     * a game that crashes leaves the launcher running, so a look at start alone never saw that crash until the
+     * launcher itself was restarted (found on the Thor, 2026-12-10: the graphics-driver notice says a report helps,
+     * and no report was offered).
+     */
+    void lookForExits() {
+        if (installedAt <= 0) return;
+        new Thread(() -> { try { readOwnExits(installedAt); } catch (RuntimeException ignored) {} }, "own-exits").start();
     }
 
     /** Foreground only: started in onStart, stopped in onStop. */
@@ -279,7 +292,7 @@ final class Reports {
     }
 
     /** This app's own crashes since the last look, from Android's exit history. Nothing is sent from here. */
-    private void readOwnExits(long installedAt) {
+    private synchronized void readOwnExits(long installedAt) {
         ActivityManager am = app.getSystemService(ActivityManager.class);
         if (am == null) return;
         long since = Math.max(installedAt, store.getLong("lastExit", 0)), latest = since;
@@ -312,6 +325,18 @@ final class Reports {
                 String why = exit.getDescription();
                 if (why != null && !why.isEmpty()) failure.put("description", clean(why, 160));
                 failure.put("process", clean(process, 64)).put("pid", exit.getPid()).put("crash_time", time / 1000);
+                // A crash in the game process's Java leaves its exception behind (GameHostActivity.keepJavaCrash):
+                // the class, message and top frames, when the file is from this crash.
+                if (reason == ApplicationExitInfo.REASON_CRASH && !game.equals("shell")) {
+                    java.io.File base = Games.base(app);
+                    java.io.File jc = base == null ? null : new java.io.File(base, game + "/logs/java_crash.txt");
+                    if (jc != null && jc.isFile() && Math.abs(jc.lastModified() - time) < 20000 && jc.length() < 16384) {
+                        try {
+                            failure.put("java", clean(new String(java.nio.file.Files.readAllBytes(jc.toPath()),
+                                    java.nio.charset.StandardCharsets.UTF_8).replace('\n', '|'), 1200));
+                        } catch (IOException ignored) {}
+                    }
+                }
                 String id = record(game, game.equals("shell") ? "shell" : "game", exit.getStatus(), "unknown",
                         reason == ApplicationExitInfo.REASON_ANR ? "not responding" : "crash", "none", "", failure);
                 // Android's own trace of it: the native tombstone or the ANR dump (kept beside the report).

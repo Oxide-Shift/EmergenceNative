@@ -31,7 +31,7 @@ final class UpdatePrompt {
 
     /** True when a newer launcher is offered and the player has not put this version off recently. */
     static boolean due(Context c, Packs.Index ix) {
-        if (shown || !SelfUpdate.newer(c, ix)) return false;
+        if (shown || !SelfUpdate.newer(c, ix) || ix.launcherQuiet) return false;
         android.content.SharedPreferences p = Prefs.get(c);
         if (p.getBoolean(Prefs.UPDATE_NEVER_ASK, false)) return false;   // the badge on Settings still shows it
         return p.getInt(Prefs.UPDATE_LATER_CODE, 0) != ix.launcherCode

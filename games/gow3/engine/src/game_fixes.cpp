@@ -4,10 +4,15 @@
 // Valid ONLY for the TU6 image (0.0.6.11). The generated functions are weak aliases of their
 // __imp__ bodies, so a strong definition here replaces them without regenerating code.
 
+#include <rex/path_settings.h>
 #include <rex/perf/frame_events.h>
-#include <string>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <system_error>
 
 #include <rex/ppc/hook.h>
 
@@ -62,6 +67,52 @@ std::string GuestFString(const uint8_t* base, uint32_t address) {
   }
   return text;
 }
+
+// Where the player is, for the launcher's collectible finder (frontend/GAME-CONTRACT.md, "Where the
+// player is"): <game folder>/status.json, {"act": A, "chapter": C} while a campaign chapter is
+// loaded, {} for any other map (menus, Versus, Horde, Beast). Written only when it changes, on the
+// map loads below, through a temporary file and a rename.
+//
+// The game numbers its campaign chapters in one run across the acts ("chapter=N" in the map URL,
+// the EChapterPoint value): 0 is the prologue (Act I chapter 0, as in the launcher's list). The act
+// of each chapter is the game's own (GearCampaignChapterData.ActNum, read on the PC build with
+// tools/ue3-diag/ue3_probe.py): Act I 0-6, Act II 7-13, Act III 14-18, Act IV 19-24, Act V 25-30;
+// 31 and up are RAAM's Shadow and later add-on chapters, outside the list (written as {}).
+// Cross-checked with the logs (SP_Hanover 3, SP_Char 20 = Act IV ch2, SP_Coast 26 = Act V ch2).
+constexpr int kActFirstChapter[] = {0, 7, 14, 19, 25};
+constexpr int kLastCampaignChapter = 30;
+
+void WriteCampaignStatus(int global_chapter) {
+  static int written = -2;  // -1: {} written
+  if (global_chapter == written) {
+    return;
+  }
+  std::string json = "{}";
+  if (global_chapter >= 0) {
+    int act = 1;
+    while (act < 5 && global_chapter >= kActFirstChapter[act]) {
+      ++act;
+    }
+    const int chapter = global_chapter - kActFirstChapter[act - 1] + (act == 1 ? 0 : 1);
+    json = "{\"act\": " + std::to_string(act) + ", \"chapter\": " + std::to_string(chapter) + "}";
+  }
+  std::error_code error;
+  const std::filesystem::path folder = REX_PATHS().user_root.Get().parent_path();
+  if (folder.empty()) {
+    return;
+  }
+  const std::filesystem::path file = folder / "status.json", temp = folder / "status.json.tmp";
+  {
+    std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+    if (!out || !(out << json)) {
+      return;
+    }
+  }
+  std::filesystem::rename(temp, file, error);
+  if (!error) {
+    written = global_chapter;
+  }
+}
 }  // namespace
 
 REX_HOOK_RAW(sub_8254AEF8) {
@@ -75,14 +126,18 @@ REX_HOOK_RAW(sub_8254AEF8) {
     std::memcpy(&option_count, base + url + 44, 4);
     options = __builtin_bswap32(options);
     option_count = __builtin_bswap32(option_count);
+    int global_chapter = -1;
     for (uint32_t i = 0; options && i < option_count && i < 32; ++i) {
       const std::string option = GuestFString(base, options + i * 12);
       if (option.rfind("chapter=", 0) == 0) {
         place += " " + option;
+        global_chapter = std::atoi(option.c_str() + 8);
       }
     }
     if (!place.empty()) {
       rex::perf::SetPlace(place);
+      WriteCampaignStatus(global_chapter >= 0 && global_chapter <= kLastCampaignChapter ? global_chapter
+                                                                                         : -1);
     }
   }
   const uint32_t error_string = ctx.r6.u32;  // FString*: data, count, capacity (big-endian)

@@ -35,6 +35,9 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
+
+#include "../../../common/ue3_reader.h"
 
 #include <rex/perf/frame_events.h>
 #include <rex/ppc/hook.h>
@@ -1317,4 +1320,110 @@ REX_HOOK_RAW(sub_828A3310) {
 
 extern "C" void en_gowj_set_wait_hooks(int enabled) {
   g_wait_hooks.store(enabled ? 1 : 0, std::memory_order_relaxed);
+}
+
+// ---- Collectibles and where the player is, for the launcher's finder (frontend/GAME-CONTRACT.md) ----
+// collectibles.json {"found": ["1", ...]}: the COG tags this profile has, from the game's own record, so tags found
+// before count too. The record is the profile settings DiscoverFound1/2 (61/62, the same object the progress
+// above reads); GearProfileSettings.HasDiscoverableBeenFound (its script, read on the PC 2026-12-09) takes tag N
+// (EGearDiscoverableType, 1 Museum_A_CogTag .. 48 Epilogue_F_CogTag: the launcher list's own numbers) as bit N % 32
+// of DiscoverFound1 when N < 32, else of DiscoverFound2.
+// status.json {"act": A, "chapter": C}: GearGRI_SP.ChapterNum of the live game replication info, the section id of
+// GearCampaignChapterData (act - 1) * 10 + section - 1, 0..65, acts 1-6 and Aftermath as act 7 as in the list;
+// {} when there is none (menus, Versus, Survival). Found by name through the shared UE3 reader
+// (games/common/ue3_reader.h).
+// Both on a thread of their own every 2 s, written only when they change, temp file then rename, in the game folder
+// (EN_GOWJ_APP_ROOT; the working directory on the PC). EN_GOWJ_COLLECTIBLES=0 turns it off: no thread then.
+namespace {
+std::string GameFolderFile(const char* name) {
+  const char* root = std::getenv("EN_GOWJ_APP_ROOT");
+  return std::string(root && root[0] ? root : ".") + "/" + name;
+}
+
+bool ReaderSettingInt(const en::ue3::Reader& r, uint32_t object, uint32_t id, uint32_t* value) {
+  const uint32_t data = r.U32(object + 72), count = r.U32(object + 76);
+  for (uint32_t i = 0; data && i < count && i < 4096; ++i) {
+    uint8_t e[16];
+    if (!r.Read(data + i * 24, e, sizeof(e))) return false;
+    if ((uint32_t(e[4]) << 24 | uint32_t(e[5]) << 16 | uint32_t(e[6]) << 8 | e[7]) != id) continue;
+    if (e[8] != 1) return false;
+    *value = uint32_t(e[12]) << 24 | uint32_t(e[13]) << 16 | uint32_t(e[14]) << 8 | e[15];
+    return true;
+  }
+  return false;
+}
+
+void CollectiblesLoop(const rex::kernel::GuestMemory* memory) {
+  en::ue3::Reader reader(*memory);
+  std::string last_found, last_status;
+  bool tables_tried = false;
+  uint32_t gri_class = 0;
+  int64_t chapter_offset = -1;
+  std::unordered_set<uint32_t> gri_classes;
+  uint32_t gri = 0, gri_slot = 0;
+  int idle_scans = 0;
+  for (;;) {
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+    reader.Fresh();
+    const uint32_t profile = g_gear_profile.load(std::memory_order_relaxed);
+    if (!profile) continue;  // the engine has not read the profile yet
+    uint32_t f1 = 0, f2 = 0;
+    if (ReaderSettingInt(reader, profile, 61, &f1) && ReaderSettingInt(reader, profile, 62, &f2)) {
+      std::string json = "{\"found\": [";
+      bool first = true;
+      for (int n = 1; n <= 48; ++n) {
+        if (((n < 32 ? f1 : f2) >> (n % 32)) & 1) {
+          json += (first ? "\"" : ", \"") + std::to_string(n) + "\"";
+          first = false;
+        }
+      }
+      json += "]}\n";
+      if (json != last_found && en::ue3::WriteFileAtomic(GameFolderFile("collectibles.json"), json)) {
+        last_found = json;
+        std::fprintf(stderr, "gowj collectibles written: %s", json.c_str());
+      }
+    }
+    if (!tables_tried) {
+      tables_tried = true;  // one search per run: it scans most of guest memory
+      if (reader.Find()) {
+        gri_class = reader.FindClass("GearGRI_SP");
+        if (gri_class) {
+          chapter_offset = reader.PropertyOffset(gri_class, "ChapterNum");
+          gri_classes = reader.Subclasses(gri_class);
+        }
+      }
+      std::fprintf(stderr, "gowj status: GearGRI_SP %08X, ChapterNum at %lld, %zu classes\n", gri_class,
+                   static_cast<long long>(chapter_offset), gri_classes.size());
+    }
+    if (chapter_offset < 0) continue;
+    if (!reader.StillLive(gri, gri_slot)) {
+      gri = 0;
+      // Looking for a new one walks the whole object table; when there is none (menus), not every round.
+      if (idle_scans > 0) {
+        --idle_scans;
+      } else {
+        gri = reader.FindInstance(gri_classes, &gri_slot);
+        if (!gri) idle_scans = 2;
+      }
+    }
+    std::string status = "{}\n";
+    if (gri) {
+      const uint32_t id = reader.U32(gri + static_cast<uint32_t>(chapter_offset));
+      if (id <= 65 && id % 10 <= 7) {
+        status = "{\"act\": " + std::to_string(id / 10 + 1) + ", \"chapter\": " + std::to_string(id % 10 + 1) + "}\n";
+      }
+    }
+    if (status != last_status && en::ue3::WriteFileAtomic(GameFolderFile("status.json"), status)) {
+      last_status = status;
+      std::fprintf(stderr, "gowj status written: %s", status.c_str());
+    }
+  }
+}
+}  // namespace
+
+// Called once from the title's launch (title_main.cpp).
+void StartCollectibles(const rex::kernel::GuestMemory& memory) {
+  const char* v = std::getenv("EN_GOWJ_COLLECTIBLES");
+  if (v && v[0] == '0') return;
+  std::thread(CollectiblesLoop, &memory).detach();
 }

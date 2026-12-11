@@ -90,6 +90,8 @@ final class Packs {
         final ArrayList<Drivers.Offer> drivers = new ArrayList<>();
         String launcherVersion, launcherUrl, launcherSha, launcherNotes = "";
         int launcherCode;
+        /** A quiet launcher update (owner, 2026-12-09: "stealth ... no update pop up"): offered under Settings > Updates, never prompted. */
+        boolean launcherQuiet;
         long launcherSize, fetched;
         Pack find(String kind, String id) {
             for (Pack p : packs) if (p.kind.equals(kind) && p.id.equals(id)) return p;
@@ -330,6 +332,7 @@ final class Packs {
             ix.launcherVersion = l.optString("version"); ix.launcherCode = l.optInt("versionCode");
             ix.launcherSize = l.optLong("size"); ix.launcherSha = l.optString("sha256"); ix.launcherUrl = l.optString("url");
             ix.launcherNotes = l.optString("notes");
+            ix.launcherQuiet = l.optBoolean("quiet");
         }
         JSONArray a = o.optJSONArray("packs");
         for (int i = 0; a != null && i < a.length() && i < 64; i++) {

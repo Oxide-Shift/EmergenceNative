@@ -79,6 +79,11 @@ public final class OverlayActivity extends Activity {
                 setResult(RESULT_END); leave();
             }
             @Override public void testUnlock() { setResult(RESULT_TEST_UNLOCK); leave(); }
+            // Gyro aim tuned here goes back to the game with the result: the game applies it as it resumes.
+            @Override public boolean gyroRow() { return !preview; }
+            @Override public void gyro(String mode, float gain) {
+                setResult(RESULT_OK, new Intent().putExtra("en.gyro_aim", mode).putExtra("en.gyro_gain", String.valueOf(gain)));
+            }
             // The launcher comes forward with the report form for this game; the game keeps running behind it
             // and Return to game picks it up where it was.
             @Override public Runnable report() {

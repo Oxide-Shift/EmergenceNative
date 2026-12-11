@@ -120,15 +120,24 @@ final class TopScene extends View {
     }
 
     /** True when showing this section will play the tear (a different scene, with motion on). */
+    /** The scene for a section of the bar: collectibles hang on the achievements' wall. */
+    private static int sceneOf(int tab) {
+        return tab == MainActivity.TAB_ACHIEVEMENTS || tab == MainActivity.TAB_COLLECTIBLES ? 1
+                : tab == MainActivity.TAB_STORAGE ? 2 : tab == MainActivity.TAB_SETTINGS ? 3 : 0;
+    }
+
     boolean willTear(int tab) {
-        int want = tab >= 1 && tab <= 3 ? tab : 0;
+        int want = sceneOf(tab);
         return want != section && !(snap && probe < 0) && !Ui.still();
     }
 
     /** The lower screen is now on this section (0 library, 1 achievements, 2 storage, 3 settings). */
     void show(int tab) {
-        int want = tab >= 1 && tab <= 3 ? tab : 0;
-        if (want == section) { if (want != 0) fill(want); return; }
+        int want = sceneOf(tab);
+        boolean wasTags = tags;
+        tags = tab == MainActivity.TAB_COLLECTIBLES;
+        if (!tags) { docBody = null; docLayout = null; }
+        if (want == section) { if (want != 0) fill(want); if (tags != wasTags) { heroAt = SystemClock.uptimeMillis(); invalidate(); } return; }
         long now = SystemClock.uptimeMillis();
         int was = section;
         if (probe >= 0 && presetFrom != 0) { was = presetFrom; shownAt = now - 10000; fill(was); }
@@ -320,7 +329,7 @@ final class TopScene extends View {
     private static float since(long at, long now) { return Ui.still() ? 10f : (now - at) / 1000f * PACE; }
 
     private void fill(int which) {
-        if (which == 1) load();
+        if (which == 1) { load(); if (tags) loadTags(); }
         else if (which == 2) stores();
         else settings();
     }
@@ -421,6 +430,466 @@ final class TopScene extends View {
     private Bitmap defPicture;
     private boolean heroOver;
     private long heroAt;
+
+    // Collectibles: a scene of its own (owner, 2026-12-10: "something totally different from cog tag wall ... tie it
+    // into the game"). In Gears of War a Crimson Omen sprayed on a wall means a COG tag is near, and the omen on the
+    // screen fills with red as a Gear is hurt. Here both: the omen sprayed large on a concrete wall under a work
+    // lamp, filling with red as far as the game under the cursor (or the one last played) is found, and round it
+    // one mark for every tag and document in that game, in the game's order, lit where found. Under it, the next
+    // one to look for. The record beside it counts all four games.
+    private boolean tags;
+    private final ArrayList<Row> tagRows = new ArrayList<>();
+    private int tagFound, tagTotal, tagTint = Ui.BLOOD;
+    private String tagName = "", tagLine = "";
+    private final java.util.HashMap<String, String[]> tagNext = new java.util.HashMap<>();
+    private final java.util.HashMap<String, Collectibles.Set> tagSets = new java.util.HashMap<>();
+    private Collectibles.Set tagRing;
+    private float omenFill;
+    private final android.graphics.ColorMatrixColorFilter omenDry;
+    { android.graphics.ColorMatrix m = new android.graphics.ColorMatrix(); m.setSaturation(0.7f);
+      android.graphics.ColorMatrix d = new android.graphics.ColorMatrix(); d.setScale(0.50f, 0.34f, 0.34f, 1f); m.postConcat(d);
+      omenDry = new android.graphics.ColorMatrixColorFilter(m); }
+    private String tagDefault;
+
+    /** Every game's collectibles: small lists from the app's own files, read here as the Collectibles page reads them. */
+    private void loadTags() {
+        tagRows.clear(); tagNext.clear(); tagSets.clear();
+        tagFound = tagTotal = 0; tagDefault = null;
+        String last = Prefs.get(a).getString(Prefs.LAST_GAME, "");
+        try {
+            for (Games.Game g : Games.ALL) {
+                Collectibles.Set s = Collectibles.load(a, g);
+                if (s == null || s.items.isEmpty()) continue;
+                Row r = new Row();
+                r.name = g.title.replace(":", ""); r.tint = g.tint; r.unlocked = s.found; r.total = s.items.size(); r.played = true;
+                tagRows.add(r);
+                tagSets.put(g.id, s);
+                tagFound += s.found; tagTotal += s.items.size();
+                CollectibleCard.Facts f = CollectibleCard.Facts.of(s);
+                if (f.next != null) {
+                    String where = f.next.area.isEmpty() ? f.next.name : f.next.area;
+                    String line = (f.next.area.isEmpty() ? "" : f.next.name + "  ·  ") + r.name
+                            + (f.next.chapterName.isEmpty() ? "" : "  ·  " + f.next.chapterName);
+                    tagNext.put(g.id, new String[]{where, line});
+                    if (tagDefault == null || g.id.equals(last)) tagDefault = g.id;
+                } else tagNext.put(g.id, new String[]{T.t("All found"), r.name});
+            }
+        } catch (RuntimeException ignored) {}
+        tagHero(tagHeroGame);
+    }
+
+    private Games.Game tagHeroGame;
+
+    /** The game whose next collectible is stamped on the tag (null = the game last played). */
+    void tagHero(Games.Game g) {
+        if (docBody != null && g != tagHeroGame) document(null, null, null);   // another game: its page comes down
+        boolean same = g == tagHeroGame;
+        tagHeroGame = g;
+        String id = g != null ? g.id : tagDefault;
+        String[] n = id == null ? null : tagNext.get(id);
+        Games.Game of = g != null ? g : id == null ? null : Games.byId(id);
+        String was = tagName;
+        tagRing = id == null ? null : tagSets.get(id);
+        if (n == null) { tagName = tagTotal > 0 ? T.t("All found") : T.t("No collectibles yet"); tagLine = ""; tagTint = Ui.BLOOD; }
+        else { tagName = n[0]; tagLine = n[1]; tagTint = of != null ? of.tint : Ui.BLOOD; }
+        if (!same || !tagName.equals(was)) heroAt = SystemClock.uptimeMillis();
+        if (section == 1 && tags) invalidate();
+    }
+
+    // A found collectible's own text, as a sheet of paper taped to the wall in front of the omen: read here, large,
+    // while its row is open on the lower screen. The text is the game's, read from the player's files (CollectibleLore).
+    private String docEyebrow, docTitle, docBody;
+    private int docKind;
+    private android.text.StaticLayout docLayout;
+    private float docFor;
+    private long docAt;
+
+    /** Puts a page up (body null takes it down). */
+    void document(String eyebrow, String title, String body) { document(eyebrow, title, body, CollectiblePage.TYPED); }
+
+    /** kind: CollectiblePage.HAND, TYPED or TAG: how the thing itself looks. */
+    void document(String eyebrow, String title, String body, int kind) {
+        docKind = kind;
+        docEyebrow = eyebrow == null ? "" : eyebrow; docTitle = title == null ? "" : title; docBody = body;
+        docLayout = null;
+        docAt = SystemClock.uptimeMillis();
+        heroAt = docAt;   // the omen and its ring run in again when the page comes down
+        if (section == 1 && tags) invalidate();
+    }
+
+    private void page(Canvas c, float w, float h, float u) {
+        float a = Ui.still() ? 1f : ease((SystemClock.uptimeMillis() - docAt) / 340f);
+        if (a < 1f) wallMoving = true;
+        if (docKind == CollectiblePage.TAG) { tagSheet(c, w, h, u, a); return; }
+        boolean hand = docKind == CollectiblePage.HAND;
+        android.graphics.Typeface face = CollectiblePage.face(docKind, false), strong = CollectiblePage.face(docKind, true);
+        // The sheet is as tall as what is written on it needs, up to the screen.
+        float pw = 1280 * u, fullH = 1010 * u, headH = (docTitle.isEmpty() ? 100 + 30 : 100 + 96) * u;
+        float bodyW = pw - 2 * 104 * u, bodyRoom = fullH - headH - 34 * u - 84 * u;
+        if (docLayout == null || docFor != bodyW) {
+            for (float size = (hand ? 43 : 37) * u; ; size -= 2 * u) {
+                android.text.TextPaint tp = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
+                tp.setTypeface(face);
+                tp.setTextSize(size);
+                tp.setColor(hand ? 0xFF0E1626 : 0xFF16100C);   // a pen's blue-black, or ribbon ink
+                // The hand's own strokes are hairlines (owner: "too hard to see"): thickened, as a soft pencil pressed hard.
+                // The typewriter face is as thin (owner, 2026-12-11, of a typed medical file: "hard to read"): struck
+                // harder too, as keys on a fresh ribbon.
+                tp.setStyle(Paint.Style.FILL_AND_STROKE); tp.setStrokeWidth(size * (hand ? 0.035f : 0.04f)); tp.setStrokeJoin(Paint.Join.ROUND);
+                docLayout = android.text.StaticLayout.Builder.obtain(docBody, 0, docBody.length(), tp, Math.max(1, (int) bodyW))
+                        .setLineSpacing(0f, hand ? 0.98f : 1.22f).build();
+                if (docLayout.getHeight() <= bodyRoom || size <= 26 * u) break;
+            }
+            docFor = bodyW;
+        }
+        float ph = Math.max(440 * u, Math.min(fullH, headH + 34 * u + docLayout.getHeight() + 110 * u));
+        float cx = w * 0.5f, cy = h * 0.5f + (1f - a) * 46 * u;
+        float l = cx - pw / 2f, t = cy - ph / 2f;
+        Random rnd = new Random(docTitle.hashCode() * 31L + docBody.length());
+        c.save();
+        c.rotate(-1.3f + rnd.nextFloat() * 1.2f + (1f - a) * 2.2f, cx, cy);
+
+        // The sheet's outline: carried in a pocket through a war. Edges nibbled, a corner torn off, a rip in one side.
+        sheet.rewind();
+        float jag = 7 * u, stepX = 44 * u;
+        sheet.moveTo(l + rnd.nextFloat() * jag, t + rnd.nextFloat() * jag);
+        for (float x = l + stepX; x < l + pw - stepX / 2; x += stepX * (0.6f + rnd.nextFloat() * 0.8f))
+            sheet.lineTo(x, t + (rnd.nextFloat() - 0.4f) * jag);
+        sheet.lineTo(l + pw - rnd.nextFloat() * jag, t + rnd.nextFloat() * jag);
+        float torn = (150 + rnd.nextFloat() * 90) * u;   // the bottom right corner is gone
+        for (float y = t + stepX; y < t + ph - torn; y += stepX * (0.6f + rnd.nextFloat() * 0.8f))
+            sheet.lineTo(l + pw - rnd.nextFloat() * jag, y);
+        for (int i = 0; i <= 6; i++) {
+            float f = i / 6f;
+            sheet.lineTo(l + pw - torn * f + (rnd.nextFloat() - 0.5f) * 26 * u, t + ph - torn * (1f - f) + (rnd.nextFloat() - 0.5f) * 26 * u);
+        }
+        for (float x = l + pw - torn - stepX; x > l + stepX / 2; x -= stepX * (0.6f + rnd.nextFloat() * 0.8f))
+            sheet.lineTo(x, t + ph - (rnd.nextFloat() - 0.3f) * jag * 1.6f);
+        sheet.lineTo(l + rnd.nextFloat() * jag, t + ph - rnd.nextFloat() * jag);
+        float rip = t + ph * (0.52f + rnd.nextFloat() * 0.2f);
+        for (float y = t + ph - stepX; y > t + stepX / 2; y -= stepX * (0.6f + rnd.nextFloat() * 0.8f)) {
+            if (Math.abs(y - rip) < stepX * 0.7f) {   // the rip: a thin wedge into the page
+                sheet.lineTo(l + 4 * u, rip + 12 * u); sheet.lineTo(l + (70 + rnd.nextFloat() * 50) * u, rip); sheet.lineTo(l + 3 * u, rip - 10 * u);
+            } else sheet.lineTo(l + rnd.nextFloat() * jag, y);
+        }
+        sheet.close();
+
+        // Its shadow on the concrete, then everything of the paper inside that outline.
+        p.setStyle(Paint.Style.FILL);
+        p.setShader(null);
+        c.save(); c.translate(16 * u, 22 * u);
+        p.setColor(alpha(0xA6000000, a));
+        c.drawPath(sheet, p);
+        c.restore();
+        c.save();
+        c.clipPath(sheet);
+        p.setColor(0xFF000000); p.setShader(new LinearGradient(l, t, l + pw, t + ph, alpha(0xFFDCCFB0, a), alpha(0xFFB9A680, a), Shader.TileMode.CLAMP));
+        c.drawRect(l - 20 * u, t - 20 * u, l + pw + 20 * u, t + ph + 20 * u, p);
+        // Grime worked in from the edges.
+        p.setShader(new RadialGradient(cx, cy, pw * 0.66f, new int[]{0x00402410, 0x00402410, alpha(0x8C402410, a)}, new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
+        c.drawRect(l, t, l + pw, t + ph, p);
+        // Where it got wet: a dark soaked corner, and the tide lines the water left as it dried.
+        float wx = l + pw * (0.08f + rnd.nextFloat() * 0.2f), wy = t + ph * (0.78f + rnd.nextFloat() * 0.2f), wr = (300 + rnd.nextFloat() * 160) * u;
+        p.setShader(new RadialGradient(wx, wy, wr, new int[]{alpha(0x3C352614, a), alpha(0x2C352614, a), alpha(0x55513A1C, a), 0x00513A1C}, new float[]{0f, 0.72f, 0.86f, 1f}, Shader.TileMode.CLAMP));
+        c.drawCircle(wx, wy, wr, p);
+        for (int i = 0; i < 3; i++) {
+            float sx = l + pw * (0.25f + rnd.nextFloat() * 0.7f), sy = t + ph * rnd.nextFloat(), sr = (90 + rnd.nextFloat() * 170) * u;
+            p.setShader(new RadialGradient(sx, sy, sr, new int[]{alpha(0x14604020, a), alpha(0x10604020, a), alpha(0x4A6B4A22, a), 0x006B4A22}, new float[]{0f, 0.8f, 0.92f, 1f}, Shader.TileMode.CLAMP));
+            c.save(); c.scale(1f, 0.72f + rnd.nextFloat() * 0.4f, sx, sy); c.drawCircle(sx, sy, sr, p); c.restore();
+        }
+        // Blood, long dry: a smear near an edge and what flew from it.
+        float bx = l + pw * (0.74f + rnd.nextFloat() * 0.18f), by = t + ph * (0.08f + rnd.nextFloat() * 0.2f), br = (70 + rnd.nextFloat() * 50) * u;
+        p.setShader(new RadialGradient(bx, by, br, new int[]{alpha(0x9A4A0C10, a), alpha(0x664A0C10, a), 0x004A0C10}, new float[]{0f, 0.6f, 1f}, Shader.TileMode.CLAMP));
+        c.save(); c.rotate(rnd.nextFloat() * 180f, bx, by); c.scale(1.7f, 0.7f, bx, by); c.drawCircle(bx, by, br, p); c.restore();
+        p.setShader(null);
+        for (int i = 0; i < 14; i++) {
+            float ang = rnd.nextFloat() * 6.28f, d = br * (0.9f + rnd.nextFloat() * 2.4f);
+            p.setColor(alpha(0x8A4A0C10, a));
+            c.drawCircle(bx + (float) Math.cos(ang) * d, by + (float) Math.sin(ang) * d * 0.7f, (1.5f + rnd.nextFloat() * 6f) * u, p);
+        }
+        // Dirt in the grain.
+        for (int i = 0; i < 90; i++) {
+            p.setColor(alpha(rnd.nextBoolean() ? 0x33402410 : 0x22000000, a));
+            c.drawCircle(l + rnd.nextFloat() * pw, t + rnd.nextFloat() * ph, (0.8f + rnd.nextFloat() * 2.6f) * u, p);
+        }
+        // Folded in four: a dark line where the crease opens, a light one where it catches the lamp.
+        float fy = cy + (rnd.nextFloat() - 0.5f) * 30 * u, fx = cx + (rnd.nextFloat() - 0.5f) * 60 * u;
+        p.setColor(alpha(0x33000000, a)); c.drawRect(l, fy - 1.5f * u, l + pw, fy + 0.5f * u, p);
+        p.setColor(alpha(0x24FFFFFF, a)); c.drawRect(l, fy + 0.5f * u, l + pw, fy + 3 * u, p);
+        p.setColor(alpha(0x26000000, a)); c.drawRect(fx - 1.5f * u, t, fx + 0.5f * u, t + ph, p);
+        p.setColor(alpha(0x1CFFFFFF, a)); c.drawRect(fx + 0.5f * u, t, fx + 3 * u, t + ph, p);
+
+        float pad = 104 * u, tx = l + pad, ty = t + 100 * u, tw = pw - 2 * pad;
+        text.setTextAlign(Paint.Align.LEFT);
+        text.setTypeface(Ui.MEDIUM);
+        text.setLetterSpacing(0.2f);
+        text.setTextSize(21 * u);
+        text.setColor(alpha(0xFF7A1A20, a * 0.9f));
+        c.drawText(docEyebrow.toUpperCase(java.util.Locale.ROOT), tx, ty, text);
+        float top = ty + 30 * u;
+        if (!docTitle.isEmpty()) {
+            text.setTypeface(strong);
+            text.setLetterSpacing(hand ? 0f : 0.02f);
+            float size = (hand ? 54 : 44) * u;
+            text.setTextSize(size);
+            float mw = text.measureText(docTitle);
+            if (mw > tw) text.setTextSize(size * tw / mw);
+            text.setColor(alpha(hand ? 0xFF0E1626 : 0xFF16100C, a));
+            text.setStyle(Paint.Style.FILL_AND_STROKE); text.setStrokeWidth(text.getTextSize() * 0.03f);
+            c.drawText(docTitle, tx, ty + 70 * u, text);
+            text.setStyle(Paint.Style.FILL); text.setStrokeWidth(0f);
+            top = ty + 96 * u;
+        }
+        text.setTypeface(Ui.MEDIUM);
+        p.setColor(alpha(0x662A2018, a));
+        c.drawRect(tx, top, tx + tw, top + 2 * u, p);
+        c.save();
+        c.translate(tx, top + 34 * u);
+        docLayout.getPaint().setAlpha(Math.round(255 * a));
+        docLayout.draw(c);
+        c.restore();
+        c.restore();   // the outline's clip
+
+        // Tape across the two top corners, yellowed.
+        p.setColor(alpha(0xB0CFC08C, a));
+        c.save(); c.rotate(-40f, l + 30 * u, t + 30 * u); c.drawRect(l - 70 * u, t + 6 * u, l + 130 * u, t + 56 * u, p); c.restore();
+        c.save(); c.rotate(40f, l + pw - 30 * u, t + 30 * u); c.drawRect(l + pw - 130 * u, t + 6 * u, l + pw + 70 * u, t + 56 * u, p); c.restore();
+        c.restore();
+    }
+
+    private final Path sheet = new Path();
+
+    /**
+     * A COG tag: not paper, and not a soldier's dog tag (owner, 2026-12-10, with photographs: "They use cog tags").
+     * A Gear's tag is a cog: a broad ring of dull cast metal with eight square teeth, lettered round its band, worn
+     * in pairs on a ball chain through one tooth. Here the pair hangs against the wall: the front one stamped with
+     * the Gear's name over the top of its band and the Coalition's mark of ownership under it, scratched, pitted and
+     * bloodied. Beside it, in the launcher's own hand, who it was and how they fell.
+     */
+    private void tagSheet(Canvas c, float w, float h, float u, float a) {
+        Random rnd = new Random(docTitle.hashCode() * 17L + 5);
+        float r = 318 * u, cx = w * 0.275f, cy = h * 0.56f;
+        long now = SystemClock.uptimeMillis();
+        float t = Ui.still() ? 0f : (now % 100000) / 1000f;
+        // It drops in on its chain and settles to a slow sway from the point the chain leaves the screen.
+        float sway = (1f - a) * 16f + (Ui.still() ? 0f : (float) Math.sin(t * 0.8f) * 1.6f);
+        float px = cx - 40 * u, py = -60 * u;
+        c.save();
+        c.rotate(sway, px, py);
+        c.translate(0, -(1f - a) * 240 * u);
+        if (cogTag.isEmpty()) {
+            // Eight teeth, each a blunt block, on a ring; the hole through its middle makes it a ring (even-odd).
+            for (int k = 0; k < 8; k++) {
+                double base = Math.toRadians(k * 45 - 90);
+                double[] ang = {-22.5, -15.5, -13.0, 13.0, 15.5, 22.5};
+                float[] rad = {0.845f, 0.845f, 1f, 1f, 0.845f, 0.845f};
+                for (int i = 0; i < ang.length; i++) {
+                    double g = base + Math.toRadians(ang[i]);
+                    float x = (float) Math.cos(g) * rad[i], y = (float) Math.sin(g) * rad[i];
+                    if (k == 0 && i == 0) cogTag.moveTo(x, y); else cogTag.lineTo(x, y);
+                }
+            }
+            cogTag.close();
+            cogHole.addCircle(0, 0, 0.47f, Path.Direction.CW);
+        }
+
+        // The second tag of the pair, behind and to the right, turned a little; then the one that is read.
+        for (int pass = 0; pass < 2; pass++) {
+            boolean front = pass == 1;
+            float tx = front ? cx : cx + 250 * u, ty = front ? cy : cy + 54 * u, tr = front ? r : r * 0.94f;
+            float turn = front ? -7f + rnd.nextFloat() * 5f : 19f + rnd.nextFloat() * 8f;
+            // Its tooth with the hole points up along the chain.
+            float hx = tx + (float) Math.sin(Math.toRadians(turn)) * tr * 0.90f, hy = ty - (float) Math.cos(Math.toRadians(turn)) * tr * 0.90f;
+
+            c.save();
+            c.translate(tx, ty); c.rotate(turn); c.scale(tr, tr);
+            p.setStyle(Paint.Style.FILL);
+            p.setPathEffect(new android.graphics.CornerPathEffect(0.035f));
+            // Shadow on the wall: a ring's shadow is a ring. Through the hole the wall is as lit as beside the tag, with
+            // only the crescent the band throws across it (owner, 2026-12-11: "the holes here are shaded": the shadow
+            // was the whole cog, hole and all, with a shade laid over it besides).
+            c.save(); c.translate(0.055f, 0.075f);
+            c.clipOutPath(cogHole);
+            p.setShader(null); p.setColor(alpha(0xB3000000, a));
+            c.drawPath(cogTag, p);
+            c.restore();
+            // The hole through its middle (owner: "cog tags by lore have holes in the center"): nothing of the tag is
+            // drawn there, so the wall, and the tag behind, show through it. (An even-odd path did not cut it on
+            // this renderer; the hole is clipped out instead.)
+            c.save();
+            c.clipOutPath(cogHole);
+            // Cast metal: dull pewter, lighter where the lamp falls.
+            p.setColor(0xFF000000);
+            p.setShader(new LinearGradient(-0.9f, -1f, 0.8f, 1f, new int[]{alpha(front ? 0xFFB4B0AA : 0xFF8C8882, a), alpha(front ? 0xFF7C7873 : 0xFF5E5A56, a), alpha(front ? 0xFF3E3B39 : 0xFF2C2A28, a)},
+                    new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+            c.drawPath(cogTag, p);
+            p.setShader(null);
+            p.setPathEffect(null);
+            c.save();
+            c.clipPath(cogTag);
+            // Pitted in the casting, scratched in the field, dark in the low places.
+            Random wear = new Random(docTitle.hashCode() * 13L + pass);
+            for (int i = 0; i < 150; i++) {
+                double g = wear.nextFloat() * 6.283, d = 0.47 + wear.nextFloat() * 0.53;
+                p.setColor(alpha(wear.nextBoolean() ? 0x38000000 : 0x1EFFFFFF, a));
+                c.drawCircle((float) (Math.cos(g) * d), (float) (Math.sin(g) * d), 0.004f + wear.nextFloat() * 0.012f, p);
+            }
+            p.setStyle(Paint.Style.STROKE);
+            for (int i = 0; i < 34; i++) {
+                float sx = -1f + wear.nextFloat() * 2f, sy = -1f + wear.nextFloat() * 2f, len = 0.08f + wear.nextFloat() * 0.5f, g = -0.7f + wear.nextFloat() * 0.9f;
+                p.setStrokeWidth(0.003f + wear.nextFloat() * 0.005f);
+                p.setColor(alpha(wear.nextBoolean() ? 0x33FFFFFF : 0x40000000, a));
+                c.drawLine(sx, sy, sx + (float) Math.cos(g) * len, sy + (float) Math.sin(g) * len, p);
+            }
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xFF000000);
+            p.setShader(new RadialGradient(0.2f, 0.3f, 1.25f, new int[]{0x00201410, 0x00201410, alpha(0x8C1A1210, a)}, new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+            c.drawRect(-1.1f, -1.1f, 1.1f, 1.1f, p);
+            if (front) {
+                // Old blood across the lower band and the teeth under it.
+                float bx = 0.28f + wear.nextFloat() * 0.3f, by = 0.52f + wear.nextFloat() * 0.2f;
+                p.setShader(new RadialGradient(bx, by, 0.3f, new int[]{alpha(0xB84A0C10, a), alpha(0x704A0C10, a), 0x004A0C10}, new float[]{0f, 0.6f, 1f}, Shader.TileMode.CLAMP));
+                c.save(); c.scale(1.6f, 0.75f, bx, by); c.drawCircle(bx, by, 0.3f, p); c.restore();
+                p.setShader(null);
+                for (int i = 0; i < 10; i++) {
+                    double g = wear.nextFloat() * 6.283, d = 0.22 + wear.nextFloat() * 0.4;
+                    p.setColor(alpha(0x994A0C10, a));
+                    c.drawCircle(bx + (float) (Math.cos(g) * d), by + (float) (Math.sin(g) * d * 0.7), 0.006f + wear.nextFloat() * 0.02f, p);
+                }
+            }
+            p.setShader(null);
+            c.restore();   // the cog's own outline
+            c.restore();   // the hole
+            // The band's raised rims, inner and outer, and the lip of the hole.
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(0.016f); p.setColor(alpha(0x70000000, a));
+            c.drawCircle(0, 0, 0.80f, p); c.drawCircle(0, 0, 0.505f, p);
+            p.setStrokeWidth(0.008f); p.setColor(alpha(0x50FFFFFF, a));
+            c.drawCircle(0.004f, 0.006f, 0.787f, p); c.drawCircle(0.004f, 0.006f, 0.518f, p);
+            p.setStrokeWidth(0.02f); p.setColor(alpha(0x66FFFFFF, a));
+            c.drawArc(-0.47f, -0.47f, 0.47f, 0.47f, 20f, 140f, false, p);
+            p.setColor(alpha(0x8C000000, a));
+            c.drawArc(-0.47f, -0.47f, 0.47f, 0.47f, 200f, 140f, false, p);
+            p.setStyle(Paint.Style.FILL);
+            // The chain's hole in the top tooth.
+            p.setColor(alpha(0xFF0C0A09, a));
+            c.drawCircle(0, -0.90f, 0.045f, p);
+
+            if (front) {
+                // Struck into the band: the name over the top, the Coalition's line under, reading round the ring.
+                text.setTypeface(android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD));
+                text.setTextAlign(Paint.Align.LEFT);
+                String name = (docTitle.isEmpty() ? docEyebrow : docTitle).toUpperCase(java.util.Locale.ROOT);
+                ringText(c, name, 0.595f, 197f, 146f, 0.125f, 0.12f, a);
+                ringText(c, T.t("Property of the Coalition of Ordered Governments").toUpperCase(java.util.Locale.ROOT), 0.735f, 172f, -164f, 0.074f, 0.08f, a);
+            }
+            c.restore();   // the tag's place, turn and size
+
+            // The chain: two strands from the hole up and out of the top of the screen, as a loop round a neck would hang.
+            for (int strand = 0; strand < 2; strand++) {
+                float ex = hx + (strand == 0 ? -230 : 170) * u + (front ? 0 : 120 * u), ey = -40 * u - (py < 0 ? 0 : 0);
+                for (int i = 0; i <= 26; i++) {
+                    float f = i / 26f, kx = hx + (ex - hx) * f * f, ky = hy + (ey - hy) * f;
+                    p.setShader(null); p.setColor(alpha(0xFF0C0A09, a));
+                    c.drawCircle(kx + 2 * u, ky + 3 * u, 8f * u, p);
+                    p.setColor(0xFF000000); p.setShader(new RadialGradient(kx - 2 * u, ky - 2 * u, 10 * u, alpha(front ? 0xFFB9AEA2 : 0xFF8E857C, a), alpha(0xFF4A423D, a), Shader.TileMode.CLAMP));
+                    c.drawCircle(kx, ky, 7f * u, p);
+                }
+            }
+            p.setShader(null);
+            // The split ring through the hole.
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(6 * u); p.setColor(alpha(0xFF8A8078, a));
+            c.drawCircle(hx, hy - 6 * u, 20 * u, p);
+            p.setStrokeWidth(2 * u); p.setColor(alpha(0x66FFFFFF, a));
+            c.drawArc(hx - 20 * u, hy - 26 * u, hx + 20 * u, hy + 14 * u, 200f, 100f, false, p);
+            p.setStyle(Paint.Style.FILL);
+        }
+        c.restore();
+
+        // Beside it: who it was, and how they fell.
+        float left = w * 0.575f, right = w - 100 * u, top = h * 0.30f;
+        float ta = ease((SystemClock.uptimeMillis() - docAt - 260) / 420f);
+        if (Ui.still()) ta = 1f;
+        if (ta < 1f) wallMoving = true;
+        text.setTextAlign(Paint.Align.LEFT);
+        text.setTypeface(Ui.MEDIUM);
+        text.setLetterSpacing(0.24f);
+        text.setTextSize(22 * u);
+        text.setColor(alpha(Ui.ACCENT_TEXT, ta));
+        c.drawText(T.t("COG tag recovered").toUpperCase(java.util.Locale.ROOT), left, top, text);
+        text.setLetterSpacing(0.01f);
+        text.setColor(alpha(Ui.TEXT, ta));
+        String who = docTitle.isEmpty() ? docEyebrow : docTitle;
+        text.setTextSize(66 * u);
+        float nw = text.measureText(who), room = right - left;
+        if (nw > room) text.setTextSize(66 * u * room / nw);
+        c.drawText(who, left + (1f - ta) * 30 * u, top + 86 * u, text);
+        p.setColor(0xFF000000); p.setShader(new LinearGradient(left, 0, right, 0, alpha(0xFF8A5148, ta), 0x00000000, Shader.TileMode.CLAMP));
+        c.drawRect(left, top + 122 * u, right, top + 124 * u, p);
+        p.setShader(null);
+        if (docLayout == null || docFor != room) {
+            for (float size = 40 * u; ; size -= 2 * u) {
+                android.text.TextPaint tp = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
+                tp.setTypeface(Ui.MEDIUM);
+                tp.setTextSize(size);
+                tp.setColor(Ui.SECOND);
+                docLayout = android.text.StaticLayout.Builder.obtain(docBody, 0, docBody.length(), tp, Math.max(1, (int) room))
+                        .setLineSpacing(0f, 1.3f).build();
+                if (docLayout.getHeight() <= h * 0.46f || size <= 24 * u) break;
+            }
+            docFor = room;
+        }
+        c.save();
+        c.translate(left, top + 160 * u);
+        docLayout.getPaint().setAlpha(Math.round(255 * ta));
+        docLayout.draw(c);
+        c.restore();
+        if (!docTitle.isEmpty()) {
+            text.setLetterSpacing(0.2f);
+            text.setTextSize(20 * u);
+            text.setColor(alpha(Ui.MUTED, ta));
+            c.drawText(docEyebrow.toUpperCase(java.util.Locale.ROOT), left, top + 200 * u + docLayout.getHeight() + 30 * u, text);
+        }
+        wallMoving |= !Ui.still();   // the pair sways on its chain
+    }
+
+    private final Path cogTag = new Path(), cogHole = new Path(), arc = new Path();
+
+    /**
+     * Lettering struck round the band, in the tag's own unit space: along a circle of the given radius from the start
+     * angle through the sweep (negative runs it under the ring, left to right, feet outward), as tall as "size" and
+     * closed up to fit the arc.
+     */
+    private void ringText(Canvas c, String s, float radius, float start, float sweep, float size, float spacing, float a) {
+        arc.rewind();
+        arc.addArc(-radius, -radius, radius, radius, start, sweep);
+        float length = (float) (Math.abs(sweep) / 360.0 * 2 * Math.PI * radius);
+        // Text this small in unit space loses its hinting: it is measured and drawn a hundred times larger, scaled down.
+        float k = 100f;
+        c.save();
+        c.scale(1f / k, 1f / k);
+        arc.transform(scaleUp);
+        text.setLetterSpacing(spacing);
+        text.setTextSize(size * k);
+        float tw = text.measureText(s);
+        if (tw > length * k * 0.97f) { text.setTextSize(size * k * length * k * 0.97f / tw); tw = text.measureText(s); }
+        float off = (length * k - tw) / 2f;
+        text.setColor(alpha(0x66FFFFFF, a));
+        c.drawTextOnPath(s, arc, off, size * k * 0.035f + 1.2f, text);
+        text.setColor(alpha(0xFF171311, a));
+        c.drawTextOnPath(s, arc, off, 0f, text);
+        c.restore();
+    }
+
+    private final android.graphics.Matrix scaleUp = new android.graphics.Matrix();
+    { scaleUp.setScale(100f, 100f); }
+
+    private void stamp(Canvas c, String s, float x, float y, float u, float a) {
+        text.setColor(alpha(0x70FFFFFF, a));
+        c.drawText(s, x, y + 2.6f * u, text);
+        text.setColor(alpha(0xFF1C1715, a));
+        c.drawText(s, x, y, text);
+    }
 
     void wallFocus(int tint) {
         if (tint == hotTint) return;
@@ -571,6 +1040,17 @@ final class TopScene extends View {
             mechanism(c, w, h, u, t, since);
             embers(c, w, h, u, t);
             setupPanel(c, w, h, u, since);
+        } else if (tags) {
+            omenWall(c, w, h, u, t, since);
+            p.setColor(0xFF000000); p.setShader(new LinearGradient(w * 0.46f, 0, w * 0.74f, 0, 0x00070606, 0xF0070606, Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, w, h, p);
+            p.setShader(null);
+            embers(c, w, h, u, t);
+            if (docBody != null) page(c, w, h, u);
+            else {
+                omenMark(c, w * 0.30f, h * 0.385f, 214 * u, u, t, since);
+                record(c, w, h, u, since);
+            }
         } else {
             wall(c, w, h, u, t, since);
             // The wall falls back into the dark on the right, where the record is written.
@@ -588,6 +1068,171 @@ final class TopScene extends View {
         p.setColor(0xFF000000); p.setShader(new RadialGradient(w / 2f, h * 0.46f, Math.max(w, h) * 0.72f, new int[]{0x00000000, 0x00000000, 0xC8000000}, new float[]{0f, 0.62f, 1f}, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, w, h, p);
         p.setShader(null);
+    }
+
+    /** The concrete the omen is sprayed on: poured panels with their seams and tie holes, damp below, a work lamp above. */
+    private void omenWall(Canvas c, float w, float h, float u, float t, float since) {
+        float in = ease(since / 0.9f);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xFF000000); p.setShader(new LinearGradient(0, 0, 0, h, 0xFF2C2724, 0xFF120F0E, Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, w, h, p);
+        p.setShader(null);
+        // Panels: a seam every 430 wide and 360 tall, a shade lighter above each seam and darker below it.
+        float pw = 430 * u, ph = 360 * u, ox = -70 * u, oy = -40 * u;
+        for (float y = oy; y < h; y += ph) {
+            p.setColor(0x66000000); c.drawRect(0, y, w, y + 4 * u, p);
+            p.setColor(0x1AFFFFFF); c.drawRect(0, y - 2 * u, w, y, p);
+        }
+        for (float x = ox; x < w; x += pw) {
+            p.setColor(0x66000000); c.drawRect(x, 0, x + 4 * u, h, p);
+            p.setColor(0x16FFFFFF); c.drawRect(x + 4 * u, 0, x + 6 * u, h, p);
+            for (float y = oy; y < h; y += ph) {
+                // Tie holes, two to a panel edge.
+                p.setColor(0x80000000);
+                c.drawCircle(x + 46 * u, y + 52 * u, 7 * u, p);
+                c.drawCircle(x + pw - 46 * u, y + 52 * u, 7 * u, p);
+                c.drawCircle(x + 46 * u, y + ph - 52 * u, 7 * u, p);
+                c.drawCircle(x + pw - 46 * u, y + ph - 52 * u, 7 * u, p);
+            }
+        }
+        // Damp, rising from the floor, and old runs down the face.
+        p.setColor(0xFF000000); p.setShader(new LinearGradient(0, h * 0.62f, 0, h, 0x00000000, 0x8A050404, Shader.TileMode.CLAMP));
+        c.drawRect(0, h * 0.62f, w, h, p);
+        p.setShader(null);
+        Random run = new Random(4107);
+        for (int i = 0; i < 16; i++) {
+            float x = run.nextFloat() * w * 0.7f, top = run.nextFloat() * h * 0.3f, len = (0.25f + run.nextFloat() * 0.5f) * h, wd = (5 + run.nextFloat() * 16) * u;
+            p.setColor(0xFF000000); p.setShader(new LinearGradient(0, top, 0, top + len, 0x1F000000, 0x00000000, Shader.TileMode.CLAMP));
+            c.drawRect(x, top, x + wd, top + len, p);
+        }
+        p.setShader(null);
+        // The lamp: a warm pool on the wall that breathes a little, as a lamp on a tired generator does.
+        float flick = 0.9f + 0.06f * (float) Math.sin(t * 2.3f) + 0.04f * (float) Math.sin(t * 7.1f + 1.3f);
+        p.setColor(0xFF000000);
+        p.setShader(new RadialGradient(w * 0.30f, h * 0.30f, h * 0.78f, new int[]{alpha(0x8CE8B98A, in * flick), alpha(0x3CC08A5A, in * flick), 0x00000000},
+                new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, w, h, p);
+        p.setShader(null);
+    }
+
+    /**
+     * The omen and its ring. The picture is drawn twice: dried and dark, then wet and red up to the level the game is
+     * found to, with a slow swell along the line between them. Runs hang from it, longer the fuller it is.
+     */
+    private void omenMark(Canvas c, float cx, float cy, float r, float u, float t, float since) {
+        Collectibles.Set s = tagRing;
+        int n = s == null ? 0 : s.items.size();
+        float want = n == 0 ? 0f : s.found / (float) n;
+        omenFill = Ui.still() ? want : omenFill + (want - omenFill) * 0.07f;
+        if (Math.abs(want - omenFill) > 0.002f) wallMoving = true; else omenFill = want;
+        if (heroAt != 0 && SystemClock.uptimeMillis() - heroAt < 1400) wallMoving = true;
+        float in = ease((since - 0.2f) / 0.9f);
+        // A found one always shows: the level never sits under the omen's lowest tooth.
+        float fill = (want > 0f ? 0.06f + 0.94f * omenFill : 0f) * ease((since - 0.5f) / 1.4f);
+
+        // Overspray: the red haze a spray can leaves round a stencil.
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xFF000000);
+        p.setShader(new RadialGradient(cx, cy, r * 1.55f, new int[]{alpha(0x66A01C24, in), alpha(0x2A701018, in), 0x00000000}, new float[]{0f, 0.62f, 1f}, Shader.TileMode.CLAMP));
+        c.drawCircle(cx, cy, r * 1.55f, p);
+        p.setShader(null);
+
+        // Runs from the lower teeth: fixed places, each its own length, growing with the level.
+        float[] dx = {-0.52f, -0.21f, 0.08f, 0.33f, 0.61f}, dl = {0.55f, 1f, 0.42f, 0.8f, 0.36f};
+        for (int i = 0; i < dx.length; i++) {
+            float x = cx + dx[i] * r, top = cy + r * (float) Math.sqrt(Math.max(0f, 1f - dx[i] * dx[i])) * 0.93f;
+            float len = r * (0.10f + 0.62f * Math.min(1f, fill * 1.6f)) * dl[i] * in, wd = (5.5f - i % 2 * 1.5f) * u;
+            p.setColor(0xFF000000); p.setShader(new LinearGradient(0, top, 0, top + len, alpha(0xFF7A1218, in), alpha(0xFFA81C24, in), Shader.TileMode.CLAMP));
+            c.drawRoundRect(x - wd, top - 10 * u, x + wd, top + len, wd, wd, p);
+            p.setShader(null);
+            p.setColor(alpha(0xFFC4262E, in));
+            c.drawCircle(x, top + len, wd * 1.35f, p);
+        }
+
+        // Dried: the whole omen, dark.
+        p.setColorFilter(omenDry);
+        Art.omen(c, p, cx, cy, r, Ui.alpha(0xFFB02020, in), 0, 0);
+        p.setColorFilter(null);
+        // Wet: the same picture, red, up to the level; the line between them swells slowly.
+        if (fill > 0f) {
+            float level = cy + r - 2f * r * fill, x0 = cx - r * 1.7f, x1 = cx + r * 1.7f;
+            clip.rewind();
+            clip.moveTo(x0, cy + r * 1.8f);
+            for (int i = 0; i <= 24; i++) {
+                float x = x0 + (x1 - x0) * i / 24f;
+                clip.lineTo(x, level + (float) Math.sin(i * 0.9f + t * 1.4f) * 4.5f * u + (float) Math.sin(i * 0.37f - t * 0.8f) * 3f * u);
+            }
+            clip.lineTo(x1, cy + r * 1.8f);
+            clip.close();
+            c.save();
+            c.clipPath(clip);
+            Art.omen(c, p, cx, cy, r, Ui.alpha(0xFFB02020, in), 0, 0);
+            c.restore();
+        }
+
+        // The ring: one mark for each, clockwise from the top in the game's order, a wider step where the act changes.
+        if (n > 0) {
+            float ringR = r * 1.27f, units = n;
+            for (int i = 0; i < n; i++) if (s.items.get(i).act != s.items.get((i + n - 1) % n).act) units += 1.1f;
+            float step = 360f / units, len = 30 * u, wd = (float) Math.min(13 * u, 2 * Math.PI * ringR / units * 0.56f);
+            float per = Math.min(34f, 760f / n);
+            long sinceHero = heroAt == 0 || Ui.still() ? 100000 : SystemClock.uptimeMillis() - heroAt;
+            float ang = -90f;
+            for (int i = 0; i < n; i++) {
+                Collectibles.Item it = s.items.get(i);
+                if (it.act != s.items.get((i + n - 1) % n).act) ang += step * 1.1f;
+                float a = Math.min(in, Math.max(0f, Math.min(1f, (sinceHero - i * per) / 240f)));
+                if (a > 0f) {
+                    boolean here = s.here(it);
+                    c.save();
+                    c.rotate(ang + 90f, cx, cy);
+                    float top = cy - ringR - len / 2f - (1f - a) * 14 * u;
+                    if (it.found) {
+                        p.setStyle(Paint.Style.FILL);
+                        p.setColor(alpha(here ? 0xFFE0353F : 0xFFB52A35, a));
+                        c.drawRoundRect(cx - wd / 2f, top, cx + wd / 2f, top + len, wd * 0.3f, wd * 0.3f, p);
+                    } else {
+                        p.setStyle(Paint.Style.FILL);
+                        p.setColor(alpha(0xFF2A2220, a));
+                        c.drawRoundRect(cx - wd / 2f, top, cx + wd / 2f, top + len, wd * 0.3f, wd * 0.3f, p);
+                        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(Math.max(1f, 1.6f * u));
+                        p.setColor(alpha(here ? Ui.EMBER : 0xFF5E4E48, a));
+                        c.drawRoundRect(cx - wd / 2f, top, cx + wd / 2f, top + len, wd * 0.3f, wd * 0.3f, p);
+                        p.setStyle(Paint.Style.FILL);
+                    }
+                    if (here) {
+                        p.setColor(alpha(Ui.EMBER, a));
+                        c.drawRect(cx - wd / 2f, top - 9 * u, cx + wd / 2f, top - 5 * u, p);
+                    }
+                    c.restore();
+                }
+                ang += step;
+            }
+        }
+
+        // What to look for next, beneath.
+        float ty = cy + r * 1.27f + 92 * u;
+        float a = ease((since - 0.7f) / 0.6f);
+        if (heroAt != 0 && !Ui.still()) a = Math.min(a, ease((SystemClock.uptimeMillis() - heroAt) / 280f));
+        text.setTextAlign(Paint.Align.CENTER);
+        text.setTypeface(Ui.MEDIUM);
+        text.setLetterSpacing(0.22f);
+        text.setTextSize(22 * u);
+        text.setColor(alpha(Ui.ACCENT_TEXT, a));
+        boolean done = n > 0 && s.found == n;
+        c.drawText((done ? T.t("Complete") : T.t("Next to find")).toUpperCase(java.util.Locale.ROOT), cx, ty, text);
+        text.setLetterSpacing(0.01f);
+        text.setColor(alpha(Ui.TEXT, a));
+        text.setTextSize(46 * u);
+        float most = 900 * u, tw = text.measureText(tagName);
+        if (tw > most) text.setTextSize(46 * u * most / tw);
+        c.drawText(tagName, cx, ty + 58 * u, text);
+        text.setLetterSpacing(0.04f);
+        text.setTextSize(24 * u);
+        text.setColor(alpha(Ui.SECOND, a));
+        tw = text.measureText(tagLine);
+        if (tw > most) text.setTextSize(24 * u * most / tw);
+        c.drawText(tagLine, cx, ty + 100 * u, text);
     }
 
     /** Rows of tags on chains from rails. Unlit ones are shapes in the dark; lit ones carry their game's colour. */
@@ -784,10 +1429,13 @@ final class TopScene extends View {
         text.setTextSize(22 * u);
         text.setColor(alpha(Ui.ACCENT_TEXT, a));
         c.drawText((heroCaption.isEmpty() ? T.t("Latest unlock") : heroCaption).toUpperCase(java.util.Locale.ROOT), cx, ty, text);
-        text.setTypeface(Ui.DISPLAY);
-        text.setLetterSpacing(0.03f);
+        // As on the unlock card: the display face has letters and digits only, and its '!' reads as a '1' ("Freebaird!"
+        // showed "FREEBAIRD1" here, owner, 2026-12-10). A name with anything else in it is set in the plain bold face.
+        boolean plainName = !Ui.locust || !heroName.matches("[A-Za-z0-9 ]*");
+        text.setTypeface(plainName ? Ui.MEDIUM : Ui.DISPLAY);
+        text.setLetterSpacing(plainName ? 0.01f : 0.03f);
         text.setColor(alpha(Ui.TEXT, a));
-        float size = 54 * u;
+        float size = plainName ? 50 * u : 54 * u;
         text.setTextSize(size);
         float most = 760 * u, tw = text.measureText(heroName);
         if (tw > most) text.setTextSize(size * most / tw);
@@ -801,6 +1449,9 @@ final class TopScene extends View {
 
     /** The service record: the count, the score, and a line for each game. */
     private void record(Canvas c, float w, float h, float u, float since) {
+        final boolean tg = tags;
+        final ArrayList<Row> rows = tg ? tagRows : this.rows;
+        final int unlocked = tg ? tagFound : this.unlocked, total = tg ? tagTotal : this.total;
         float left = w * 0.615f, right = w - 90 * u, top = h * 0.17f;
         float a = ease((since - 0.35f) / 0.6f);
         float count = ease((since - 0.45f) / 1.3f);
@@ -809,7 +1460,7 @@ final class TopScene extends View {
         text.setLetterSpacing(0.24f);
         text.setTextSize(22 * u);
         text.setColor(alpha(Ui.ACCENT_TEXT, a));
-        c.drawText(T.t("Service record").toUpperCase(java.util.Locale.ROOT), left, top, text);
+        c.drawText((tg ? T.t("Field recovery") : T.t("Service record")).toUpperCase(java.util.Locale.ROOT), left, top, text);
 
         text.setTypeface(Ui.DISPLAY);
         text.setLetterSpacing(0.02f);
@@ -827,13 +1478,14 @@ final class TopScene extends View {
         text.setLetterSpacing(0.05f);
         text.setTextSize(30 * u);
         text.setColor(alpha(Ui.SECOND, a));
-        c.drawText(T.t("achievements unlocked"), left, top + 246 * u, text);
+        c.drawText(tg ? T.t("collectibles found") : T.t("achievements unlocked"), left, top + 246 * u, text);
         text.setTextAlign(Paint.Align.RIGHT);
         text.setTypeface(Ui.DISPLAY);
         text.setLetterSpacing(0.02f);
-        text.setTextSize(46 * u);
+        text.setTextSize((tg ? 32 : 46) * u);   // "164 TO FIND" is longer than "80 G": smaller, clear of the label
         text.setColor(alpha(Ui.EMBER, a));
-        c.drawText(Math.round(score * count) + " G", right, top + 248 * u, text);
+        c.drawText(tg ? (total - unlocked == 0 ? T.t("All found") : (total - Math.round(unlocked * count)) + " " + T.t("to find")).toUpperCase(java.util.Locale.ROOT)
+                : Math.round(score * count) + " G", right, top + 248 * u, text);
 
         // A hairline, then the games.
         p.setColor(0xFF000000); p.setShader(new LinearGradient(left, 0, right, 0, alpha(0xFF8A5148, a), 0x00000000, Shader.TileMode.CLAMP));

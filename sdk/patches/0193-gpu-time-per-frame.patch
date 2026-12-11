@@ -1,0 +1,174 @@
+Subject: Session report: the GPU's own time per frame from two timestamps a submission
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-10. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: the session report could not tell a GPU-bound minute from a CPU-bound one ("gpu busy %"
+ is Android-only, coarse, and unreadable on some phones). Always on: each submission gets a
+ bottom-of-pipe timestamp when it opens (after the deferred buffer is reset, no pass open) and
+ one when it closes (after EndSubmission has ended its pass and the caches recorded their work).
+ A frame's busy time is the sum of close minus open over its submissions (an opening stamp is
+ written only once earlier queue work is done, so GPU idle gaps are left out); its span is the
+ first open to the last close. Three pools of 64 queries (one per frame in flight), read with
+ availability when the slot comes round again, never waited for. Off when the device lacks
+ graphics timestamps, and while EN_GPU_PROFILE=1 (0118) runs its own marks.
+ "EN gpu time 5 s: frames N (I incomplete), busy median a ms, p95 b ms, max c ms; span median
+ d ms, p95 e ms, max f ms" on the EN frames tick; keys read by the launcher.
+ PC, gow3 title, RTX 4070 Ti SUPER: busy median 6.3-8.5 ms, p95 ~9 ms at 33 ms frames, 0
+ incomplete. Android behaviour not yet checked on a device.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -449,6 +449,127 @@ void EnDrawStagesFrameDone() {
+   for (u64& v : s.ns_frame) v = 0;
+   s.sampled_frame = 0;
+ }
++
++// SDK 0193: the GPU's own time per frame, always on. Each submission gets a timestamp when it
++// opens and one when it closes (outside render passes, after the pass is ended anyway; bottom of
++// pipe, so an opening stamp is written only once earlier work on the queue is done). A frame's
++// busy time is the sum of its submissions' close minus open, which leaves out the gaps where the
++// GPU waited for the CPU; its span is its first open to its last close. One pool per frame in
++// flight, read when its slot comes round again (three frames later, results that are not
++// available yet are skipped, never waited for). Off when the queue has no timestamps or
++// EN_GPU_PROFILE=1 (its own marks) is set.
++struct EnFrameGpu {
++  static constexpr u32 kQueries = 64;  // 32 submissions a frame
++  int on = -1;
++  double period_ms = 0;
++  VkQueryPool pools[3] = {};
++  u32 count[3] = {};
++  u64 frame[3] = {UINT64_MAX, UINT64_MAX, UINT64_MAX};
++  std::vector<u64> results;
++  std::vector<float> busy_ms;  // per frame, in the 5 s window
++  std::vector<float> span_ms;
++  u32 incomplete = 0;
++};
++
++EnFrameGpu& GetEnFrameGpu() {
++  static EnFrameGpu g;
++  return g;
++}
++
++// At a submission's opening (open) or closing (!open), on the command thread, outside a pass.
++void EnFrameGpuStamp(const gpu::vulkan::VulkanDevice* device, DeferredCommandBuffer& commands,
++                     u64 frame, bool open) {
++  EnFrameGpu& g = GetEnFrameGpu();
++  if (g.on < 0) {
++    g.on = 0;
++    const char* profile = std::getenv("EN_GPU_PROFILE");
++    VkPhysicalDeviceProperties properties = {};
++    device->GetVulkanInstance()->GetFunctions().vkGetPhysicalDeviceProperties(
++        device->GetPhysicalDevice(), &properties);
++    if (!(profile && profile[0] == '1') && properties.limits.timestampPeriod > 0 &&
++        properties.limits.timestampComputeAndGraphics) {
++      g.on = 1;
++      g.period_ms = static_cast<double>(properties.limits.timestampPeriod) / 1e6;
++      VkQueryPoolCreateInfo pool_info = {};
++      pool_info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
++      pool_info.queryType = VK_QUERY_TYPE_TIMESTAMP;
++      pool_info.queryCount = EnFrameGpu::kQueries;
++      for (u32 i = 0; i < 3 && g.on; ++i) {
++        if (device->GetFunctions().vkCreateQueryPool(device->GetDevice(), &pool_info, nullptr,
++                                                     &g.pools[i]) != VK_SUCCESS) {
++          g.on = 0;
++        }
++      }
++      g.results.resize(size_t{2} * EnFrameGpu::kQueries);
++    }
++    REXGPU_INFO("EN gpu time: {} (timestamp period {:.1f} ns)", g.on ? "on" : "off",
++                g.period_ms * 1e6);
++  }
++  if (g.on <= 0) return;
++  const u32 slot = static_cast<u32>(frame % 3);
++  if (open && g.frame[slot] != frame) {
++    // The frame that used this slot three frames ago.
++    const u32 n = g.count[slot] & ~1u;
++    if (n >= 2) {
++      const VkResult got = device->GetFunctions().vkGetQueryPoolResults(
++          device->GetDevice(), g.pools[slot], 0, n, sizeof(u64) * 2 * n, g.results.data(),
++          sizeof(u64) * 2, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
++      if (got == VK_SUCCESS || got == VK_NOT_READY) {
++        double busy = 0;
++        u64 first = 0, last = 0;
++        bool whole = true;
++        for (u32 i = 0; i + 1 < n; i += 2) {
++          const u64 a = g.results[2 * i], b = g.results[2 * i + 2];
++          if (!g.results[2 * i + 1] || !g.results[2 * i + 3] || b < a) {
++            whole = false;
++            continue;
++          }
++          busy += static_cast<double>(b - a) * g.period_ms;
++          if (!first) first = a;
++          last = b;
++        }
++        if (whole) {
++          g.busy_ms.push_back(static_cast<float>(busy));
++          g.span_ms.push_back(static_cast<float>(static_cast<double>(last - first) * g.period_ms));
++        } else {
++          ++g.incomplete;
++        }
++      }
++    }
++    g.frame[slot] = frame;
++    g.count[slot] = 0;
++    commands.CmdVkResetQueryPool(g.pools[slot], 0, EnFrameGpu::kQueries);
++  }
++  if (g.frame[slot] != frame) return;  // a closing stamp of a frame whose opening was not stamped
++  // Stamps go in pairs: an opening only with room for its closing, a closing only after an opening.
++  if (open ? g.count[slot] % 2 == 0 && g.count[slot] + 2 <= EnFrameGpu::kQueries
++           : g.count[slot] % 2 == 1) {
++    commands.CmdVkWriteTimestamp(g.pools[slot], g.count[slot]);
++    ++g.count[slot];
++  }
++}
++
++// "EN gpu time 5 s", on the "EN frames" tick. Keys are read by the host's session report.
++void EnFrameGpuLog5s() {
++  EnFrameGpu& g = GetEnFrameGpu();
++  if (g.on <= 0) return;
++  if (!g.busy_ms.empty()) {
++    auto stats = [](std::vector<float>& v) {
++      std::sort(v.begin(), v.end());
++      const size_t n = v.size();
++      return std::format("median {:.1f} ms, p95 {:.1f} ms, max {:.1f} ms", v[n / 2],
++                         v[std::min(n - 1, n * 95 / 100)], v[n - 1]);
++    };
++    const size_t frames = g.busy_ms.size();
++    const std::string busy = stats(g.busy_ms);
++    const std::string span = stats(g.span_ms);
++    REXGPU_INFO("EN gpu time 5 s: frames {} ({} incomplete), busy {}; span {}", frames,
++                g.incomplete, busy, span);
++  }
++  g.busy_ms.clear();
++  g.span_ms.clear();
++  g.incomplete = 0;
++}
+ }  // namespace
+ 
+ namespace {
+@@ -3390,6 +3511,7 @@ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32
+         en_frame_us.clear();
+         en_frames_cinematic = 0;
+         EnDeviceStatsTick();  // SDK 0191
++        EnFrameGpuLog5s();    // SDK 0193
+       }
+     }
+     rex::perf::FrameEvents& events = rex::perf::GetFrameEvents();
+@@ -8910,6 +9032,7 @@ bool VulkanCommandProcessor::BeginSubmission(bool is_guest_command) {
+     texture_cache_->BeginSubmission(GetCurrentSubmission());
+     // SDK 0118: the time between two submissions is not GPU work.
+     EnGpuMark(0);
++    EnFrameGpuStamp(GetVulkanDevice(), deferred_command_buffer_, frame_current_, true);  // SDK 0193
+   }
+ 
+   if (is_opening_frame) {
+@@ -9125,6 +9248,9 @@ bool VulkanCommandProcessor::EndSubmission(bool is_swap) {
+ 
+     uniform_buffer_pool_->FlushWrites();
+ 
++    // SDK 0193: the submission's closing stamp, after its pass is ended and its work recorded.
++    EnFrameGpuStamp(GetVulkanDevice(), deferred_command_buffer_, frame_current_, false);
++
+     if (!sparse_memory_binds_.empty()) {
+       sparse_buffer_bind_infos_temp_.clear();
+       sparse_buffer_bind_infos_temp_.reserve(sparse_buffer_binds_.size());

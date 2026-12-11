@@ -1,0 +1,147 @@
+Subject: Session report: where the "draws" time goes, by sampled IssueDraw stages
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-10. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: 47-70% of the session reports' worst-moment time was filed as "draws" with no detail.
+ The HITCH line's "draws" is measured around the whole of IssueDraw, so it includes pipeline
+ creation, texture loads, memory uploads and render pass changes made inside draws. With
+ EN_DRAW_PROFILE unset, the existing stage marks (0166/0167) now time one draw in 32 (always on;
+ the other draws cost a counter and a bool test per mark). Two lines, keys read by the launcher:
+ "EN draw stages 5 s: sampled N draws (1 in 32), us per draw: setup .. prim .. misc .. tex .. rt
+ .. pipe .. dyn .. bind .. diag .. vbuf .. mem .. pass .. rec .. | total .." on the EN work tick,
+ and after every HITCH line "EN hitch draws <frame> ms: sampled S of D draws, estimated ms: setup
+ x, prim x, ..., rec x" (the frame's sampled stage time scaled to all its draws). HITCH itself
+ is unchanged. EN_DRAW_PROFILE=1 keeps its every-draw line as before.
+ PC, gow3 title: ~1.1 us per draw sampled (1,830 a window); hitch frames of 34 ms show the draw
+ stages at under 1 ms, the frame being the game's own waits.
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -386,6 +386,69 @@ void EnDeviceStatsTick() {
+               cpu, busiest, process, thermal, headroom, battery, s.output_width, s.output_height,
+               s.scale_x, s.scale_y);
+ }
++
++// SDK 0192: where the "draws" time goes, always on, by sampling. The stages of IssueDraw marked
++// for EN_DRAW_PROFILE (0166/0167) are timed on one draw in 32 when that switch is unset (every
++// draw when it is set, with its own 5 s line as before). The other draws cost a counter and a
++// bool test per mark. "draws" in the HITCH line is measured around the whole of IssueDraw, so it
++// includes pipeline creation (pipe), texture loads (tex), memory uploads (vbuf, mem) and render
++// pass changes (pass) made inside draws; these lines split it.
++constexpr u32 kEnDsEvery = 32;
++constexpr int kEnDsStages = 13;
++constexpr const char* kEnDsNames[kEnDsStages] = {"setup", "prim", "misc", "tex", "rt",
++                                                 "pipe",  "dyn",  "bind", "diag", "vbuf",
++                                                 "mem",   "pass", "rec"};
++struct EnDrawStages {
++  u64 ns_5s[kEnDsStages] = {};
++  u64 ns_frame[kEnDsStages] = {};
++  u64 sampled_5s = 0;
++  u64 sampled_frame = 0;
++};
++
++EnDrawStages& GetEnDrawStages() {
++  static EnDrawStages stages;
++  return stages;
++}
++
++// "EN draw stages 5 s", on the "EN work" tick. Keys are read by the host's session report.
++void EnDrawStagesLog5s() {
++  EnDrawStages& s = GetEnDrawStages();
++  if (s.sampled_5s) {
++    const double n = static_cast<double>(s.sampled_5s);
++    std::string parts;
++    u64 total = 0;
++    for (int i = 0; i < kEnDsStages; ++i) {
++      parts += std::format("{} {:.2f} ", kEnDsNames[i], s.ns_5s[i] / n / 1000.0);
++      total += s.ns_5s[i];
++    }
++    REXGPU_INFO("EN draw stages 5 s: sampled {} draws (1 in {}), us per draw: {}| total {:.2f}",
++                s.sampled_5s, kEnDsEvery, parts, total / n / 1000.0);
++  }
++  for (u64& v : s.ns_5s) v = 0;
++  s.sampled_5s = 0;
++}
++
++// After a HITCH line: the frame's draw time by stage, estimated from its sampled draws.
++void EnDrawStagesLogHitch(u64 frame_ms, u64 draws) {
++  EnDrawStages& s = GetEnDrawStages();
++  if (!s.sampled_frame) {
++    REXGPU_INFO("EN hitch draws {} ms: sampled 0 of {} draws", frame_ms, draws);
++    return;
++  }
++  const double scale = static_cast<double>(draws) / static_cast<double>(s.sampled_frame) / 1e6;
++  std::string parts;
++  for (int i = 0; i < kEnDsStages; ++i) {
++    parts += std::format("{}{} {:.1f}", i ? ", " : "", kEnDsNames[i], s.ns_frame[i] * scale);
++  }
++  REXGPU_INFO("EN hitch draws {} ms: sampled {} of {} draws, estimated ms: {}", frame_ms,
++              s.sampled_frame, draws, parts);
++}
++
++void EnDrawStagesFrameDone() {
++  EnDrawStages& s = GetEnDrawStages();
++  for (u64& v : s.ns_frame) v = 0;
++  s.sampled_frame = 0;
++}
+ }  // namespace
+ 
+ namespace {
+@@ -3398,6 +3461,7 @@ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32
+         w_shaders = w_pipelines = w_queued = w_textures = w_created = w_reads = w_read_bytes = 0;
+         w_submissions = w_resolve_px = w_texture_px = 0;
+         w_tex_resolved = w_tex_resolved_px = 0;
++        EnDrawStagesLog5s();  // SDK 0192
+       }
+     }
+     const i32 threshold = GetVulkanSettings().hitch_log_ms.Get();
+@@ -3418,8 +3482,10 @@ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32
+             upload_us / 1000, created, create_us / 1000, guest_waits, guest_wait_us / 1000,
+             swap_us / 1000, memory_calls, memory_call_us / 1000, draws, draw_us / 1000, copies,
+             copy_us / 1000, submissions, submission_us / 1000, gpu_wait_us / 1000, render_passes, transfers, uploads_hoisted);
++        EnDrawStagesLogHitch(static_cast<u64>(frame_ms), draws);  // SDK 0192
+       }
+     }
++    EnDrawStagesFrameDone();  // SDK 0192
+     last_present = now;
+   }
+ 
+@@ -5035,17 +5101,34 @@ std::chrono::steady_clock::time_point g_en_dp_last;
+ u64 g_en_dp_ns[13] = {};
+ u64 g_en_dp_draws = 0;
+ std::chrono::steady_clock::time_point g_en_dp_logged = std::chrono::steady_clock::now();
++// SDK 0192: with EN_DRAW_PROFILE unset, one draw in kEnDsEvery is timed for "EN draw stages".
++u32 g_en_ds_counter = 0;
++bool g_en_dp_active = false;
+ inline void EnDpStart() {
+-  if (!g_en_dp_on) return;
++  g_en_dp_active = g_en_dp_on || ++g_en_ds_counter % kEnDsEvery == 0;
++  if (!g_en_dp_active) return;
+   g_en_dp_last = std::chrono::steady_clock::now();
+-  ++g_en_dp_draws;
++  if (g_en_dp_on) {
++    ++g_en_dp_draws;
++  } else {
++    EnDrawStages& s = GetEnDrawStages();
++    ++s.sampled_5s;
++    ++s.sampled_frame;
++  }
+ }
+ inline void EnDpMark(int stage) {
+-  if (!g_en_dp_on) return;
++  if (!g_en_dp_active) return;
+   const auto now = std::chrono::steady_clock::now();
+-  g_en_dp_ns[stage] += static_cast<u64>(
++  const u64 ns = static_cast<u64>(
+       std::chrono::duration_cast<std::chrono::nanoseconds>(now - g_en_dp_last).count());
+   g_en_dp_last = now;
++  if (!g_en_dp_on) {
++    EnDrawStages& s = GetEnDrawStages();
++    s.ns_5s[stage] += ns;
++    s.ns_frame[stage] += ns;
++    return;
++  }
++  g_en_dp_ns[stage] += ns;
+   if (stage == 12 && now - g_en_dp_logged >= std::chrono::seconds(5)) {
+     const double n = g_en_dp_draws ? static_cast<double>(g_en_dp_draws) : 1.0;
+     u64 total = 0;

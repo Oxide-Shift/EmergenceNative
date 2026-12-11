@@ -198,6 +198,8 @@ void ApplyHashFixups(rex::kernel::TitleRuntime& title, const std::string& path) 
 
 }  // namespace
 
+extern "C" void en_gow2_start_tracker();  // tracker.cpp
+
 class Gow2App : public rex::app::TitleApp {
  public:
   Gow2App() : TitleApp("gow2", kPPCImageConfig) {}
@@ -308,6 +310,7 @@ class Gow2App : public rex::app::TitleApp {
       }
     }
     // No downloadable content is installed for Gears 2 (owner's decision, 2026-11-29).
+    en_gow2_start_tracker();  // tracker.cpp: collectibles.json and status.json for the launcher
     return TitleApp::OnTitleLaunch(title);
   }
 };

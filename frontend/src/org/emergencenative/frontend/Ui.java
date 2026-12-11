@@ -123,7 +123,9 @@ final class Ui {
 
     /** Punctuation the Locust face has no drawing for (it leaves a gap): set in the plain face inside display text. */
     static boolean plain(char ch) {
-        return locust && (ch == '.' || ch == ',' || ch == '…' || ch == '\'' || ch == '’' || ch == '¡' || ch == '¿' || ch == '«' || ch == '»'
+        // Also characters it draws as something else: its '!' looks like a '1' ("Free Baird!" read "FREEBAIRD1",
+        // owner, 2026-12-10); ':', '/' and '-' were found missing earlier.
+        return locust && (ch == '!' || ch == ':' || ch == '/' || ch == '-' || ch == '&' || ch == '"' || ch == '(' || ch == ')' || ch == '.' || ch == ',' || ch == '…' || ch == '\'' || ch == '’' || ch == '¡' || ch == '¿' || ch == '«' || ch == '»'
                 || ch == '—' || ch == '–' || ch == '“' || ch == '”' || ch == '„' || ch == ' ');
     }
 

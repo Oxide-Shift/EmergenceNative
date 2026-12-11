@@ -25,6 +25,10 @@ final class SessionPanel extends FrameLayout {
         default void testUnlock() { resume(); }
         /** "Report a problem" for this game, or null where the panel cannot open it (then Settings shows instead). */
         default Runnable report() { return null; }
+        /** Gyro aim changed in the panel (already saved): hand it to the running game. Null-safe default: nothing to tell. */
+        default void gyro(String mode, float gain) {}
+        /** Whether the panel offers the gyro row (a running game on a device with a gyroscope). */
+        default boolean gyroRow() { return false; }
     }
 
     /** Test tools in the panel (the "Test achievement card" row). Off for public releases. */
@@ -76,7 +80,8 @@ final class SessionPanel extends FrameLayout {
         // the line under them. Everything is scaled by one factor so the last row never reaches the button hints
         // below the panel on a short screen (a handheld's upper screen in landscape). The room left is what the
         // overlay keeps for its own edges, the status line and the hints.
-        int rows = 5 + (TEST_TOOLS ? 1 : 0);   // Return, Brightness, Volume, Achievements/Settings, End session
+        boolean gyro = host.gyroRow() && org.libsdl.app.GyroAim.available(c);
+        int rows = 5 + (gyro ? 1 : 0) + (TEST_TOOLS ? 1 : 0);   // Return, Brightness, Volume, (Gyro), Achievements/Settings, End session
         // The height this panel really has once it is laid out (any screen, one or two of them); before that, an
         // estimate from the screen. onSizeChanged builds the rows again when the real height is known.
         float room = builtFor > 0 ? builtFor / getResources().getDisplayMetrics().density
@@ -90,6 +95,8 @@ final class SessionPanel extends FrameLayout {
         Kit.add(p, new BrightnessBar(c), -1, Ui.dp(row), gap);
         // And its volume, the same way (media stream: the game's sound).
         Kit.add(p, new BrightnessBar(c, true), -1, Ui.dp(row), gap);
+        // Gyro aim, tuned while playing: mode and sensitivity, live on Return (owner, 2026-12-09).
+        if (gyro) Kit.add(p, new GyroBar(c, host::gyro), -1, Ui.dp(row), gap);
         // Achievements and Settings side by side: one row for two.
         LinearLayout pair = new LinearLayout(c);
         pair.setClipChildren(false);
@@ -149,8 +156,18 @@ final class SessionPanel extends FrameLayout {
         b.setMaxLines(1);
         b.setHorizontallyScrolling(false);
         b.setEllipsize(null);
-        int max = Math.max(9, Math.round(b.getTextSize() / b.getResources().getDisplayMetrics().scaledDensity));
-        b.setAutoSizeTextTypeUniformWithConfiguration(Math.min(9, max), max, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        // Measured by hand once laid out: Android's auto-size still cut "REPORT A PROBLEM" to "REPORT A" in the shorter
+        // rows the gyro bar brings (2026-12-09). The label as drawn (capitals) must fit the button's inside width.
+        final float full = b.getTextSize();
+        b.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> {
+            if (r - l == or - ol) return;
+            CharSequence s = b.getTransformationMethod() != null ? b.getTransformationMethod().getTransformation(b.getText(), b) : b.getText();
+            float room = (r - l) - b.getTotalPaddingLeft() - b.getTotalPaddingRight() - Ui.dpf(4);
+            b.getPaint().setTextSize(full);
+            float need = b.getPaint().measureText(s, 0, s.length());
+            float size = need <= room || room <= 0 ? full : Math.max(Ui.dpf(9), full * room / need);
+            if (Math.abs(size - b.getTextSize()) > 0.5f) b.post(() -> b.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size));
+        });
     }
 
     private static TextView fit(TextView b, float k) {

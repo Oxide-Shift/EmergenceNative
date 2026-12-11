@@ -46,8 +46,10 @@ public final class MainActivity extends Activity {
     private View blackTop, dimView;
     private Deck deck;
     private final ArrayList<Screens.Screen> stack = new ArrayList<>();
-    private final View[] tabs = new View[4];
-    private final TextView[] tabLabels = new TextView[4];
+    /** The sections, in the order of the bar. */
+    static final int TAB_LIBRARY = 0, TAB_ACHIEVEMENTS = 1, TAB_COLLECTIBLES = 2, TAB_STORAGE = 3, TAB_SETTINGS = 4;
+    private final View[] tabs = new View[5];
+    private final TextView[] tabLabels = new TextView[5];
     /** The count on the Settings tab when updates are waiting (owner, 2026-12-04: "it should be mega obvious"). */
     private TextView updateBadge;
 
@@ -97,7 +99,7 @@ public final class MainActivity extends Activity {
         int n = games.demo != null ? 0 : Packs.waiting(this);
         updateBadge.setText(String.valueOf(n));
         updateBadge.setVisibility(n > 0 ? View.VISIBLE : View.GONE);
-        if (tabs[3] != null) tabs[3].setContentDescription(T.t("Settings") + (n > 0 ? ", " + n + " " + T.t("updates ready") : ""));
+        if (tabs[TAB_SETTINGS] != null) tabs[TAB_SETTINGS].setContentDescription(T.t("Settings") + (n > 0 ? ", " + n + " " + T.t("updates ready") : ""));
     }
     private int tab;
     private boolean resumedOnce, dimmed;
@@ -365,8 +367,8 @@ public final class MainActivity extends Activity {
         nav.setOrientation(wide ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         nav.setBackgroundColor(0xFF0E0C0C);
         nav.setGravity(wide ? Gravity.CENTER_HORIZONTAL : Gravity.CENTER);
-        String[] names = {T.t("Library"), T.t("Achievements"), T.t("Storage"), T.t("Settings")};
-        String[] glyphs = {Art.LIBRARY, Art.TROPHY, Art.STORAGE, Art.SETTINGS};
+        String[] names = {T.t("Library"), T.t("Achievements"), T.t("Collectibles"), T.t("Storage"), T.t("Settings")};
+        String[] glyphs = {Art.LIBRARY, Art.TROPHY, Art.TAG, Art.STORAGE, Art.SETTINGS};
         // A phone held sideways is about 410 dp tall: the full rail (about 470 dp) put the music switch off the
         // bottom of the screen. Short screens get a tighter rail with every control on it.
         final boolean shortRail = wide && ui.getResources().getConfiguration().screenHeightDp < 500;
@@ -395,7 +397,7 @@ public final class MainActivity extends Activity {
             t.setGravity(Gravity.CENTER);
             item.addView(t, wide ? new LinearLayout.LayoutParams(-1, -2) : new LinearLayout.LayoutParams(-2, -2));
             item.setContentDescription(names[i]);
-            if (i == 3) {
+            if (i == TAB_SETTINGS) {
                 // Updates waiting: a blood-red count beside the Settings tab, seen from every top-level screen.
                 updateBadge = Ui.medium(ui, "", 12, 0xFFFFF4E6);
                 updateBadge.setGravity(Gravity.CENTER);
@@ -877,8 +879,8 @@ public final class MainActivity extends Activity {
         if (!quietTab) { if (topScene != null && topScene.willTear(index)) UiFeedback.tore(this); else UiFeedback.tabbed(this); }
         stack.clear();
         host.removeAllViews();
-        Screens.Screen s = index == 0 ? new Screens.Library(this) : index == 1 ? new AchievementsHub(this)
-                : index == 2 ? new Screens.Storage(this) : new Screens.Settings(this);
+        Screens.Screen s = index == TAB_LIBRARY ? new Screens.Library(this) : index == TAB_ACHIEVEMENTS ? new AchievementsHub(this)
+                : index == TAB_COLLECTIBLES ? new CollectiblesHub(this) : index == TAB_STORAGE ? new Screens.Storage(this) : new Screens.Settings(this);
         show(s, forward);
     }
 
@@ -886,6 +888,26 @@ public final class MainActivity extends Activity {
 
     /** Achievements: the game under the cursor (null = none), for the wall on the upper screen. */
     void achievementGame(Games.Game g) { if (topScene != null) topScene.wallFocus(g == null ? 0 : g.tint); }
+
+    /** Collectibles: the game under the cursor (null = none): its tags brighten, and its next one hangs on the chain. */
+    void collectibleGame(Games.Game g) { if (topScene != null) { topScene.wallFocus(g == null ? 0 : g.tint); topScene.tagHero(g); } }
+
+    /**
+     * A found collectible's text. With two screens it is a page on the upper one and stays there (true) until closed
+     * or another is opened; with one screen it is a sheet in the dialog layer (false).
+     */
+    boolean readCollectible(Collectibles.Item it, CollectibleLore.Entry e) {
+        if (topScene != null) {
+            topScene.document(it.name + (it.chapterName.isEmpty() ? "" : "  ·  " + it.chapterName), e.title, e.body, CollectiblePage.kind(it, e));
+            return true;
+        }
+        View[] shut = new View[1];
+        int roomDp = ui.getResources().getConfiguration().screenHeightDp - 250;
+        dialog(CollectiblePage.sheet(ui, it, e, roomDp, this::closeDialog, shut), shut[0]);
+        return false;
+    }
+
+    void closeCollectible() { if (topScene != null) topScene.document(null, null, null); }
 
     /** Achievements: the one under the cursor inside a game, to hang on the chain above; null = the latest unlock. */
     void achievementFocus(Games.Game g, Achievements.Item it) {
@@ -914,16 +936,18 @@ public final class MainActivity extends Activity {
         switch (name) {
             case "game": go(new Screens.GameOptions(this, selected)); break;
             case "setup": go(new Screens.Setup(this, selected)); break;
-            case "storage": tab(2); break;
-            case "saves": tab(2); go(new SavesScreen(this)); break;
+            case "storage": tab(TAB_STORAGE); break;
+            case "saves": tab(TAB_STORAGE); go(new SavesScreen(this)); break;
             case "tour": break;
             case "unlock": root.postDelayed(this::previewUnlock, 900); break;
-            case "updates": tab(3); go(new UpdatesScreen(this)); break;
-            case "settings": tab(3); break;
+            case "updates": tab(TAB_SETTINGS); go(new UpdatesScreen(this)); break;
+            case "settings": tab(TAB_SETTINGS); break;
             // Preview aid: the driver list or the download list, once the update list has been read.
-            case "driver": tab(3); Packs.check(this, true, () -> Screens.driverDialog(this)); break;
-            case "drivers": tab(3); Packs.check(this, true, () -> Screens.driverOffers(this)); break;
-            case "hub": tab(1); break;
+            case "driver": tab(TAB_SETTINGS); Packs.check(this, true, () -> Screens.driverDialog(this)); break;
+            case "drivers": tab(TAB_SETTINGS); Packs.check(this, true, () -> Screens.driverOffers(this)); break;
+            case "hub": tab(TAB_ACHIEVEMENTS); break;
+            case "tags": tab(TAB_COLLECTIBLES); break;
+            case "exit": root.postDelayed(this::exitPrompt, 900); break;
             case "crash": go(new Screens.GameOptions(this, selected)); Screens.crashDialog(this, selected); break;
             case "perf": Screens.perfPreview(this); break;
             case "report": PlayerReport.open(this, selected.id); break;
@@ -958,7 +982,7 @@ public final class MainActivity extends Activity {
             case "tu-step": root.postDelayed(() -> TitleUpdateFlow.afterFolder(this, selected, null), 900); break;
             case "tu-later": root.postDelayed(() -> TitleUpdateFlow.addLater(this, selected), 900); break;
             case "achievements": go(new AchievementsScreen(this, selected)); break;
-            case "collectibles": tab(1); go(new CollectiblesScreen(this, selected)); break;
+            case "collectibles": tab(TAB_COLLECTIBLES); go(new CollectiblesScreen(this, selected)); break;
             default: break;
         }
     }
@@ -1026,12 +1050,45 @@ public final class MainActivity extends Activity {
         if (tour != null) { tour.back(); return true; }
         if (stack.size() <= 1) {
             if (tab != 0) { tab(0); return true; }
-            return false;
+            exitPrompt();
+            return true;
         }
         stack.remove(stack.size() - 1);
         Screens.Screen prev = stack.remove(stack.size() - 1);
         show(prev.fresh(), false);
         return true;
+    }
+
+    /**
+     * "Exit Emergence Native?" (owner, 2026-12-10): asked on the controller's Home/Guide button where the device
+     * hands it to apps, and on B or Back when there is nowhere left to go back to. A is Yes, B is No. Android gives
+     * the system Home button to no app, so a device whose Home is that one leaves without being asked.
+     */
+    void exitPrompt() {
+        if (dimmed || tour != null || opening != null || dialogs == null || dialogs.getChildCount() > 0 || isFinishing()) return;
+        LinearLayout panel = Screens.panel(this, null, T.t("Exit Emergence Native"), null);
+        // The heading face has no question mark (it drew "EXIT EMERGENCE NATIVE"): the mark is set beside the title in
+        // the plain heavy face, at the title's own height.
+        View title = panel.getChildAt(0);
+        panel.removeViewAt(0);
+        LinearLayout ask = new LinearLayout(ui);
+        ask.setGravity(Gravity.CENTER_VERTICAL);
+        ask.addView(title, new LinearLayout.LayoutParams(-2, -2));
+        TextView mark = Ui.medium(ui, "?", Ui.locust ? 27 : 24, Ui.TEXT);
+        mark.setIncludeFontPadding(false);
+        mark.setPadding(Ui.dp(4), 0, 0, 0);
+        ask.addView(mark);
+        panel.addView(ask, 0);
+        LinearLayout row = new LinearLayout(ui);
+        row.setClipChildren(false);
+        View yes = Kit.button(ui, T.t("Yes"), Plate.PRIMARY, v -> { closeDialog(); Journal.note("exit", "chosen by the player"); finishAndRemoveTask(); });
+        View no = Kit.button(ui, T.t("No"), Plate.SECONDARY, v -> closeDialog());
+        LinearLayout.LayoutParams yp = new LinearLayout.LayoutParams(0, Ui.dp(58), 1), np = new LinearLayout.LayoutParams(0, Ui.dp(58), 1);
+        np.leftMargin = Ui.dp(12);
+        row.addView(Kit.keyed(yes, "A"), yp);
+        row.addView(Kit.keyed(no, "B"), np);
+        Kit.add(panel, row, -1, -2, 20);
+        dialog(panel, yes);
     }
 
     private View splashOver;
@@ -1626,6 +1683,8 @@ public final class MainActivity extends Activity {
         }
         resumedOnce = true;
         // A crash from last time waits here for the player's answer; never on top of demo data or another dialog.
+        // A game that crashed while this launcher stayed alive is looked for now, so it is offered too.
+        if (games.demo == null) reports.lookForExits();
         if (games.demo == null) root.postDelayed(() -> {
             if (!isFinishing() && !dimmed && tour == null && dialogs.getChildCount() == 0
                     && Prefs.get(this).getBoolean(Prefs.TOUR_DONE, false)) {
@@ -1832,12 +1891,12 @@ public final class MainActivity extends Activity {
         tour.add(needs).add(files).add(depot).add(cargo)
                 .add(new Tour.Step(T.t("Never Leave a Gear Behind"),
                         T.t("Storage holds your saves for every game. Choose or create a backup folder and your saves are copied there by themselves; your profile and achievement progress are kept beside them.\n\nNo backup folder yet? Make a new one in the picker with its new-folder button, then use it.\n\nSaves also move in and out, to and from other Xbox 360 emulators."))
-                        .at(2).offer(T.t("Choose or create a backup folder"), () -> pickTree(tree -> backupFolderChosen(tree, null)))
+                        .at(TAB_STORAGE).offer(T.t("Choose or create a backup folder"), () -> pickTree(tree -> backupFolderChosen(tree, null)))
                         // Picked: say where, and the button becomes Confirm (owner, 2026-12-06)
                         .chosen(() -> Saves.tree(this) == null ? null : Saves.treeName(this), T.t("Confirm")))
                 .add(new Tour.Step(T.t("Raven Standing By"),
                         T.t("Games, the engine and the graphics driver update inside this app, under Settings > Updates. One button brings everything up to date, and any part can go back to the version before.\n\nEvery download is checked against Emergence Native's own signature first."))
-                        .at(3))
+                        .at(TAB_SETTINGS))
                 .add(quickKeys)
                 .add(new Tour.Step(T.t("Azura Clearance"),
                         T.t("Change brightness from inside a game, without leaving it. Android asks once: press below, switch it on for Emergence Native, then come back. You can skip this and still play."))
@@ -2042,6 +2101,11 @@ public final class MainActivity extends Activity {
                 }
                 return null;
             }
+        }
+        // Home/Guide, where the device hands it to apps: ask before leaving (A yes, B no); again takes the question away.
+        if (code == KeyEvent.KEYCODE_BUTTON_MODE) {
+            if (e.getAction() == KeyEvent.ACTION_UP) exitPrompt();
+            return null;
         }
         if (code == KeyEvent.KEYCODE_BUTTON_B || code == KeyEvent.KEYCODE_ESCAPE) {
             if (e.getAction() == KeyEvent.ACTION_UP && back()) { UiFeedback.wentBack(this, e.getDeviceId()); return null; }

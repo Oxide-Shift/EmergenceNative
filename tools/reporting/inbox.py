@@ -168,7 +168,8 @@ SESSION_KEEP_DAYS = 180
 MAX_SESSIONS = 200000
 SHADER_KEY = re.compile(r"[0-9A-F]{16}:[0-9A-F]{16}:[0-9]{1,2}")
 SESSION_FACTS = {"minutes_played", "startup_ms", "slow_frames", "device_lost", "set", "runtime", "graphics",
-                 "test_options", "soc", "gpu", "ram_mib", "android", "cinematic_switches", "suspends"}
+                 "test_options", "soc", "gpu", "ram_mib", "android", "cinematic_switches", "suspends",
+                 "output_w", "output_h", "scale_x", "scale_y"}   # the last four since launcher 0.6.3
 HASH = re.compile(r"[0-9A-F]{16}")
 BASE64 = re.compile(r"[A-Za-z0-9+/]*={0,2}")
 
@@ -192,7 +193,7 @@ def validate_session(r):
     if not isinstance(r["minutes"], list) or len(r["minutes"]) > 240:
         raise ValueError("minutes")
     for m in r["minutes"]:
-        if not isinstance(m, dict) or len(m) > 16:
+        if not isinstance(m, dict) or len(m) > 48:   # 16 until launcher 0.6.3 added the ms_<part> sums and the device facts
             raise ValueError("minute")
         for key, item in m.items():
             _text(key, 32, "minute", WORD)
@@ -208,8 +209,19 @@ def validate_session(r):
     if not isinstance(r["worst"], list) or len(r["worst"]) > 5:
         raise ValueError("worst")
     for w in r["worst"]:
-        if not isinstance(w, dict) or set(w) != {"at_s", "ms", "draws", "passes", "cause", "place"}:
+        # "parts" since launcher 0.6.3: the ms of every timed part of that frame, not only the largest ("cause").
+        if not isinstance(w, dict) or set(w) - {"parts"} != {"at_s", "ms", "draws", "passes", "cause", "place"}:
             raise ValueError("worst")
+        if "parts" in w:
+            if not isinstance(w["parts"], dict) or len(w["parts"]) > 48:
+                raise ValueError("parts")
+            for key, item in w["parts"].items():
+                _text(key, 32, "parts", re.compile(r"[a-z_]{1,32}"))
+                if type(item) is float:   # the draw stages (draw_<stage>) are estimates in tenths of a ms
+                    if not 0 <= item <= 10**7:
+                        raise ValueError("parts")
+                else:
+                    _number(item, 0, 10**7, "parts")
         for key in ("at_s", "ms", "draws", "passes"):
             _number(w[key], 0, 10**7, "worst")
         _text(w["cause"], 32, "cause", re.compile(r"[a-z_]{0,32}"))

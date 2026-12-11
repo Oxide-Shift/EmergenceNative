@@ -186,3 +186,7 @@
 0187-host-memory-limits-on-failure.patch
 0188-tu-flush-off-on-a6xx.patch
 0189-gpu-loss-notice.patch
+0190-sdl3-audio-lambda-capture.patch
+0191-device-minute-line.patch
+0192-draw-stages-sampled.patch
+0193-gpu-time-per-frame.patch

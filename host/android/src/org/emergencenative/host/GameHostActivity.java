@@ -110,7 +110,13 @@ public class GameHostActivity extends SDLActivity {
             new File(files, folder).mkdirs();
         }
         // Shaders recorded on other devices, when the pack brings them (compiled before play).
-        ShaderSeed.merge(new File(gamePack), new File(files, "cache"), titleId);
+        // It reads the player's own shader files whole: one too large to hold must not stop the game from starting
+        // (the game then simply compiles as it goes).
+        try {
+            ShaderSeed.merge(new File(gamePack), new File(files, "cache"), titleId);
+        } catch (RuntimeException | OutOfMemoryError e) {
+            android.util.Log.w(TAG, "Shader seed not merged: " + e);
+        }
         // Gears of War 2's render scale, the player's choice in the launcher ("en.render_scale", 100 when absent).
         if ("gow2".equals(game)) {
             int scale = 100;
@@ -381,18 +387,59 @@ public class GameHostActivity extends SDLActivity {
         return args.toArray(new String[0]);
     }
 
+    /**
+     * A crash in this process's Java (not the game's own code) reached the project as "crash" and nothing else.
+     * Before the process dies, the exception's class, message and top frames go to logs/java_crash.txt, which the
+     * launcher puts in the crash report it offers. Android's own handler still runs after, so the crash is recorded
+     * as before.
+     */
+    private void keepJavaCrash() {
+        final File out = new File(files, "logs/java_crash.txt");
+        final Thread.UncaughtExceptionHandler next = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            @Override public void uncaughtException(Thread t, Throwable e) {
+                try {
+                    StringBuilder s = new StringBuilder();
+                    for (Throwable x = e; x != null && s.length() < 1500; x = x.getCause()) {
+                        s.append(x.getClass().getName()).append(": ").append(x.getMessage()).append('\n');
+                        StackTraceElement[] st = x.getStackTrace();
+                        for (int i = 0; i < Math.min(8, st.length); i++) s.append("  at ").append(st[i]).append('\n');
+                    }
+                    Files.write(out.toPath(), s.toString().getBytes(StandardCharsets.UTF_8));
+                } catch (IOException | RuntimeException | OutOfMemoryError ignored) {}
+                if (next != null) next.uncaughtException(t, e);
+            }
+        });
+    }
+
     @Override
     protected void onCreate(android.os.Bundle savedInstanceState) {
         try {
             configure();
+            keepJavaCrash();
             applyEnvironmentOptions();
             selectDriver();
             // A leftover from a start that was killed half way would show a stuck bar.
             new File(files, "cache/shaders/startup_progress.txt").delete();
             new File(files, "cache/shaders/startup_done").delete();   // last run's first-frame marker (SDK 0048)
-            importSaves();
         } catch (IOException e) {
             android.util.Log.e(TAG, "Cannot start: " + e.getMessage());
+        }
+        // A save the player brought in that cannot be read (a damaged or very large package) used to end this process
+        // here, before the game, and again at every start since the inbox was kept (seven crash reports in 17 minutes
+        // from one handheld on 0.5.3, 2026-12-10, both drivers; the likeliest cause, not proven). Now it is put aside
+        // and the game starts without it.
+        if (configured) {
+            try {
+                importSaves();
+            } catch (RuntimeException | OutOfMemoryError e) {
+                android.util.Log.e(TAG, "Save import failed, inbox put aside: " + e);
+                File inbox = new File(files, "saves-in");
+                File failed = new File(files, "saves-in-failed/"
+                    + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date()));
+                failed.getParentFile().mkdirs();
+                if (inbox.isDirectory() && !inbox.renameTo(failed)) deleteTree(inbox);
+            }
         }
         super.onCreate(savedInstanceState);
         // Game rumble on the handheld's own motor when the built-in pad has none (SDL's onCreate set up its handler).
@@ -449,12 +496,12 @@ public class GameHostActivity extends SDLActivity {
         }
     }
 
-    // Landscape only, and never turned by the tilt sensor. SDL asks for "sensor landscape" itself once the game
-    // window exists, which overrode the manifest and let the picture flip in the hand (owner, 2026-12-03: "the game
-    // needs to stop rotating, just like we did the app"). Whatever SDL asks for, this is the answer.
+    // Landscape only, never portrait, whatever SDL asks for once the game window exists. Either landscape side by the
+    // tilt sensor, like the launcher, so a phone in a clip-on controller can be held whichever way up (owner,
+    // 2026-12-10; until 0.6.1 it was one side only, owner 2026-12-03).
     @Override
     public void setOrientationBis(int w, int h, boolean resizable, String hint) {
-        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
     }
 
     // Use the whole screen: without this the system keeps a strip for the hidden status bar.
@@ -608,6 +655,13 @@ public class GameHostActivity extends SDLActivity {
         }
         sessionPanelOpen = false;
         if (resultCode != RESULT_END_SESSION) EnSurface.panel(false);
+        // Gyro aim tuned in the panel: the new mode and sensitivity take over as the game resumes (onResume).
+        if (data != null && data.hasExtra("en.gyro_aim")) {
+            gyroMode = data.getStringExtra("en.gyro_aim");
+            gyroGain = data.getStringExtra("en.gyro_gain");
+            if (gyro != null) { gyro.stop(); gyro = null; }
+            android.util.Log.i(TAG, "Gyro aim from the panel: " + gyroMode + " gain " + gyroGain);
+        }
         if (resultCode == RESULT_TEST_UNLOCK) {
             // Test builds: "Test achievement card" in the panel. Shown once the panel has slid away, at this
             // game's notice position, exactly as an unlock from the game would be (id -1: any of its achievements).
@@ -1243,14 +1297,16 @@ public class GameHostActivity extends SDLActivity {
      * "en.gyro_aim" is "aim" (while the left trigger is held) or "always", "en.gyro_gain" the stick per rad/s.
      */
     private org.libsdl.app.GyroAim gyro;
+    /** Set once the player changes gyro aim in the session panel during this game; until then the launch extras hold. */
+    private String gyroMode, gyroGain;
 
     @Override
     protected void onResume() {
         super.onResume();
-        String mode = extra("en.gyro_aim");
+        String mode = gyroMode != null ? gyroMode : extra("en.gyro_aim");
         if (gyro == null && ("aim".equals(mode) || "always".equals(mode))) {
             float gain = 0.65f;
-            try { gain = Float.parseFloat(String.valueOf(extra("en.gyro_gain"))); } catch (NumberFormatException ignored) {}
+            try { gain = Float.parseFloat(String.valueOf(gyroMode != null ? gyroGain : extra("en.gyro_gain"))); } catch (NumberFormatException ignored) {}
             gyro = new org.libsdl.app.GyroAim(this, mode, Math.max(0.1f, Math.min(2f, gain)));
         }
         if (gyro != null) gyro.start();

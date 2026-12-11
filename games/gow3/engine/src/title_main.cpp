@@ -194,6 +194,8 @@ void ApplyHashFixups(rex::kernel::TitleRuntime& title, const std::string& path) 
 
 }  // namespace
 
+extern "C" void en_gow3_start_tracker();  // tracker.cpp
+
 class Gow3App : public rex::app::TitleApp {
  public:
   Gow3App() : TitleApp("gow3", kPPCImageConfig) {}
@@ -308,6 +310,7 @@ class Gow3App : public rex::app::TitleApp {
                      installed ? "installed" : installed.error().GetDescription().c_str());
       }
     }
+    en_gow3_start_tracker();  // tracker.cpp: collectibles.json for the launcher
     return TitleApp::OnTitleLaunch(title);
   }
 };

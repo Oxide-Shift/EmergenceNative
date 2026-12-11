@@ -257,6 +257,11 @@ GAMES = [
                    # as without it, faces and armour fine, no seam. EN_REPLAY_THREAD=1 on top gave
                    # nothing there (25.3 / 29.0 fps) and stays off.
                    "--en.env=EN_TILE_MERGE=1",
+                   # EN_PASS_BREAK_AFTER_VONLY=1 (SDK 0164; Gears 1 session, Thor, set 0951, 2026-12-10):
+                   # the owner's black wedge from Marcus's back (Gears 2's Lancer bar, same cause). Trial by
+                   # Fire sandbags, 3 min recorded each: 12 wedge frames -> 0, 30.1 -> 30.0 fps, no frame over
+                   # 100 ms once loaded (834-1,046 draws a 5 s window end their pass).
+                   "--en.env=EN_PASS_BREAK_AFTER_VONLY=1",
                    # EN_GOW1_OCCLUSION_TAG=key (Gears 1 session, 2026-12-05): the keyed readers tag an
                    # object by its key alone, not key + pooled table entry (the game moves 90% of
                    # objects between entries, so they got another object's or an old answer; the

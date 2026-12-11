@@ -137,6 +137,10 @@ final class Art {
     static final String BACK = "M14 5l-7 7l7 7";
     static final String CHEVRON = "M9 5l7 7l-7 7";
     static final String CHECK = "M5 12l5 5l9 -10";
+    /** A COG tag on its chain: the collectibles' mark. */
+    static final String TAG = "M10 6l8 2l-3 12l-8 -2z M11.5 9.5l2 0.5 M10 6l-5 -3";
+    /** A map marker: where the player is. */
+    static final String PIN = "M12 21l-6 -8V8l3 -4h6l3 4v5z M12 8v4";
     static final String TROPHY = "M7 4h10v5l-5 4l-5 -4z M12 13v5 M8 20h8 M7 6H4v2l3 2 M17 6h3v2l-3 2";
     static final String PERSON = "M12 4l3 3v3l-3 3l-3 -3V7z M5 20v-3l4 -3h6l4 3v3";
     static final String MUSIC_ON = "M4 9h4l5 -4v14l-5 -4H4z M17 9v6 M20 6v12";

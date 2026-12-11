@@ -21,7 +21,12 @@ final class CollectiblesScreen extends Screens.Screen {
         ScrollView[] s = new ScrollView[1];
         LinearLayout col = page(s);
         col.addView(header(g.title.replace(":", ""), T.t("Collectibles")));
+        a.collectibleGame(g);
         CollectiblesView list = new CollectiblesView(a.ui, g, false);
+        list.reader = new CollectiblesView.Reader() {
+            @Override public boolean open(Collectibles.Item it, CollectibleLore.Entry e) { return a.readCollectible(it, e); }
+            @Override public void close() { a.closeCollectible(); }
+        };
         Kit.add(col, list, -1, -2, 16);
         focus = list.first;
         return s[0];

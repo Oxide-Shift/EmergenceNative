@@ -52,12 +52,13 @@ rexglue_apply_recomp_settings(gow2_recompiled "${GOW2_GENERATED_DIR}/${GENERATED
 # On Android the engine is a shared library that the app loads from Java. Elsewhere (the Windows
 # reference build) it is an ordinary executable.
 if (ANDROID)
-  add_library(gow2 SHARED src/title_main.cpp src/perf_hooks.cpp src/game_fixes.cpp)
+  add_library(gow2 SHARED src/title_main.cpp src/perf_hooks.cpp src/game_fixes.cpp src/tracker.cpp)
 else ()
-  add_executable(gow2 src/title_main.cpp src/perf_hooks.cpp src/game_fixes.cpp)
+  add_executable(gow2 src/title_main.cpp src/perf_hooks.cpp src/game_fixes.cpp src/tracker.cpp)
 endif ()
 # perf_hooks.cpp: the GPU wait loops; game_fixes.cpp: the listen-socket fix. Gears 3's files with
-# the functions matched in Gears 2's TU6 image by opcode sequence (see each file's header).
+# the functions matched in Gears 2's TU6 image by opcode sequence (see each file's header); tracker.cpp:
+# collectibles.json and status.json for the launcher.
 target_include_directories(gow2 PRIVATE "${GOW2_GENERATED_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(gow2 PRIVATE gow2_recompiled rex::sdk)
 if (ANDROID)
