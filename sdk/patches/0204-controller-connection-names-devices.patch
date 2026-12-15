@@ -1,0 +1,42 @@
+Subject: The controller connection line names the devices that feed the user
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-15. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: A player's handheld (Konkr Pocket FIT, Gears 2) logged "New controller connected to user
+ 0." then "... user 1." and the game, which listens to user 0, never saw the built-in pad. The
+ line did not say which device went where. It now lists the user's devices: name, USB
+ vendor:product, XInput slot, and whether a device is synthetic or not counted. Logging only.diff --git a/src/hid/input_system.cpp b/src/hid/input_system.cpp
+--- a/src/hid/input_system.cpp
++++ b/src/hid/input_system.cpp
+@@ -1,6 +1,7 @@
+ #include "hid/input_system.h"
+ 
+ #include <algorithm>
++#include <format>
+ #include <cmath>
+ 
+ #include <rex/chrono.h>
+@@ -187,7 +188,22 @@ void InputSystem::State::UpdateConnectionsLocked(std::vector<ConnectionEvent>& e
+     }
+     connected[user] = now;
+     if (now) {
+-      REXHID_INFO("New controller connected to user {}.", user);
++      // SDK 0204: which devices feed the user (a handheld's built-in pad has come up as user 1
++      // behind another device on user 0): name, USB vendor:product, XInput slot, synthetic.
++      std::string pads;
++      for (const detail::DeviceKey& key : users[user]) {
++        if (const detail::Device* device = FindDeviceLocked(key)) {
++          pads += std::format("{}[{} {:04X}:{:04X}{}{}{}]", pads.empty() ? "" : " ",
++                              device->pad.name.empty() ? std::string("unnamed") : device->pad.name,
++                              device->pad.identity.vendor, device->pad.identity.product,
++                              device->pad.identity.xinput_slot >= 0
++                                  ? std::format(" xinput {}", device->pad.identity.xinput_slot)
++                                  : std::string(),
++                              device->synthetic ? " synthetic" : "",
++                              device->counts ? "" : " not counted");
++        }
++      }
++      REXHID_INFO("New controller connected to user {}. Devices: {}", user, pads);
+     } else {
+       REXHID_INFO("Controller disconnected from user {}.", user);
+       consumed[user] = 0;

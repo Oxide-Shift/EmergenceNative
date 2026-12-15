@@ -271,10 +271,14 @@ final class Install {
             freed += wipe(new java.io.File(ext, "import/" + g.id));
         }
         freed += wipe(new java.io.File(app.getFilesDir(), "art/" + g.id));
+        return freed;
+    }
+
+    /** After {@link #remove}, on the main thread: the pictures and sizes the launcher holds for the game are let go. */
+    static void removed(Context app, Games.Game g) {
         GameArt.trim();
         GameArt.load(app);
         Games.forgetSizes(app, g);
-        return freed;
     }
 
     // ---- Achievement lists ----

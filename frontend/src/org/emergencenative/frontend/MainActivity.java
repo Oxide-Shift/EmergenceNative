@@ -141,7 +141,8 @@ public final class MainActivity extends Activity {
         Ui.init(this);
         Journal.open(this);
         if (!getIntent().hasExtra("demo")) { Install.sweepLeftovers(this); Install.fillAchievementLists(this); }
-        GameArt.changed = () -> { if (!isFinishing() && !isDestroyed()) { refresh(); maybeAskSteamGridKey(); } };
+        if (getIntent().getBooleanExtra("press", false)) GameArt.press = true;   // screenshot mode (GameArt.press)
+        GameArt.changed = () ->{ if (!isFinishing() && !isDestroyed()) { refresh(); maybeAskSteamGridKey(); } };
         GameArt.load(this);
         if (!getIntent().hasExtra("demo")) BrandKit.firstStart(this);
         getWindow().setStatusBarColor(0);
@@ -898,7 +899,7 @@ public final class MainActivity extends Activity {
      */
     boolean readCollectible(Collectibles.Item it, CollectibleLore.Entry e) {
         if (topScene != null) {
-            topScene.document(it.name + (it.chapterName.isEmpty() ? "" : "  ·  " + it.chapterName), e.title, e.body, CollectiblePage.kind(it, e));
+            topScene.document(it.name + (it.chapterName.isEmpty() ? "" : "  ·  " + it.chapterName), e.title, e.body, CollectiblePage.kind(it, e), CollectiblePage.shape(e));
             return true;
         }
         View[] shut = new View[1];
@@ -932,7 +933,22 @@ public final class MainActivity extends Activity {
         else topScene.focus(SettingsHub.title(id), () -> SettingsHub.readout(this, id), SettingsHub.motif(id));
     }
 
+    /**
+     * Design review: "--es screen doc:ring" (or blade, hammer, medal, coins, notes, frame, stone, metal, plan, tag,
+     * hand, typed) puts a made-up collectible of that look on the upper screen. The words are ours, not a game's.
+     */
+    private void previewDoc(String shape) {
+        if (topScene == null) return;
+        int kind = shape.equals("tag") ? CollectiblePage.TAG : shape.equals("hand") ? CollectiblePage.HAND : shape.equals("typed") ? CollectiblePage.TYPED
+                : shape.equals("plan") ? CollectiblePage.BLUEPRINT : shape.equals("stone") || shape.equals("metal") ? CollectiblePage.PLATE : CollectiblePage.OBJECT;
+        String body = kind == CollectiblePage.TAG ? "Recovered in Trial By Fire (Act 1).\nFirst small yard, by low wall."
+                : "A sample line to judge the size and weight of the lettering by, long enough to wrap onto a second line.\n\n"
+                + "And a second paragraph, shorter, so the spacing between paragraphs can be seen as well.";
+        topScene.document("Sample  ·  Design review", kind == CollectiblePage.TAG ? "COG Tag 4" : "A sample " + shape, body, kind, shape);
+    }
+
     void open(String name) {
+        if (name.startsWith("doc:")) { tab(TAB_COLLECTIBLES); final String shape = name.substring(4); root.postDelayed(() -> previewDoc(shape), 1200); return; }
         switch (name) {
             case "game": go(new Screens.GameOptions(this, selected)); break;
             case "setup": go(new Screens.Setup(this, selected)); break;

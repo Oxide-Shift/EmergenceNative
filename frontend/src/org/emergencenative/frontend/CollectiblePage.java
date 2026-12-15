@@ -33,13 +33,37 @@ final class CollectiblePage {
     static final int INK = 0xFF2A2018, INK_SOFT = 0xFF4A3C30, RED = 0xFF8A1E24;
 
     /** How the thing itself looks: written by hand, typed or printed, or a COG tag (steel, not paper). */
-    static final int HAND = 0, TYPED = 1, TAG = 2;
+    static final int HAND = 0, TYPED = 1, TAG = 2, PLATE = 3, BLUEPRINT = 4, OBJECT = 5;
+
+    /**
+     * What a thing is, from the game's own identifier for it (owner, 2026-12-10/11: "not all collectibles are notes.
+     * Some are items in Gears 3"): something engraved (a plaque, a memorial, a sign, a tombstone, tablets), a drawn
+     * plan, or an object with a shape of its own. Returns the shape for an object, "stone" or "metal" for a plate.
+     */
+    static String shape(CollectibleLore.Entry e) {
+        String id = e.key.toLowerCase(java.util.Locale.ROOT);
+        if (id.contains("championshipring")) return "ring";
+        if (id.contains("bayonet")) return "blade";
+        if (id.contains("locusthammer")) return "hammer";
+        if (id.contains("medal")) return "medal";
+        if (id.contains("tokens")) return "coins";
+        if (id.contains("moneystack")) return "notes";
+        if (id.contains("painting")) return "frame";
+        if (id.contains("tombstone") || id.contains("tablets")) return "stone";
+        if (id.contains("plaque") || id.contains("memorial") || id.contains("airraidsign") || id.contains("queensymbol")) return "metal";
+        if (id.contains("schematics") || id.contains("assaultplans") || id.contains("defplans") || id.contains("invmap")) return "plan";
+        return "";
+    }
 
     /** A journal, letter, note or diary is in someone's hand; a tag is a tag; anything else was typed or printed. */
     static int kind(Collectibles.Item it, CollectibleLore.Entry e) {
         // The game's own identifier says best what it is ("Hanover_Journal", "Tower_CogTag"); then our name for it.
         String id = e.key.toLowerCase(java.util.Locale.ROOT), what = (it.name + " " + e.title).toLowerCase(java.util.Locale.ROOT);
         if (it.tag || id.endsWith("cogtag") || what.contains("cog tag")) return TAG;
+        String shape = shape(e);
+        if (shape.equals("stone") || shape.equals("metal")) return PLATE;
+        if (shape.equals("plan")) return BLUEPRINT;
+        if (!shape.isEmpty()) return OBJECT;
         if ((id + " " + what).matches(".*(journal|jornal|letter|note|diary|scroll|tombstone|marks|message|list|captlog|drnote).*")) return HAND;
         // Signed at the foot ("--Dom"): someone wrote it, whatever it is filed as (a note round a banknote, a form
         // with a complaint scrawled on it).
@@ -95,11 +119,13 @@ final class CollectiblePage {
 
     /** The page for this item. {@code close} is what its Close button does; the button is returned in out[0]. */
     static LinearLayout sheet(Context c, Collectibles.Item it, CollectibleLore.Entry e, int roomDp, final Runnable close, View[] out) {
-        final boolean tag = kind(it, e) == TAG;   // a COG tag is metal: it is told on an iron panel, not on paper
+        // A COG tag is metal, a plaque is engraved, an object is an object: told on an iron panel, not written on paper.
+        final int what = kind(it, e);
+        final boolean tag = what == TAG || what == PLATE || what == OBJECT;
         LinearLayout sheet = Kit.column(c);
         sheet.setBackground(tag ? new Plate(Plate.PANEL) : new Paper());
         sheet.setPadding(Ui.dp(22), Ui.dp(18), Ui.dp(22), Ui.dp(16));
-        TextView eye = Ui.eyebrow(c, tag ? T.t("COG tag recovered") + (it.chapterName.isEmpty() ? "" : "  ·  " + it.chapterName)
+        TextView eye = Ui.eyebrow(c, tag ? (what == TAG ? T.t("COG tag recovered") : T.t("Recovered")) + (it.chapterName.isEmpty() ? "" : "  ·  " + it.chapterName)
                 : it.name + (it.chapterName.isEmpty() ? "" : "  ·  " + it.chapterName), tag ? Ui.ACCENT_TEXT : RED);
         eye.setSingleLine(true);
         sheet.addView(eye);

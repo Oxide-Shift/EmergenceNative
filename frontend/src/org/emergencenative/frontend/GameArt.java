@@ -34,8 +34,15 @@ final class GameArt {
 
     private static File dir(Context c, Games.Game g) { return new File(c.getFilesDir(), "art/" + g.id); }
 
+    /**
+     * Screenshot mode, for the project's public pictures: no picture from the games or from online art is shown,
+     * so every screen falls back to the launcher's own drawn art and seal. Only set by an explicit start extra
+     * ("press"), never by anything a player does; nothing is deleted, the pictures come back on the next start.
+     */
+    static boolean press;
+
     /** The game's own backdrop, or null. */
-    static Bitmap bg(Games.Game g) { return BG.get(g.id); }
+    static Bitmap bg(Games.Game g) { return press ? null : BG.get(g.id); }
     private static final java.util.ArrayList<Bitmap> TOUR = new java.util.ArrayList<>();
     private static boolean tourRead;
     /**
@@ -43,6 +50,7 @@ final class GameArt {
      * then each game's own backdrop. Empty when there is none (offline on first run, online art turned off).
      */
     static java.util.List<Bitmap> tour(Context c) {
+        if (press) return new java.util.ArrayList<>();
         if (!tourRead) {
             tourRead = true;
             TOUR.clear();
@@ -56,7 +64,7 @@ final class GameArt {
         return all;
     }
     /** The game's own cover, or null. */
-    static Bitmap slot(Games.Game g) { return SLOT.get(g.id); }
+    static Bitmap slot(Games.Game g) { return press ? null : SLOT.get(g.id); }
     // Pictures from inside the game's packages (the main menu's own art). One game's set serves the whole app.
     private static final String[] EXTRA = {"omen.png", "omen_big.png", "menu.png"};
     private static final HashMap<String, Bitmap> MORE = new HashMap<>();
@@ -73,12 +81,14 @@ final class GameArt {
      * wiki's picture, then the one in the player's game files, then SteamGridDB's.
      */
     static Bitmap omen() {
+        if (press) return null;
         if (wikiOmen != null) return wikiOmen;
         Bitmap disc = first("omen.png");
         return disc != null ? disc : sgOmen;
     }
     /** A larger omen with its own shadow, about 60% of the square, from the same source as {@link #omen}, or null. */
     static Bitmap omenBig() {
+        if (press) return null;
         if (wikiOmen != null) return wikiOmenBig;
         if (first("omen.png") != null) return first("omen_big.png");
         return sgOmenBig;
@@ -87,7 +97,7 @@ final class GameArt {
      * A game's own menu backdrop (no characters, no logo), or null. Only ever its own: one game's picture
      * behind another game's title reads as a mistake, so a game without one gets the launcher's drawn scene.
      */
-    static Bitmap menu(Games.Game g) { return MORE.get(g.id + "/menu.png"); }
+    static Bitmap menu(Games.Game g) { return press ? null : MORE.get(g.id + "/menu.png"); }
 
     /**
      * Whether the backdrop inside a game's dashboard package is that game's picture. Judgment's disc carries

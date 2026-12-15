@@ -1,0 +1,68 @@
+Subject: A guard on the sound that reaches the device: not-finite samples silenced, the rest held within full scale
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Albion Native change, 2026-12-11. Offered back as Albion's A0008 (ported by hand: Albion's copy of the file carries their own sound-dump change; log prefix changed to EN). No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: another project's recompiled sound mix reached far beyond full scale (about 1e24) on most
+ channels at loading screens and menus, and the device played it as noise at maximum volume. Our
+ mixer guards and soft-limits each stream (0088) before the sum, but nothing guarded the sum and
+ master gain handed to the device. Now, last before the device, every sample that is not finite
+ becomes silence and every other one is clamped to [-1, 1]. Always on, no setting. While it acts it
+ logs one line a second with the counts, so a fault is seen, not hidden. Not a cure for any cause.
+ No header changes.diff --git a/src/apu/audio_system.cpp b/src/apu/audio_system.cpp
+--- a/src/apu/audio_system.cpp
++++ b/src/apu/audio_system.cpp
+@@ -4,6 +4,7 @@
+ #include <array>
+ #include <atomic>
+ #include <chrono>
++#include <cmath>
+ #include <condition_variable>
+ #include <deque>
+ #include <mutex>
+@@ -89,6 +90,9 @@ struct AudioSystem::State {
+   MoveOnlyFunction<void(u32)> mix_period;
+ 
+   std::array<MixSlot, kMaxStreams> mix_slots;
++  u32 guard_periods = 0;  // the output guard's own counters, used on the mix thread only
++  u64 guard_silenced = 0;
++  u64 guard_clamped = 0;
+   f32 master_applied = 1.0f;
+   bool device_open = false;
+   bool reopen_failed = false;
+@@ -276,6 +280,36 @@ Result<void> AudioSystem::Start(rex::apu::IAudioDriver* device) {
+     s.out_channels = out_channels;
+     s.out_samples = out_channels * rex::apu::kAudioChannelSamples;
+     s.out_pos = 0;
++
++    // The last thing before the device, always on, with no setting: a sample that is not a
++    // finite number becomes silence and everything else is held within full scale. Recompiled
++    // game code has produced a mix far beyond full scale, and a sound device plays that as noise
++    // at maximum volume. Whatever a title, a pack or a fault hands the mixer, that cannot reach a
++    // speaker. It hides nothing: one line a second says how much it had to do.
++    for (u32 k = 0; k < s.out_samples; ++k) {
++      const f32 v = s.out[k];
++      if (!std::isfinite(v)) {
++        s.out[k] = 0.0f;
++        ++s.guard_silenced;
++      } else if (v > 1.0f) {
++        s.out[k] = 1.0f;
++        ++s.guard_clamped;
++      } else if (v < -1.0f) {
++        s.out[k] = -1.0f;
++        ++s.guard_clamped;
++      }
++    }
++    if (++s.guard_periods >= 188) {  // about a second
++      if (s.guard_silenced || s.guard_clamped) {
++        REXAPU_WARN(
++            "EN output guard: in the last second {} samples were not finite and were silenced, {} "
++            "were beyond full scale and were clamped",
++            s.guard_silenced, s.guard_clamped);
++      }
++      s.guard_periods = 0;
++      s.guard_silenced = 0;
++      s.guard_clamped = 0;
++    }
+   };
+ 
+   auto make_fill = [this] {

@@ -195,6 +195,33 @@ void ApplyHashFixups(rex::kernel::TitleRuntime& title, const std::string& path) 
   }
 }
 
+// The generated code is valid only for the disc executable with Title Update 5 applied. When
+// default.xexp is missing beside default.xex, the SDK loads the disc executable alone without a
+// word, and the game then dies on the first thread or call whose address is not in this build's
+// function table (a 0.6.5 player report, 2026-12: "KernelThread::Execute - No function registered
+// at 82612BF0", which in TU5 is the middle of a function). Code words that only TU5 has, checked
+// before the title starts, turn that into one plain line and a clean stop.
+bool IsTitleUpdate5Image(rex::kernel::TitleRuntime& title, rex::u32& bad_address) {
+  static const struct {
+    rex::u32 address;
+    std::array<unsigned char, 8> bytes;
+  } kMarks[] = {
+      {0x825EDB10, {0x7D, 0x88, 0x02, 0xA6, 0x48, 0x4B, 0x07, 0x7D}},  // mflr r12; bl 0x82A9E290
+      {0x82612BF0, {0x3D, 0x80, 0x00, 0x00, 0x61, 0x8C, 0x85, 0x07}},  // lis r12,0; ori r12,r12,0x8507
+      {0x82A9E3E0, {0xF8, 0x61, 0xFF, 0xF8, 0x54, 0x66, 0x07, 0x7E}},  // memcpy: std r3,-8(r1)
+  };
+  rex::kernel::GuestMemory& memory = title.GetGuestMemory();
+  for (const auto& mark : kMarks) {
+    auto span = memory.GetReadOnlySpan(mark.address, mark.bytes.size());
+    if (!span || !std::equal(mark.bytes.begin(), mark.bytes.end(), span->begin(),
+                             [](unsigned char want, std::byte got) { return want == static_cast<unsigned char>(got); })) {
+      bad_address = mark.address;
+      return false;
+    }
+  }
+  return true;
+}
+
 }  // namespace
 
 class Gow1App : public rex::app::TitleApp {
@@ -203,6 +230,15 @@ class Gow1App : public rex::app::TitleApp {
 
  protected:
   rex::Result<void> OnTitleLaunch(rex::kernel::TitleRuntime& title) override {
+    if (rex::u32 bad = 0; !IsTitleUpdate5Image(title, bad)) {
+      std::fprintf(stderr,
+                   "gow1 FATAL: the loaded game code is not Gears of War with Title Update 5 (differs at %08X). "
+                   "default.xexp is missing or does not belong to this disc; add the title update again.\n",
+                   bad);
+      std::fflush(stderr);
+      return rex::Err(rex::ErrorCategory::kModule,
+                      "the game files are not Gears of War with Title Update 5 (default.xexp missing or wrong)");
+    }
     std::vector<ScriptedKey> keys = ParseScriptedKeys(std::getenv("EN_GOW1_KEYS"));
     if (!keys.empty()) {
       std::thread([this, keys = std::move(keys)] {

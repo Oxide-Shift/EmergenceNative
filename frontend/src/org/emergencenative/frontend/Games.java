@@ -173,6 +173,7 @@ final class Games {
                 // Runs inside this app from its packs: what is known is known here, with nothing to ask anyone.
                 java.io.File home = home(app, g);
                 s.stage = Packs.installedStage(app, "game", g.id);
+                if (!hostedRunning(app, g)) updateGone(g, home);
                 if (hostedRunning(app, g)) { s.state = State.RUNNING; s.note = T.t("In play. Progress is kept at each checkpoint."); }
                 else if (home != null && new java.io.File(home, "game/default.xex").isFile() && waitsForUpdate(home)) {
                     s.state = State.NEEDS_SETUP; s.needsUpdate = true;
@@ -352,6 +353,23 @@ final class Games {
 
     /** The game's own folder on shared app storage: game/, update/, user/, achievements/, cache/, logs/, saves-in/. */
     /** Left by the install code when the game went in without its title update (InstallCore.NEEDS_TU). */
+    /**
+     * An installed game whose title update patch has gone (deleted or cleaned away after the install): without it the
+     * game runs the bare disc code, which this build is not made for, and crashes far from the cause (a Poco F3,
+     * Gears of War, 2026-12-13: "no function registered" inside the update's code). Put back the install's own
+     * waiting-for-update marker, so the card says Add title update and the update-only install puts the patch back.
+     */
+    private static void updateGone(Game g, java.io.File home) {
+        if (home == null || Install.titleUpdate(g) == null || waitsForUpdate(home)) return;
+        java.io.File game = new java.io.File(home, "game");
+        if (!new java.io.File(game, "default.xex").isFile() || new java.io.File(game, "default.xexp").isFile()) return;
+        if (Install.running(g) != null) return;
+        try {
+            java.nio.file.Files.write(new java.io.File(home, "needs_title_update").toPath(), new byte[0]);
+            Journal.note("title update", g.id + ": game/default.xexp is missing; the game waits for its title update again");
+        } catch (java.io.IOException | RuntimeException ignored) {}
+    }
+
     static boolean waitsForUpdate(java.io.File home) { return new java.io.File(home, "needs_title_update").isFile(); }
 
     /** The update package file the installed game waits for, as its install code wrote it into the marker; or null. */
@@ -438,6 +456,8 @@ final class Games {
         if (Prefs.get(c).getBoolean(Prefs.CINEMATIC_BLUR, false)) in.putExtra("en.cinematic_blur", "1");
         // How the 16:9 picture meets a screen of another shape: fit, zoom or stretch (Settings > Picture).
         in.putExtra("en.screen_fit", Prefs.screenFit(c));
+        // Every controller plays as player 1, unless the player turned on split-screen (Settings > Playing).
+        in.putExtra("en.split_pads", Prefs.get(c).getBoolean(Prefs.SPLIT_PADS, false) ? "1" : "0");
         // Gyro aim, only when the player switched it on (off by default) and the device has a gyroscope.
         String gyro = Prefs.gyroAim(c);
         if (!"off".equals(gyro) && org.libsdl.app.GyroAim.available(c))

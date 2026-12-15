@@ -1,0 +1,74 @@
+Subject: Host jump buffers are allocated on aligned storage (setjmp faulted under mingw-w64)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Albion Native change, 2026-12-11. Offered back as Albion's A0003 (applies unchanged; Albion's own patch numbers do not matter here). No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: the recompiled setjmp/longjmp keep one host jmp_buf per guest buffer address in a
+ thread-local std::unordered_map<u32, std::jmp_buf>. On Windows x64 a jmp_buf holds XMM registers
+ that the C runtime stores with aligned moves, so it must lie on a 16-byte boundary; as a map's
+ value type std::jmp_buf loses the alignment of its typedef (clang's "align-mismatch" warning on
+ the longjmp call, silenced for the host tool by 0008), and a node then lies on 8 mod 16 about
+ half of the time. Fable III's first protected script call (its Lua pcall, guest sub_82236DD8) then
+ faulted inside ucrtbase's setjmp: ACCESS_VIOLATION with fault address 0xffffffffffffffff, the
+ signature of a misaligned aligned move. Each buffer is now its own allocation rounded up to a
+ 64-byte boundary by hand, independent of what operator new gives. No header changes.
+ Not Albion-specific: any title that uses setjmp on the Windows reference build is affected; no
+ Gears game calls setjmp, which is why it was not seen. Worth offering to Emergence Native.
+ Checked: Fable III on the PC gets past its first setjmp and longjmp with it (see FABLE3_NOTES).
+diff --git a/src/ppc/dispatch.cpp b/src/ppc/dispatch.cpp
+index 83984f7..c863cb1 100644
+--- a/src/ppc/dispatch.cpp
++++ b/src/ppc/dispatch.cpp
+@@ -1,4 +1,5 @@
+ #include <csetjmp>
++#include <cstdint>
+ #include <cstdlib>
+ #include <stdexcept>
+ #include <string>
+@@ -34,21 +35,43 @@ void Trap(PPCContext& ctx, u8* base, u16 trap_type) {
+ }
+ 
+ namespace {
+-std::unordered_map<u32, std::jmp_buf>& JumpBuffers() {
+-  thread_local std::unordered_map<u32, std::jmp_buf> buffers;
++// A host jump buffer on storage aligned by hand. On Windows x64 the buffer holds XMM registers and
++// the C runtime stores them with aligned moves, so it must lie on a 16-byte boundary. As the value
++// type of a map, std::jmp_buf loses the alignment its typedef carries (mingw-w64: clang warns
++// "align-mismatch" at the longjmp call), and a map node then lands on 8 mod 16 half of the time:
++// the first setjmp of a title faulted inside the C runtime with fault address -1.
++struct JumpSlot {
++  void* raw = nullptr;
++  std::jmp_buf* buffer = nullptr;
++  JumpSlot() {
++    constexpr std::uintptr_t kAlign = 64;
++    raw = std::malloc(sizeof(std::jmp_buf) + kAlign);
++    if (!raw) {
++      std::abort();
++    }
++    buffer = reinterpret_cast<std::jmp_buf*>((reinterpret_cast<std::uintptr_t>(raw) + kAlign - 1) &
++                                             ~(kAlign - 1));
++  }
++  JumpSlot(const JumpSlot&) = delete;
++  JumpSlot& operator=(const JumpSlot&) = delete;
++  ~JumpSlot() { std::free(raw); }
++};
++
++std::unordered_map<u32, JumpSlot>& JumpBuffers() {
++  thread_local std::unordered_map<u32, JumpSlot> buffers;
+   return buffers;
+ }
+ }  // namespace
+ 
+ std::jmp_buf& GetJumpBuffer(u32 address) {
+-  return JumpBuffers()[address];
++  return *JumpBuffers().try_emplace(address).first->second.buffer;
+ }
+ 
+ void LongJump(u32 address, int value) {
+   auto& buffers = JumpBuffers();
+   const auto it = buffers.find(address);
+   if (it != buffers.end()) {
+-    std::longjmp(it->second, value);
++    std::longjmp(*it->second.buffer, value);
+   }
+   std::abort();
+ }

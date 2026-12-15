@@ -702,6 +702,8 @@ final class SettingsHub {
                                     i -> { sp.edit().putString(Prefs.GYRO_SENS, sens[i]).remove(Prefs.GYRO_LEVEL).apply(); a.refresh(); }));
                         }
                     }
+                    rare.add(Kit.toggle(a.ui, T.t("Split-screen with a second controller"), T.t("Each controller is its own player. Off: every controller plays as player 1. Used from the next start"),
+                            Prefs.SPLIT_PADS, false, null));
                     if (second) {
                         add(Kit.choice(a.ui, T.t("Lower screen"), T.t("What the second screen does during a game"), new String[]{T.t("Dims"), T.t("Goes black")},
                                 sp.getBoolean(Prefs.LOWER_BLACK, false) ? 1 : 0, i -> { sp.edit().putBoolean(Prefs.LOWER_BLACK, i == 1).apply(); a.refresh(); }));
@@ -830,7 +832,7 @@ final class SettingsHub {
             View r = Kit.row(a.ui, null, T.t("Recommended"), T.t("Picks for this device: ") + Drivers.name(a, Drivers.recommended(a)), Drivers.AUTO.equals(now) ? inUse : null, v -> choose(Drivers.AUTO));
             Kit.add(col, r, -1, -2, 10);
             first = r;
-            r = Kit.row(a.ui, null, T.t("Emergence"), T.t("Ours. Tuned for these games; some fixes need it"), Drivers.EMERGENCE.equals(now) ? inUse : null, v -> choose(Drivers.EMERGENCE));
+            r = Kit.row(a.ui, null, "Nexus", T.t("Ours. Tuned for these games; some fixes need it"), Drivers.EMERGENCE.equals(now) ? inUse : null, v -> choose(Drivers.EMERGENCE));
             Kit.add(col, r, -1, -2, 7);
             if (Drivers.EMERGENCE.equals(now)) first = r;
             r = Kit.row(a.ui, null, T.t("This device's own"), T.t("The driver built into your device; best on Adreno 8xx"), Drivers.DEVICE.equals(now) ? inUse : null, v -> choose(Drivers.DEVICE));

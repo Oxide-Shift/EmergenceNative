@@ -1,0 +1,76 @@
+Subject: A write watch that cannot be armed drops the heap's watches instead of leaving them half set
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-15, from the Gears 2 session's analysis. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 2 on an Odin 3 (player report, 0.6.3, a large texture-heavy level) crashed with
+ 66,085 memory areas, at the usual vm.max_map_count of 65,530, and 5.1 GB of 15 GB resident. All
+ 324 failed calls were read-only protects of the 0xA0000000 physical view: the GPU's write watches,
+ armed run by run, each watched run between unwatched pages an area of its own. A failed protect
+ was ignored, leaving pages marked as watched but writable (missed invalidations), and the next
+ mapping anywhere in the process failed. Now the first failure stops arming, logs "EN write
+ watch: ... failed; every watch of this heap is dropped", and triggers the invalidation callbacks
+ for the whole heap with unprotect: every watched page of it becomes writable again (the areas
+ merge back) and the GPU copies of it are marked invalid, to be uploaded and watched again on use.
+ One re-upload hitch instead of a crash. Nothing changes while protects succeed. Prevention (fewer
+ areas in the first place) is not in this patch.diff --git a/src/kernel/memory.cpp b/src/kernel/memory.cpp
+--- a/src/kernel/memory.cpp
++++ b/src/kernel/memory.cpp
+@@ -2011,7 +2011,28 @@ void PhysicalHeap::EnableAccessCallbacks(u32 physical_address, u32 length,
+   u8* protect_base = membase_ + heap_base_;
+   u32 protect_system_page_first = UINT32_MAX;
+   std::lock_guard lock(memory_->watch_mutex_);
+-  for (u32 i = system_page_first; i <= system_page_last; ++i) {
++  // SDK 0203: a protect that fails (on Android, ENOMEM once the process has vm.max_map_count
++  // memory areas: every watched run between unwatched pages is an area of its own) leaves pages
++  // marked as watched that are not protected, and the next mapping anywhere in the process fails.
++  // So on a failure every watch of this heap is dropped: its pages are unprotected, which merges
++  // the areas again, and the invalidation callbacks re-upload what the GPU had of it. One hitch
++  // instead of a crash (Gears 2 on an Odin 3, a big level: 66,085 areas, 324 failed protects).
++  bool protect_failed = false;
++  u32 failed_page = 0;
++  u32 failed_pages = 0;
++  auto protect_run = [&](u32 first, u32 end) {
++    if (protect_failed) {
++      return;
++    }
++    if (!rex::memory::Protect(protect_base + static_cast<size_t>(first) * system_page_size_,
++                              static_cast<size_t>(end - first) * system_page_size_,
++                              protect_access)) {
++      protect_failed = true;
++      failed_page = first;
++      failed_pages = end - first;
++    }
++  };
++  for (u32 i = system_page_first; i <= system_page_last && !protect_failed; ++i) {
+     SystemPageFlagsBlock& page_flags_block = system_page_flags_[i >> 6];
+     u64 page_flags_bit = static_cast<u64>(1) << (i & 63);
+     u32 guest_page_number =
+@@ -2043,18 +2064,21 @@ void PhysicalHeap::EnableAccessCallbacks(u32 physical_address, u32 length,
+       }
+     } else {
+       if (protect_system_page_first != UINT32_MAX) {
+-        rex::memory::Protect(
+-            protect_base + static_cast<size_t>(protect_system_page_first) * system_page_size_,
+-            static_cast<size_t>(i - protect_system_page_first) * system_page_size_, protect_access);
++        protect_run(protect_system_page_first, i);
+         protect_system_page_first = UINT32_MAX;
+       }
+     }
+   }
+   if (protect_system_page_first != UINT32_MAX) {
+-    rex::memory::Protect(
+-        protect_base + static_cast<size_t>(protect_system_page_first) * system_page_size_,
+-        static_cast<size_t>(system_page_last + 1 - protect_system_page_first) * system_page_size_,
+-        protect_access);
++    protect_run(protect_system_page_first, system_page_last + 1);
++  }
++  if (protect_failed) {
++    static std::atomic<u32> drops{0};
++    const u32 drop = drops.fetch_add(1, std::memory_order_relaxed) + 1;
++    REXSYS_WARN("EN write watch: protecting {} pages at host page {} of heap {:08X} failed; every "
++                "watch of this heap is dropped and what the GPU had of it is re-uploaded ({} so far)",
++                failed_pages, failed_page, heap_base_, drop);
++    TriggerCallbacksLocked(heap_base_, heap_size_, true, true, true);
+   }
+ }
+ 

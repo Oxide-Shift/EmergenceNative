@@ -1,0 +1,52 @@
+Subject: Session report: GPU span from earliest to latest stamp; unreadable CPU values print "-"
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-11. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: on the Thor one hitch frame printed a span max of 2^64 ticks: the span was the first
+ pair's opening to the last pair's closing, and the stamps of a frame's submissions were not in
+ order. The span is now the earliest opening to the latest closing over the pairs that are
+ whole, and a frame over 10 s by its stamps counts as incomplete. Busy time is unchanged.
+ "EN device 60 s": a cluster's average, maximum or cap that could not be read prints "-"
+ instead of 0 (the Thor's little cluster has no readable scaling_max_freq).
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -324,7 +324,9 @@ void EnDeviceStatsTick() {
+     for (auto& c : s.clusters) {
+       if (!cpu.empty()) cpu += ", ";
+       const u32 avg = c.samples ? static_cast<u32>(c.cur_khz_sum / c.samples) : 0;
+-      cpu += std::format("{} {}/{} MHz cap {}", c.cpus, avg / 1000, c.max_khz / 1000, c.cap_khz / 1000);
++      // SDK 0194: a value that could not be read prints "-", not 0.
++      auto mhz = [](u32 khz) { return khz ? std::to_string(khz / 1000) : std::string("-"); };
++      cpu += std::format("{} {}/{} MHz cap {}", c.cpus, mhz(avg), mhz(c.max_khz), mhz(c.cap_khz));
+       c.cur_khz_sum = 0;
+       c.samples = 0;
+       c.cap_khz = 0;
+@@ -516,7 +518,11 @@ void EnFrameGpuStamp(const gpu::vulkan::VulkanDevice* device, DeferredCommandBuf
+           sizeof(u64) * 2, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+       if (got == VK_SUCCESS || got == VK_NOT_READY) {
+         double busy = 0;
+-        u64 first = 0, last = 0;
++        // SDK 0194: the span is the earliest opening to the latest closing, not the first pair's
++        // opening to the last pair's closing (submissions' stamps need not be in order across
++        // the frame; one out of order wrapped the difference to 2^64 ticks). A frame longer
++        // than 10 s by its stamps counts as incomplete.
++        u64 first = UINT64_MAX, last = 0;
+         bool whole = true;
+         for (u32 i = 0; i + 1 < n; i += 2) {
+           const u64 a = g.results[2 * i], b = g.results[2 * i + 2];
+@@ -525,8 +531,12 @@ void EnFrameGpuStamp(const gpu::vulkan::VulkanDevice* device, DeferredCommandBuf
+             continue;
+           }
+           busy += static_cast<double>(b - a) * g.period_ms;
+-          if (!first) first = a;
+-          last = b;
++          first = std::min(first, a);
++          last = std::max(last, b);
++        }
++        if (whole && (last < first ||
++                      static_cast<double>(last - first) * g.period_ms > 10000.0)) {
++          whole = false;
+         }
+         if (whole) {
+           g.busy_ms.push_back(static_cast<float>(busy));

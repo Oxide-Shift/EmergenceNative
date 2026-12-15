@@ -302,6 +302,20 @@ public class GameHostActivity extends SDLActivity {
         return false;
     }
 
+    /** Physical gamepads plugged in or paired (external), by vendor and product so one pad listed twice counts once. */
+    private static int externalPads() {
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int id : android.view.InputDevice.getDeviceIds()) {
+            android.view.InputDevice d = android.view.InputDevice.getDevice(id);
+            if (d == null || d.isVirtual() || android.os.Build.VERSION.SDK_INT < 29 || !d.isExternal()) continue;
+            int src = d.getSources();
+            if ((src & android.view.InputDevice.SOURCE_GAMEPAD) != android.view.InputDevice.SOURCE_GAMEPAD
+                    && (src & android.view.InputDevice.SOURCE_JOYSTICK) != android.view.InputDevice.SOURCE_JOYSTICK) continue;
+            seen.add(d.getVendorId() + ":" + d.getProductId() + ":" + d.getDescriptor());
+        }
+        return seen.size();
+    }
+
     @Override
     protected String[] getArguments() {
         ArrayList<String> args = new ArrayList<String>();
@@ -371,6 +385,14 @@ public class GameHostActivity extends SDLActivity {
             args.add("--hid.mnk_mouse=true");
             for (String[] bind : KEYBOARD_LAYOUT) args.add("--hid.keybind_" + bind[0] + "=" + bind[1]);
         }
+        // Controllers: a handheld can list its built-in pad as more than one device, and the game listens to player 1
+        // only, so the pad that works may be the one it ignores (a Konkr Pocket FIT, 2026-12-14: "not recognizing my
+        // controller", stuck on the menu). Built-in pads report themselves as external (the Thor's "Odin Controller"
+        // does), so counting cannot tell them from a second player's. Every pad feeds player 1 (the engine's shared
+        // pads) unless the player turned on split-screen in the launcher (Settings > Playing).
+        boolean split = "1".equals(extra("en.split_pads"));
+        if (!split) args.add("--hid.shared_pads=true");
+        android.util.Log.i(TAG, "controllers: " + externalPads() + " external, " + (split ? "one player each (split-screen on)" : "all feed player 1"));
         // Every game logs each frame over 50 ms with its cause (SDK patch 0027): any session played on a test
         // device, in any of the four games, leaves a record to work from without setting anything up first. It
         // only writes on a slow frame. Test options can still override it (=0 turns it off).

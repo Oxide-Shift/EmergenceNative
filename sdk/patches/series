@@ -190,3 +190,14 @@
 0191-device-minute-line.patch
 0192-draw-stages-sampled.patch
 0193-gpu-time-per-frame.patch
+0194-gpu-span-and-cap.patch
+0195-jump-buffers-on-aligned-storage.patch
+0196-recompiled-setjmp-without-frame-on-mingw.patch
+0197-output-guard.patch
+0198-mix-guard-silences-faults.patch
+0199-fast-vexptefp-in-range.patch
+0200-zpd-begin-zero.patch
+0201-no-sparse-on-adreno-72x-73x.patch
+0202-exiting-title-stops-bad-calls.patch
+0203-write-watch-protect-failure-drops-heap.patch
+0204-controller-connection-names-devices.patch

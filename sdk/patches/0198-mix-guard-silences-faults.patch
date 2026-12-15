@@ -1,0 +1,173 @@
+Subject: The sound guard silences a faulty mix instead of clamping it, and runs before the mute
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Albion Native change, 2026-12-11. Offered back as Albion's A0012 (ported by hand: Albion's copy of the file carries their own sound-dump change; log prefix changed to EN). No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: 0197 alone did not protect. It clamped after the gains, so a mix far beyond full scale
+ (about 1e24 in another project) still reached the device as noise at exactly full scale, and it
+ sat after the mute, so a muted run could never show it acting. Now a guard on the summed mix
+ (MixGuard in apu/mix.h) runs before the mute and every gain: a period holding a sample that is not
+ finite or beyond 4 times full scale is a fault, not sound, and is silenced whole together with the
+ 48 periods (a quarter of a second) after the last such one; the first good period after that fades
+ in. A loud but real mix (up to 4) is left to the existing limiter. While it acts it logs one line a
+ second with the number of periods silenced, the peak and the count of samples that were not
+ finite, and says when the run is muted. Always on, no setting. The clamp of 0197 stays behind it
+ for a gain above 1. No public header changes.diff --git a/src/apu/audio_system.cpp b/src/apu/audio_system.cpp
+--- a/src/apu/audio_system.cpp
++++ b/src/apu/audio_system.cpp
+@@ -93,6 +93,11 @@ struct AudioSystem::State {
+   u32 guard_periods = 0;  // the output guard's own counters, used on the mix thread only
+   u64 guard_silenced = 0;
+   u64 guard_clamped = 0;
++  MixGuard mix_guard;  // the guard on the whole mix, before the mute and the gains
++  u32 guard_fault_periods = 0;
++  f32 guard_peak = 0.0f;
++  u64 guard_not_finite = 0;
++  bool guard_muted = false;
+   f32 master_applied = 1.0f;
+   bool device_open = false;
+   bool reopen_failed = false;
+@@ -259,6 +264,18 @@ Result<void> AudioSystem::Start(rex::apu::IAudioDriver* device) {
+ 
+     const bool muted =
+         settings_.mute.Get() || (settings_.mute_unfocused.Get() && !s.focused.load());
++
++    // The guard on the whole mix, always on, with no setting, BEFORE the mute and every gain: a
++    // period that is not sound (a sample not finite, or beyond 4 times full scale) is silenced
++    // whole, with the quarter of a second after it. Recompiled game code has produced a mix far
++    // beyond full scale, and clamping that would still play it as noise at full scale. It runs
++    // before the mute so that a muted test run shows it acting.
++    if (s.mix_guard.Apply(s.planar.data(), rex::apu::kAudioChannelSamples)) {
++      ++s.guard_fault_periods;
++    }
++    s.guard_peak = std::max(s.guard_peak, s.mix_guard.last_peak());
++    s.guard_not_finite += s.mix_guard.last_not_finite();
++    s.guard_muted = muted;
+     const f32 master_target = muted ? 0.0f : static_cast<f32>(settings_.gain.Get());
+     f32 constant_gain = master_target;
+     if (s.master_applied != master_target) {
+@@ -281,11 +298,10 @@ Result<void> AudioSystem::Start(rex::apu::IAudioDriver* device) {
+     s.out_samples = out_channels * rex::apu::kAudioChannelSamples;
+     s.out_pos = 0;
+ 
+-    // The last thing before the device, always on, with no setting: a sample that is not a
+-    // finite number becomes silence and everything else is held within full scale. Recompiled
+-    // game code has produced a mix far beyond full scale, and a sound device plays that as noise
+-    // at maximum volume. Whatever a title, a pack or a fault hands the mixer, that cannot reach a
+-    // speaker. It hides nothing: one line a second says how much it had to do.
++    // The last thing before the device, also always on: after the gains a sample that is not a
++    // finite number becomes silence and everything else is held within full scale (a gain above
++    // 1 on a loud mix). This is the lesser half: faults are stopped by the guard on the mix
++    // above. Neither hides anything: one line a second says how much they had to do.
+     for (u32 k = 0; k < s.out_samples; ++k) {
+       const f32 v = s.out[k];
+       if (!std::isfinite(v)) {
+@@ -300,6 +316,13 @@ Result<void> AudioSystem::Start(rex::apu::IAudioDriver* device) {
+       }
+     }
+     if (++s.guard_periods >= 188) {  // about a second
++      if (s.guard_fault_periods) {
++        REXAPU_WARN(
++            "EN mix guard: in the last second {} of 188 periods were silenced (a fault, not sound: "
++            "peak {:.3g} times full scale, {} samples not finite){}",
++            s.guard_fault_periods, s.guard_peak, s.guard_not_finite,
++            s.guard_muted ? "; the run is muted, so nothing was to be heard either way" : "");
++      }
+       if (s.guard_silenced || s.guard_clamped) {
+         REXAPU_WARN(
+             "EN output guard: in the last second {} samples were not finite and were silenced, {} "
+@@ -309,6 +332,9 @@ Result<void> AudioSystem::Start(rex::apu::IAudioDriver* device) {
+       s.guard_periods = 0;
+       s.guard_silenced = 0;
+       s.guard_clamped = 0;
++      s.guard_fault_periods = 0;
++      s.guard_peak = 0.0f;
++      s.guard_not_finite = 0;
+     }
+   };
+ 
+diff --git a/src/apu/mix.cpp b/src/apu/mix.cpp
+--- a/src/apu/mix.cpp
++++ b/src/apu/mix.cpp
+@@ -110,4 +110,37 @@ void StreamGuard::Apply(std::span<f32, rex::apu::kAudioFrameSamples> frame, f64
+   applied_ = target;
+ }
+ 
++bool MixGuard::Apply(f32* planar, size_t count) {
++  const size_t total = count * 6;
++  f32 peak = 0.0f;
++  u32 not_finite = 0;
++  for (size_t k = 0; k < total; ++k) {
++    const f32 sample = planar[k];
++    if (!std::isfinite(sample)) {
++      ++not_finite;
++    } else {
++      peak = std::max(peak, std::fabs(sample));
++    }
++  }
++  last_peak_ = peak;
++  last_not_finite_ = not_finite;
++  const bool fault = not_finite != 0 || peak > kAbsurdPeak;
++  if (fault) {
++    hold_ = kAbsurdHoldPeriods;
++  }
++  if (fault || hold_ != 0) {
++    std::fill(planar, planar + total, 0.0f);
++    if (!fault) {
++      --hold_;
++    }
++    fade_in_ = true;
++    return true;
++  }
++  if (fade_in_) {
++    RampGain(planar, count, 0.0f, 1.0f);
++    fade_in_ = false;
++  }
++  return false;
++}
++
+ }  // namespace rex::apu
+diff --git a/src/apu/mix.h b/src/apu/mix.h
+--- a/src/apu/mix.h
++++ b/src/apu/mix.h
+@@ -99,4 +99,41 @@ class StreamGuard {
+   bool silenced_ = false;
+ };
+ 
++/** Peak of the summed mix above which it is a fault and not loud sound. Full scale is 1. */
++inline constexpr f32 kAbsurdPeak = 4.0f;
++
++/** Periods kept silent after the last absurd one, about a quarter of a second. */
++inline constexpr u32 kAbsurdHoldPeriods = 48;
++
++/**
++ * The guard on the whole mix (from Albion Native). A period that holds a sample that is not finite or
++ * is beyond kAbsurdPeak is a fault in what the title computed, not sound: the whole period is
++ * silenced, and so are the next kAbsurdHoldPeriods, counted from the last faulty one. The first
++ * period after that fades in. Clamping such a period would play it as noise at full scale, which
++ * is the loudest thing a device can do; silence is the only safe answer. Always on, no setting.
++ */
++class MixGuard {
++ public:
++  /**
++   * Applies the guard to one period of the summed mix in place, before any gain.
++   *
++   * @param planar Six sequential channels.
++   * @param count Samples per channel.
++   * @return True when the period was silenced.
++   */
++  bool Apply(f32* planar, size_t count);
++
++  /** Largest finite magnitude seen in the last period given to Apply, before silencing. */
++  f32 last_peak() const { return last_peak_; }
++
++  /** Samples that were not finite in the last period given to Apply. */
++  u32 last_not_finite() const { return last_not_finite_; }
++
++ private:
++  u32 hold_ = 0;
++  bool fade_in_ = false;
++  f32 last_peak_ = 0.0f;
++  u32 last_not_finite_ = 0;
++};
++
+ }  // namespace rex::apu

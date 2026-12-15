@@ -1,0 +1,79 @@
+Subject: Occlusion: begin records zeroed on request, and dirty begins counted
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-15, after Albion Native's finding (their A0069). No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The GPU dumps its sample counters at both ZPD events, and the console's query read can
+ take a result as end minus begin. A host query here writes only the end record (the fallback
+ path writes zeros at the begin too). Albion Native found Fable II's begin records holding fill,
+ so every result read as visible and the game's own culling did nothing. Whether any Gears title
+ reads a begin record that is not zero is to be measured: with EN_LOG_ZPD_COUNTS=1 the per-swap
+ "EN zpd" line now ends with "begins not zero N", and EN_LOG_ZPD_DIRTY_BEGINS=<n> logs the first
+ n such records with their words. EN_ZPD_BEGIN_ZERO=1 writes zeros to the begin record, as the
+ fallback does. Both off by default; nothing changes and no work is done unless set.diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -1735,6 +1735,13 @@ struct EnZpdCounts {
+   // and whether it names the open query's own record. The first EN_LOG_ZPD_OVER_OPEN=<n> of them
+   // logged with the record's words. Ends taken by EN_ZPD_SAME_RECORD_END counted as "taken".
+   u32 over_open_ours = 0, over_open_zero = 0, over_open_other = 0, over_open_same = 0, taken = 0;
++  // SDK 0200: begins whose record did not hold zeros in all eight words (what a title computing
++  // end minus begin would subtract), the first EN_LOG_ZPD_DIRTY_BEGINS=<n> logged with the words.
++  u32 begins_dirty = 0;
++  u32 dirty_log_left = [] {
++    const char* v = std::getenv("EN_LOG_ZPD_DIRTY_BEGINS");
++    return v ? static_cast<u32>(std::max(0, std::atoi(v))) : 0u;
++  }();
+   u32 log_left = [] {
+     const char* v = std::getenv("EN_LOG_ZPD_OVER_OPEN");
+     return v ? static_cast<u32>(std::max(0, std::atoi(v))) : 0u;
+@@ -1869,6 +1876,35 @@ bool VulkanCommandProcessor::ExecutePacketType3_EVENT_WRITE_ZPD(memory::RingBuff
+   if (!is_end) {
+     if (zpd.on) {
+       ++zpd.begins;
++      const u32 words[8] = {sample_counts->Total_A,  sample_counts->Total_B,
++                            sample_counts->ZFail_A,  sample_counts->ZFail_B,
++                            sample_counts->ZPass_A,  sample_counts->ZPass_B,
++                            sample_counts->StencilFail_A, sample_counts->StencilFail_B};
++      bool zero = true;
++      for (u32 w : words) {
++        zero = zero && w == 0;
++      }
++      if (!zero) {
++        ++zpd.begins_dirty;
++        if (zpd.dirty_log_left) {
++          --zpd.dirty_log_left;
++          REXGPU_INFO("EN zpd dirty begin: record {:08X} words {:08X} {:08X} {:08X} {:08X} {:08X} "
++                      "{:08X} {:08X} {:08X}",
++                      sample_count_addr, words[0], words[1], words[2], words[3], words[4],
++                      words[5], words[6], words[7]);
++        }
++      }
++    }
++    // SDK 0200, EN_ZPD_BEGIN_ZERO=1 (off by default): the GPU dumps its sample counters at the
++    // begin event as well, and a title may compute a result as end minus begin. A host query
++    // writes only the end record, so without this the begin record keeps whatever memory held.
++    // The fallback path below already writes zeros there.
++    static const bool en_begin_zero = [] {
++      const char* v = std::getenv("EN_ZPD_BEGIN_ZERO");
++      return v && v[0] == '1';
++    }();
++    if (en_begin_zero) {
++      WriteSampleCounts(*sample_counts, 0);
+     }
+     if (!BeginGuestOcclusionQuery(sample_count_addr)) {
+       if (zpd.on) {
+@@ -3421,11 +3457,12 @@ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32
+   if (EnZpdCounts& zpd = EnZpd(); zpd.on) {
+     REXGPU_INFO("EN zpd frame {}: begins {}, ends host {}, ends no query {}, ends failed {}, begins "
+                 "failed {}, begins over open {}, no memory {}, disabled {} | over open: our result "
+-                "{}, zero {}, other {}, same record {}, taken as end {}",
++                "{}, zero {}, other {}, same record {}, taken as end {} | begins not zero {}",
+                 zpd.frame++, zpd.begins, zpd.ends_host, zpd.ends_no_query, zpd.ends_failed,
+                 zpd.begins_failed, zpd.begins_over_open, zpd.no_memory, zpd.disabled,
+                 zpd.over_open_ours, zpd.over_open_zero, zpd.over_open_other, zpd.over_open_same,
+-                zpd.taken);
++                zpd.taken, zpd.begins_dirty);
++    zpd.begins_dirty = 0;
+     zpd.begins = zpd.ends_host = zpd.ends_no_query = zpd.ends_failed = zpd.begins_failed = 0;
+     zpd.begins_over_open = zpd.no_memory = zpd.disabled = 0;
+     zpd.over_open_ours = zpd.over_open_zero = zpd.over_open_other = zpd.over_open_same = 0;

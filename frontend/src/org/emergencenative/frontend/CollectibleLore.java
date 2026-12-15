@@ -73,6 +73,8 @@ final class CollectibleLore {
     /** The text of a found collectible, or null: not found, no text for this game, or its files are not readable. */
     static synchronized Entry of(Context c, Games.Game g, Collectibles.Item it) {
         if (it == null || !it.found) return null;
+        // Gears of War's tags have no text in the game: a found one still hangs as a tag, with where it was found.
+        if ("gow1".equals(g.id)) return it.tag ? where(it, T.t("COG Tag ") + it.num, "gow1_cogtag") : null;
         String key, cooked;
         if ("gow2".equals(g.id) && it.num >= 1 && it.num <= GOW2.length) { key = GOW2[it.num - 1]; cooked = "CookedXenon"; }
         else if ("gowj".equals(g.id) && (key = judgment(it.num)) != null) cooked = "CookedXbox360";
@@ -93,8 +95,18 @@ final class CollectibleLore {
         Entry e = cached.get(key.toLowerCase(Locale.ROOT));
         if (e == null) return null;
         e.key = key;
-        // Something to read, or at least a name on a tag (Gears of War 3's tags say whose they were and no more).
-        return e.body.isEmpty() && (e.title.isEmpty() || !key.toLowerCase(Locale.ROOT).endsWith("cogtag")) ? null : e;
+        if (!e.body.isEmpty()) return e;
+        // A name on a tag and no more (Gears of War 3's tags): the tag, with where it was found under its name.
+        return e.title.isEmpty() || !key.toLowerCase(Locale.ROOT).endsWith("cogtag") ? null : where(it, e.title, key);
+    }
+
+    /** A tag with no text of its own: its name, and in our own words where it was picked up. */
+    private static Entry where(Collectibles.Item it, String title, String key) {
+        Entry e = new Entry();
+        e.title = title; e.key = key;
+        e.body = (it.chapterName.isEmpty() ? "" : T.t("Recovered in ") + it.chapterName + (it.act > 0 ? " (" + T.t("Act ") + it.act + ")" : "") + ".")
+                + (it.area.isEmpty() ? "" : (it.chapterName.isEmpty() ? "" : "\n") + it.area + ".");
+        return e;
     }
 
     /**

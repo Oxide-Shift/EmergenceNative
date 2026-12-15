@@ -88,7 +88,7 @@ final class Drivers {
         switch (driver) {
             case DEVICE: return T.t("This device's own");
             case CUSTOM: { String n = customName(c); return n.isEmpty() ? T.t("Custom") : n; }
-            default: return T.t("Emergence");
+            default: return "Nexus";   // our own Turnip build, named by the owner 2026-12-15 (internal id stays "emergence")
         }
     }
 

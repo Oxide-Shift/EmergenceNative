@@ -1,0 +1,55 @@
+Subject: Recompiled setjmp records no frame under mingw-w64 x64, so longjmp does not unwind
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Albion Native change, 2026-12-11. Offered back as Albion's A0004 (applies unchanged; Albion's own patch numbers do not matter here). No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: the generated code's ppc_setjmp is the C setjmp. Under mingw-w64 on x64 that macro passes
+ the caller's frame address, and ucrtbase's longjmp then unwinds frame by frame (RtlUnwindEx)
+ instead of restoring registers. Through recompiled frames the unwind fails: Fable III's first
+ script error (a Lua throw caught by a protected call, normal control flow for the game) ended in
+ EXCEPTION 0xC0000028 STATUS_BAD_STACK inside ntdll, called from rex::ppc::LongJump. The template
+ now calls _setjmp with a null frame on that toolchain, which makes longjmp a plain restore. Other
+ platforms are unchanged. This changes the generated *_pch.h, so a game must regenerate and
+ rebuild to get it; it does not change the runtime libraries.
+ Not Albion-specific (any title using setjmp on the Windows reference build); worth offering to
+ Emergence Native together with A0003.
+ Checked: with it Fable III on the PC runs past its script start-up to its first scene frames.
+diff --git a/resources/templates/codegen/pch_h.inja b/resources/templates/codegen/pch_h.inja
+index d19ca23..e456ecd 100644
+--- a/resources/templates/codegen/pch_h.inja
++++ b/resources/templates/codegen/pch_h.inja
+@@ -236,7 +236,15 @@ extern const rex::ppc::PPCCallUsage kPPCCallUsage[];
+ #define REX_QUERY_TIMEBASE() rex::Clock::QueryGuestTickCount()
+ 
+ 
++// mingw-w64 on x64: setjmp() records the caller's frame, and longjmp then unwinds the stack frame
++// by frame (RtlUnwindEx) to reach it. Through recompiled code that unwind fails with
++// STATUS_BAD_STACK. With no frame recorded, longjmp restores the saved registers directly, which
++// is all a guest longjmp needs: recompiled frames hold nothing that must be destroyed.
++#if defined(__MINGW32__) && defined(__x86_64__)
++#define ppc_setjmp(guest_buf_addr) (_setjmp(::rex::ppc::GetJumpBuffer(guest_buf_addr), nullptr))
++#else
+ #define ppc_setjmp(guest_buf_addr) (setjmp(::rex::ppc::GetJumpBuffer(guest_buf_addr)))
++#endif
+ 
+ #define ppc_longjmp(guest_buf_addr, val) ::rex::ppc::LongJump((guest_buf_addr), (val))
+ 
+diff --git a/resources/templates/test/ppc_config_h.inja b/resources/templates/test/ppc_config_h.inja
+index 4de008b..9cddc3c 100644
+--- a/resources/templates/test/ppc_config_h.inja
++++ b/resources/templates/test/ppc_config_h.inja
+@@ -217,7 +217,15 @@
+ #define REX_QUERY_TIMEBASE() rex::Clock::QueryGuestTickCount()
+ 
+ 
++// mingw-w64 on x64: setjmp() records the caller's frame, and longjmp then unwinds the stack frame
++// by frame (RtlUnwindEx) to reach it. Through recompiled code that unwind fails with
++// STATUS_BAD_STACK. With no frame recorded, longjmp restores the saved registers directly, which
++// is all a guest longjmp needs: recompiled frames hold nothing that must be destroyed.
++#if defined(__MINGW32__) && defined(__x86_64__)
++#define ppc_setjmp(guest_buf_addr) (_setjmp(::rex::ppc::GetJumpBuffer(guest_buf_addr), nullptr))
++#else
+ #define ppc_setjmp(guest_buf_addr) (setjmp(::rex::ppc::GetJumpBuffer(guest_buf_addr)))
++#endif
+ 
+ #define ppc_longjmp(guest_buf_addr, val) ::rex::ppc::LongJump((guest_buf_addr), (val))
+ 

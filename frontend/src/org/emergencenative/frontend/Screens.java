@@ -1132,12 +1132,50 @@ final class Screens {
                     for (java.io.File f : all) { if (g.id.equals(running) && pick == null && f == all[0]) continue; pick = f; break; }
                 }
                 org.json.JSONObject body = pick == null ? null : SessionReports.summarise(app, g.id, pick);
-                text = body == null ? T.t("No session of a minute or more to report yet.") : body.toString(2);
-                if (body != null) android.util.Log.i("EmergenceNative", "perf report preview " + pick.getName() + ": " + body);
-            } catch (Exception e) { text = T.t("The report could not be made: ") + e.getMessage(); }
+                // A long session carries thousands of shader names and pipeline records. Shown whole, the preview built
+                // and laid out megabytes of text and the launcher ran out of memory (a Galaxy Z Fold4 after a
+                // 44-minute session, 2026-12-13 and 14). The dialog shows the first entries of each and how many
+                // there are; nothing about what would be sent changes.
+                text = body == null ? T.t("No session of a minute or more to report yet.") : previewText(body);
+                if (body != null) {
+                    String s = body.toString();
+                    android.util.Log.i("EmergenceNative", "perf report preview " + pick.getName() + " (" + s.length() + " chars): "
+                            + s.substring(0, Math.min(2000, s.length())));
+                }
+            } catch (Exception | OutOfMemoryError e) { text = T.t("The report could not be made: ") + e.getMessage(); }
             final String shown = text;
             a.runOnUiThread(() -> { if (!a.isFinishing()) info(a, T.t("Performance report"), shown); });
         }, "perf-preview").start();
+    }
+
+    /** The report as the preview shows it: every field, with long lists and long text cut to their first entries. */
+    static String previewText(org.json.JSONObject body) throws org.json.JSONException {
+        org.json.JSONObject shown = new org.json.JSONObject(body.toString());
+        trimForPreview(shown);
+        String s = shown.toString(2);
+        return s.length() > 60000 ? s.substring(0, 60000) + "\n…" : s;
+    }
+
+    private static void trimForPreview(Object o) throws org.json.JSONException {
+        if (o instanceof org.json.JSONObject) {
+            org.json.JSONObject j = (org.json.JSONObject) o;
+            java.util.List<String> keys = new java.util.ArrayList<>();
+            for (java.util.Iterator<String> it = j.keys(); it.hasNext(); ) keys.add(it.next());
+            for (String k : keys) {
+                Object v = j.get(k);
+                if (v instanceof String && ((String) v).length() > 400)
+                    j.put(k, ((String) v).substring(0, 400) + "… (" + ((String) v).length() + " characters in all)");
+                else trimForPreview(v);
+            }
+        } else if (o instanceof org.json.JSONArray) {
+            org.json.JSONArray a = (org.json.JSONArray) o;
+            int n = a.length();
+            if (n > 20) {
+                while (a.length() > 20) a.remove(a.length() - 1);
+                a.put("… " + n + " in all");
+            }
+            for (int i = 0; i < a.length(); i++) trimForPreview(a.get(i));
+        }
     }
 
     /** A real report waiting on this device. Same consent model as FightNight3OGX: Send, Skip or Copy details. */
@@ -1267,7 +1305,7 @@ final class Screens {
         String inUse = T.t("In use");
         add.accept(Kit.row(a.ui, null, T.t("Recommended"), T.t("Picks for this device: ") + Drivers.name(a, Drivers.recommended(a)),
                 Drivers.AUTO.equals(now) ? inUse : null, choose.apply(Drivers.AUTO)), Drivers.AUTO.equals(now));
-        add.accept(Kit.row(a.ui, null, T.t("Emergence"), T.t("Tuned for these games; some fixes need it"),
+        add.accept(Kit.row(a.ui, null, "Nexus", T.t("Tuned for these games; some fixes need it"),
                 Drivers.EMERGENCE.equals(now) ? inUse : null, choose.apply(Drivers.EMERGENCE)), Drivers.EMERGENCE.equals(now));
         add.accept(Kit.row(a.ui, null, T.t("This device's own"), T.t("The device's own; best on Adreno 8xx"),
                 Drivers.DEVICE.equals(now) ? inUse : null, choose.apply(Drivers.DEVICE)), Drivers.DEVICE.equals(now));
@@ -1541,10 +1579,19 @@ final class Screens {
 
     private static void removed(MainActivity a, Games.Game g, boolean everything) {
         a.closeDialog();
-        long freed = Install.remove(a.getApplicationContext(), g, everything);
-        Journal.note("game removed", g.id + (everything ? ", everything" : ", saves kept") + ", " + (freed >> 20) + " MB freed");
-        android.widget.Toast.makeText(a, Games.size(freed) + T.t(" freed") + (everything ? "" : T.t(". Your saves were kept")), android.widget.Toast.LENGTH_LONG).show();
-        a.refresh();
+        // Deleting several gigabytes of small files takes a while: off the main thread. Done on it, the launcher stopped
+        // answering and Android offered to close it (two players' reports, 2026-12-11, both inside Install.wipe).
+        final android.content.Context app = a.getApplicationContext();
+        android.widget.Toast.makeText(a, T.t("Removing") + " " + g.title.replace(":", "") + "…", android.widget.Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            final long freed = Install.remove(app, g, everything);
+            Journal.note("game removed", g.id + (everything ? ", everything" : ", saves kept") + ", " + (freed >> 20) + " MB freed");
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                Install.removed(app, g);
+                android.widget.Toast.makeText(app, Games.size(freed) + T.t(" freed") + (everything ? "" : T.t(". Your saves were kept")), android.widget.Toast.LENGTH_LONG).show();
+                if (!a.isFinishing() && !a.isDestroyed()) a.refresh();
+            });
+        }, "remove-game").start();
     }
 
     /** Opens the lower-screen surface on the second display when there is one, otherwise on this one. */

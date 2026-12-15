@@ -1,0 +1,33 @@
+Subject: The code generator's fast vexptefp gives 0 for a very negative operand, not a huge number
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Albion Native change, 2026-12-11. Offered back as Albion's A0013 (applies unchanged). No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The fast form of vexptefp (the default) builds the result's exponent by hand as
+ (floor(x) + 127) << 23 with no range check. For x below -127 the bits run into the sign and wrap,
+ and the estimate of 2^x is a wild number (up to 2.4e38) where the console gives 0. A sound engine
+ turns decibels into a gain with this instruction and "muted" is a very negative operand. Above 128
+ it was wrong the other way. The operand is now held to [-127, 128] before the exponent is built: 0
+ below, infinity from 128 up (as the console), a NaN stays a NaN, and inside the range not one
+ result changes. Two more vector operations per use.
+ CHANGES GENERATED CODE for every title that leaves vexptefp at the default, which all four Gears
+ titles do (each has a few uses). A title gets this only when it is regenerated; until then its
+ code is unchanged.diff --git a/src/codegen/builder/vector.cpp b/src/codegen/builder/vector.cpp
+--- a/src/codegen/builder/vector.cpp
++++ b/src/codegen/builder/vector.cpp
+@@ -152,6 +152,16 @@ bool Build<PPC_INST_VEXPTEFP>(BuilderContext& ctx) {
+   if (ctx.GetConfig().vector_math.vexptefp == VectorMath::kFast) {
+     ctx.Println("\t{{");
+     ctx.Println("\t\tsimde__m128 x = simde_mm_load_ps({}.f32);", ctx.V(ctx.insn.operands[1]));
++    // The exponent below is built by hand as (n + 127) << 23, which is only a float's exponent
++    // while n is within [-127, 128]. Outside it the bits ran into the sign or wrapped, and the
++    // "estimate" of 2^x for a very negative x was a huge finite number instead of 0 (a sound
++    // engine turns "muted", about -1000 dB, into a gain with exactly this instruction: Fable
++    // Anniversary's whole mix came out at 1e24 times full scale). x is held to [-127, 128] first:
++    // n = -127 gives exponent bits 0, so the result is 0 (the console gives 0 or a denormal there,
++    // which a title running with denormals flushed sees as 0); n = 128 gives infinity, as the
++    // console does. x is the second operand of both, so a NaN stays a NaN.
++    ctx.Println("\t\tx = simde_mm_min_ps(simde_mm_set1_ps(128.0f), x);");
++    ctx.Println("\t\tx = simde_mm_max_ps(simde_mm_set1_ps(-127.0f), x);");
+     ctx.Println(
+         "\t\tsimde__m128 n = simde_mm_round_ps(x, "
+         "SIMDE_MM_FROUND_TO_NEG_INF | SIMDE_MM_FROUND_NO_EXC);");

@@ -1,0 +1,56 @@
+Subject: No sparse shared memory on Adreno 72x/73x
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-15. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Player reports, 2026-12-12 to 15, Gears 3 and Judgment: on Adreno 730 (Galaxy Z Fold4,
+ realme RMX3709) and Adreno 722 (Retroid Pocket Duo), with our Turnip and with another Turnip
+ build, the device is lost within about three minutes on the start menu while frames are steady
+ and the GPU is 30 to 75% busy. The first error is a failed command buffer submit, a failed fence
+ wait, or "Failed to submit Vulkan sparse binds"; the stack is the runtime's own device-loss
+ handler (EndSubmission from IssueDraw). The Thor (Adreno 740, same Turnip) never shows it and uses
+ sparse shared memory. Sparse shared memory is the leading suspect, not a proven cause: on those
+ GPUs it is now off (one plain 512 MB buffer, as on any device without sparse residency), with a
+ log line saying so. EN_SPARSE_SHARED_MEMORY=1 keeps sparse there for comparison; =0 turns it off
+ on every device. Other GPUs are unchanged.diff --git a/src/gpu/xenos/vulkan/shared_memory.cpp b/src/gpu/xenos/vulkan/shared_memory.cpp
+--- a/src/gpu/xenos/vulkan/shared_memory.cpp
++++ b/src/gpu/xenos/vulkan/shared_memory.cpp
+@@ -12,6 +12,7 @@
+ #include <algorithm>
+ #include <cstdlib>
+ #include <cstring>
++#include <string_view>
+ #include <utility>
+ #include <vector>
+ 
+@@ -59,7 +60,30 @@ bool VulkanSharedMemory::Initialize() {
+   buffer_create_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+   buffer_create_info.queueFamilyIndexCount = 0;
+   buffer_create_info.pQueueFamilyIndices = nullptr;
+-  if (command_processor_.GetVulkanSettings().sparse_shared_memory.Get() &&
++  // SDK 0201: no sparse shared memory on Adreno 72x/73x. Players with Adreno 730 and 722 (two
++  // different Turnip builds) lose the device within about three minutes on a steady menu, at times
++  // with "Failed to submit Vulkan sparse binds" first; the Thor's Adreno 740 does not. Without
++  // sparse binding the buffer is one plain 512 MB allocation. EN_SPARSE_SHARED_MEMORY=1 keeps
++  // sparse there anyway (for testing), =0 turns it off on every device.
++  bool en_sparse_allowed = true;
++  {
++    const std::string_view name{vulkan_device->GetProperties().deviceName};
++    const std::string_view adreno = "Adreno (TM) 7";
++    const size_t at = name.find(adreno);
++    const bool adreno_72x_73x = at != std::string_view::npos && at + adreno.size() < name.size() &&
++                                (name[at + adreno.size()] == '2' || name[at + adreno.size()] == '3');
++    const char* force = std::getenv("EN_SPARSE_SHARED_MEMORY");
++    if (force && force[0] == '0') {
++      en_sparse_allowed = false;
++    } else if (adreno_72x_73x && !(force && force[0] == '1')) {
++      en_sparse_allowed = false;
++    }
++    if (!en_sparse_allowed) {
++      REXGPU_INFO("EN sparse shared memory: off for {}{}", name,
++                  force && force[0] == '0' ? " (EN_SPARSE_SHARED_MEMORY=0)" : " (Adreno 72x/73x)");
++    }
++  }
++  if (en_sparse_allowed && command_processor_.GetVulkanSettings().sparse_shared_memory.Get() &&
+       vulkan_device->GetProperties().sparseResidencyBuffer) {
+     if (dfn.vkCreateBuffer(device, &buffer_create_info, nullptr, &buffer_) == VK_SUCCESS) {
+       VkMemoryRequirements buffer_memory_requirements;

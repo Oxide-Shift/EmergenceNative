@@ -1147,28 +1147,107 @@ std::string GuestText(const uint8_t* base, uint32_t address) {
 }
 }  // namespace
 
+// It is in fact the rendering thread's whole loop (guest thread F800007C; called once, from 82458BD0, and
+// returns only at shutdown): the game thread writes commands into a ring buffer (0x82FED778: +0 start,
+// +8 write pointer, +12 end, +20 read pointer) and this loop executes each one through its vtable slot 1
+// (returns the command's size), releases it through slot 0, and moves the read pointer on.
+//
+// The crash "Invalid call to <x> from lr 0x82458B14" on F800007C (Thor 2026-12-07 x = 0x41201880,
+// 2026-12-10 x = 0x49018880, a player's Adreno 750 on 0.6.3 packs 1211 x = 0x82104344; frames always
+// 82458BD0 / 8244EA60 / 82C05474; never on the PC) is that execute call reading a "vtable" that is data:
+// the slot's bytes from the ring's previous lap. The Xbox loop reads the write pointer and then the
+// command with no barrier between them, which an in-order Xenon core and an x86 never reorder but an ARM
+// core may: it sees the new write pointer and the old command bytes. Likewise the read pointer is stored
+// with nothing ordering it after the command's reads, so the writer may reuse the slot too early.
+//
+// This replaces the loop with the same steps in C++ (same calls, same return addresses for the logs)
+// plus an acquire fence after the write pointer is read and a release fence before the read pointer is
+// stored. Nothing else changes.
+REX_EXTERN(sub_82C02F30);
+REX_EXTERN(sub_829F4538);
+REX_EXTERN(sub_82458948);
+REX_EXTERN(sub_825665E8);
+REX_EXTERN(sub_82C03D80);
+
 REX_HOOK_RAW(sub_82458A88) {
-  const uint32_t args[6] = {ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, ctx.r8.u32};
-  std::fprintf(stderr, "gow1 FATAL: the game's command queue sub_82458A88 was run from %08X\n",
+  constexpr uint32_t kRunning = 0x82FDAF9C;   // lwz -20580(lis -32002): loop while non-zero
+  constexpr uint32_t kRing = 0x82FED778;      // lis -32001, addi -10376
+  constexpr uint32_t kCheck = 0x82FD86C8;     // lwz -31032(lis -32002)
+  constexpr uint32_t kCheckObj = 0x82FDAFA8;  // lwz -20568(lis -32002)
+  std::fprintf(stderr, "gow1 render loop: started from %08X (ring with ordering fences)\n",
                static_cast<uint32_t>(ctx.lr));
-  for (int i = 0; i < 6; ++i) {
-    const std::string text = GuestText(base, args[i]);
-    std::fprintf(stderr, "gow1 FATAL: r%d = %08X%s%s%s\n", 3 + i, args[i], text.empty() ? "" : " \"", text.c_str(),
-                 text.empty() ? "" : "\"");
-    // The loading-screen abort (2026-12-06, twice) passed r3 = a heap structure ("??y?"): follow its first
-    // two words too, in case the message sits behind a pointer (an FString's data, say).
-    if (!text.empty()) {
-      for (uint32_t k = 0; k < 2; ++k) {
-        const uint32_t inner = GuestU32(base, args[i] + 4 * k);
-        const std::string inner_text = GuestText(base, inner);
-        if (!inner_text.empty()) {
-          std::fprintf(stderr, "gow1 FATAL:   [r%d+%u] = %08X \"%s\"\n", 3 + i, 4 * k, inner, inner_text.c_str());
+  std::fflush(stderr);
+
+  const uint32_t caller_sp = ctx.r1.u32;  // stwu r1,-144(r1)
+  ctx.r1.u32 = caller_sp - 144;
+  PutGuestU32(base, ctx.r1.u32, caller_sp);
+  const auto leave = [&] { ctx.r1.u32 = caller_sp; };
+  const auto call_slot = [&](uint32_t object, uint32_t offset, uint32_t return_to) {
+    const uint32_t target = GuestU32(base, GuestU32(base, object) + offset);
+    ctx.ctr.u64 = target;
+    ctx.lr = return_to;
+    rex::ppc::ResolveFunction(target)(ctx, base);
+  };
+
+  if (GuestU32(base, kRunning) == 0) return leave();
+  for (;;) {
+    // loc_82458AB8: execute what the game thread has written.
+    for (;;) {
+      const uint32_t write = GuestU32(base, kRing + 8);
+      const uint32_t end = GuestU32(base, kRing + 12);
+      std::atomic_thread_fence(std::memory_order_acquire);  // added: command bytes no older than `write`
+      if (!(write > end) && GuestU32(base, kRing + 20) == end) {
+        if (write >= end) break;
+        PutGuestU32(base, kRing + 20, GuestU32(base, kRing + 0));  // wrap
+      }
+      const uint32_t command = GuestU32(base, kRing + 20);  // loc_82458AE4
+      if (command == write) break;
+      ctx.r3.u64 = command;
+      call_slot(command, 4, 0x82458B14);  // execute; r3 = size
+      const uint32_t size = ctx.r3.u32;
+      ctx.r3.u64 = command;
+      ctx.r4.u64 = 0;
+      call_slot(command, 0, 0x82458B30);  // release
+      std::atomic_thread_fence(std::memory_order_release);  // added: done with the slot before handing it back
+      PutGuestU32(base, kRing + 20, GuestU32(base, kRing + 20) + size);
+    }
+    // loc_82458B40
+    bool fail = false;
+    if (GuestU32(base, kCheck) != 0) {
+      PutGuestU32(base, kCheck, 1);
+      const uint32_t object = GuestU32(base, kCheckObj);
+      if (object == 0) {
+        fail = true;
+      } else {
+        ctx.lr = 0x82458B64;
+        sub_82C02F30(ctx, base);
+        const uint32_t first = ctx.r3.u32;
+        ctx.r3.u64 = GuestU32(base, kCheckObj);
+        call_slot(ctx.r3.u32, 20, 0x82458B80);
+        if (first == ctx.r3.u32) {
+          fail = true;
+        } else {
+          ctx.r3.s64 = -1;
+          ctx.lr = 0x82458B90;
+          sub_829F4538(ctx, base);
         }
       }
     }
+    if (fail) {  // loc_82458BB0
+      ctx.lr = 0x82458BB4;
+      sub_825665E8(ctx, base);
+      ctx.r3.s64 = 0;
+      ctx.lr = 0x82458BBC;
+      sub_82C03D80(ctx, base);
+      return leave();
+    }
+    ctx.r3.s64 = 0;  // loc_82458B90
+    ctx.lr = 0x82458B98;
+    sub_829F4538(ctx, base);
+    ctx.lr = 0x82458B9C;
+    sub_82458948(ctx, base);
+    if (GuestU32(base, kRunning) == 0) return leave();
   }
-  std::fflush(stderr);
-  __imp__sub_82458A88(ctx, base);
 }
 
 // Bink's open (sub_82EA9F20: r3 a file name or, with BINKFROMMEMORY 0x04000000 in the flags r4, the movie's data;

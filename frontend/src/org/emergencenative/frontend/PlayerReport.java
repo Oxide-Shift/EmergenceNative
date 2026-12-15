@@ -256,7 +256,23 @@ final class PlayerReport {
         ActivityManager.MemoryInfo mem = new ActivityManager.MemoryInfo();
         if (am != null) am.getMemoryInfo(mem);
         Device.Info d = Device.info(c);
-        return new JSONObject().put("maker", Reports.sayable(Build.MANUFACTURER)).put("model", Reports.sayable(Build.MODEL))
+        JSONObject out = new JSONObject();
+        // Every controller Android sees: a built-in pad the game ignored ("not recognizing my controller", a Konkr
+        // Pocket FIT, 2026-12-14) showed only "two controllers connected" in the game log, with no names to go on.
+        int pads = 0;
+        for (int id : android.view.InputDevice.getDeviceIds()) {
+            android.view.InputDevice in = android.view.InputDevice.getDevice(id);
+            if (in == null || pads >= 6) continue;
+            int s = in.getSources();
+            boolean pad = (s & android.view.InputDevice.SOURCE_GAMEPAD) == android.view.InputDevice.SOURCE_GAMEPAD;
+            boolean stick = (s & android.view.InputDevice.SOURCE_JOYSTICK) == android.view.InputDevice.SOURCE_JOYSTICK;
+            boolean dpad = (s & android.view.InputDevice.SOURCE_DPAD) == android.view.InputDevice.SOURCE_DPAD;
+            if (!pad && !stick && !dpad) continue;
+            out.put("pad" + pads++, clip(in.getName(), 60) + String.format(Locale.ROOT, " %04x:%04x", in.getVendorId(), in.getProductId())
+                    + (in.isExternal() ? " external" : " built-in") + (pad ? " gamepad" : "") + (stick ? " joystick" : "")
+                    + (dpad ? " dpad" : "") + (in.isVirtual() ? " virtual" : "") + " src 0x" + Integer.toHexString(s));
+        }
+        return out.put("maker", Reports.sayable(Build.MANUFACTURER)).put("model", Reports.sayable(Build.MODEL))
                 .put("product", Reports.sayable(Build.PRODUCT)).put("soc", Reports.sayable(d.soc)).put("gpu", Reports.sayable(d.gpu))
                 .put("abi", Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "")
                 .put("android", Build.VERSION.SDK_INT).put("android_release", clip(Build.VERSION.RELEASE, 16))
@@ -414,6 +430,16 @@ final class PlayerReport {
             if (from > 0) for (int i = 0; i < b.length && i < 4096; i++) if (b[i] == '\n') return Arrays.copyOfRange(b, i + 1, b.length);
             return b;
         } catch (IOException e) { return null; }
+    }
+
+    /** The first {@code max} bytes of a file, or an empty array. */
+    static byte[] head(File f, int max) {
+        if (f == null || !f.isFile()) return new byte[0];
+        try (RandomAccessFile r = new RandomAccessFile(f, "r")) {
+            byte[] b = new byte[(int) Math.min(max, r.length())];
+            r.readFully(b);
+            return b;
+        } catch (IOException e) { return new byte[0]; }
     }
 
     /** This app's own Android log (both processes: the launcher and the game). Apps can read only their own lines. */

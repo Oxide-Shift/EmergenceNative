@@ -102,6 +102,12 @@ final class Prefs {
     static final String SCREEN_FIT = "screenFit";
 
     /**
+     * Split-screen with a second controller (off by default, 2026-12-15): off, every controller drives player 1, so a
+     * handheld whose built-in pad shows as two devices works whichever one the game would have listened to.
+     */
+    static final String SPLIT_PADS = "splitPads";
+
+    /**
      * Gyro aim (owner, 2026-12-09: detected, "defaulted to off"): "off", "aim" (while the left trigger is held) or
      * "always"; and its sensitivity, "low", "medium" or "high". Offered only on a device with a gyroscope.
      */

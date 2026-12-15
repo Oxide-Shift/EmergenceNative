@@ -1,0 +1,103 @@
+Subject: A bad guest call after the title began to exit stops that thread, not the process
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-15. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 1 on the Thor (player report, 0.6.5): a dirty-disc error 5 s into start-up, then
+ the Main XThread, deep in the engine's package serializer, called through a null vtable slot
+ ("Invalid call to 0x00000000 from lr 0x8246AA74"). That fatal error became a crash report instead
+ of the "could not read its data" exit. On the console XamShowDirtyDiscErrorUI never returns and the
+ title stops. Here ExitTitle ends only its own thread: the others keep running through the
+ terminate notifications until StopGuestThreads, and one of them read what the failed load left
+ behind. Now ExitTitle first marks the title as exiting (rex::ppc::SetTitleExiting), and from then
+ on an invalid guest call ends the calling thread with ThreadStop and a warning, so the exit stays
+ clean. Before any exit nothing changes. The dirty-disc prompt now speaks to players: "The game's
+ files could not be read. They may be damaged or incomplete." Which thread made the dirty-disc
+ call in that report is not known (the log was not available); the main thread's own frames show
+ it was mid-read, so another thread is most likely.diff --git a/include/rex/ppc/kernel_hook.h b/include/rex/ppc/kernel_hook.h
+--- a/include/rex/ppc/kernel_hook.h
++++ b/include/rex/ppc/kernel_hook.h
+@@ -42,4 +42,14 @@ struct KernelHooks {
+  */
+ REX_PPC_API void SetKernelHooks(const KernelHooks* hooks);
+ 
++/**
++ * Marks that the title has begun to exit (SDK 0202). From then on a call to an invalid guest
++ * address ends the calling thread quietly instead of stopping the process: on the console the
++ * title's other threads would no longer be running.
++ */
++REX_PPC_API void SetTitleExiting();
++
++/** True once SetTitleExiting has been called. */
++REX_PPC_API bool IsTitleExiting();
++
+ }  // namespace rex::ppc
+diff --git a/src/ppc/kernel_hook.cpp b/src/ppc/kernel_hook.cpp
+--- a/src/ppc/kernel_hook.cpp
++++ b/src/ppc/kernel_hook.cpp
+@@ -32,7 +32,18 @@ bool ReadStackWord(const u8* base, u32 address, u32 low, u32 high, u32* value) {
+   return true;
+ }
+ 
++std::atomic<bool> g_title_exiting{false};
++
+ void InvalidFunctionTrap(PPCContext& ctx, u8* base) {
++  // SDK 0202: after the title began to exit (a dirty-disc error on another thread, say), a thread
++  // still running reads what the exit left behind. On the console it would have been stopped, so it
++  // stops here too, instead of a fatal error that turns a clean exit into a crash report.
++  if (g_title_exiting.load(std::memory_order_acquire)) {
++    REXCPU_WARN("Invalid call to 0x{:08X} from lr 0x{:08X} after the title began to exit: the "
++                "thread stops",
++                ctx.last_indirect_target, static_cast<u32>(ctx.lr));
++    throw rex::ThreadStop{};
++  }
+   // Who made the bad call: the return address in the caller, the thread, and the guest stack's
+   // back chain (each frame's first word points to the caller's frame; the recompiled prologues
+   // save LR at back_chain - 8). Reads stay inside the thread's stack as its PCR describes it
+@@ -75,6 +86,14 @@ void SetKernelHooks(const KernelHooks* hooks) {
+   g_hooks.store(hooks, std::memory_order_release);
+ }
+ 
++void SetTitleExiting() {
++  g_title_exiting.store(true, std::memory_order_release);
++}
++
++bool IsTitleExiting() {
++  return g_title_exiting.load(std::memory_order_acquire);
++}
++
+ BoundThread GetBoundThread() {
+   const KernelHooks* hooks = GetHooks();
+   if (hooks == nullptr || hooks->get_bound_thread == nullptr) {
+diff --git a/src/kernel/process.cpp b/src/kernel/process.cpp
+--- a/src/kernel/process.cpp
++++ b/src/kernel/process.cpp
+@@ -30,6 +30,7 @@
+ #include <rex/logging/log_category.h>
+ #include <rex/math.h>
+ #include <rex/ppc/call.h>
++#include <rex/ppc/kernel_hook.h>
+ #include <rex/kernel/function_dispatcher.h>
+ #include <rex/kernel/thread_state.h>
+ #include <rex/kernel/guest_allocator.h>
+@@ -470,6 +471,7 @@ void kernel::TitleState::StopThreads() {
+ }
+ 
+ void kernel::TitleState::ExitTitle(TitleExitReason reason) {
++  rex::ppc::SetTitleExiting();
+   ReportTitleExit(reason);
+   TerminateTitle();
+ }
+diff --git a/src/xam/xam_ui.cpp b/src/xam/xam_ui.cpp
+--- a/src/xam/xam_ui.cpp
++++ b/src/xam/xam_ui.cpp
+@@ -369,8 +369,8 @@ void XamShowDirtyDiscErrorUI_entry(u32 user_index) {
+     XAMDispatchPrompt(
+         ui::PromptConfig{.title = "Disc Read Error",
+                          .body =
+-                             "There's been an issue reading content from the game disc.\nThis is "
+-                             "likely caused by bad or unimplemented file IO calls.",
++                             "The game's files could not be read.\nThey may be damaged or "
++                             "incomplete.",
+                          .buttons = {"OK"}},
+         [](const ui::PromptResult&) -> kernel::X_RESULT { return kernel::X_ERROR_SUCCESS; }, 0);
+   } else {
