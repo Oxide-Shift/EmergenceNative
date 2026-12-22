@@ -4,7 +4,7 @@
 
 **Play the four Xbox 360 *Gears of War* campaigns natively on Android.** Start at the prison with Marcus and Dom, jump straight into *Gears 3*, or take Kilo Squad through *Judgment*. One app holds whichever games you choose. On a Thor, the firefight fills the upper screen. The lower one stays dark until you want it.
 
-**[Quick start](#quick-start)** · [Help us test](#help-us-test) · [Getting started](#getting-started) · [The four campaigns](#the-four-campaigns) · [Why play natively?](#why-play-natively) · [Performance on the Thor](#performance-on-the-ayn-thor) · [First start, step by step](#first-start-step-by-step) · [One screen or two](#playing-on-one-screen) · [Saves and backups](#your-checkpoints-achievements-and-backups) · [FAQ](#faq) · [Roadmap](#on-the-roadmap)
+**[Quick start](#quick-start)** · [What's new](#whats-new-in-0612) · [Help us test](#help-us-test) · [Getting started](#getting-started) · [The four campaigns](#the-four-campaigns) · [Why play natively?](#why-play-natively) · [Performance on the Thor](#performance-on-the-ayn-thor) · [First start, step by step](#first-start-step-by-step) · [One screen or two](#playing-on-one-screen) · [Saves and backups](#your-checkpoints-achievements-and-backups) · [FAQ](#faq) · [Roadmap](#on-the-roadmap)
 
 <p align="center"><img src="docs/screenshots/thor-two-screens-library.jpg" width="560" alt="Emergence Native on both screens of an AYN Thor: the selected game with Play now and Details on the upper screen, and the four campaigns as cards on the lower screen."></p>
 <p align="center"><sub>Emergence Native on an AYN Thor: the game you pick fills the upper screen, and all four campaigns wait on the lower one.</sub></p>
@@ -32,6 +32,18 @@ This is an early public build, and fixes land through in-app updates, often seve
 - **Your device:** if you play on anything other than an AYN Thor, a report from a single session tells us how your chip copes, even if everything worked.
 
 Leaving **Help improve the ports** on in **Settings → Player** also helps (anonymous player count and performance reports), and you can turn it down or off. [What each one sends.](#privacy-and-network-use)
+
+## What's new in 0.6.12
+
+Everything since 0.6.7, the last release here. Installed launchers update themselves. Full notes are on the **[release page](../../releases/latest)**.
+
+- **A new, more reliable server.** Downloads and reports have moved. The launcher now knows more than one server and tries the next if one is down. If downloads stalled or the launcher said the server was down in the last few days, this fixes it.
+- **The walkthrough fits every screen.** On short single screens, such as 1080p handhelds like the Odin 3, long steps lay out side by side instead of running off the bottom.
+- **Game taglines on single-screen handhelds,** not only on the Thor.
+- **The right stick scrolls** long pages and lists, as well as touch.
+- **The device check knows more chips.** It says so when players already run the games on yours (Adreno 735, 750, 830 and 840). The Odin 3's Adreno 830 is getting a graphics driver of its own.
+- **Fixes:** a launcher crash while looking for game files next to another large `.zip`; a crash during the opening on some handhelds; and a *Gears of War* checkpoint from another emulator now loads with **Continue Campaign**.
+- **Graphics:** new *Gears of War* shader lists from players' play, so fewer first-time stutters.
 
 ## At a glance
 
