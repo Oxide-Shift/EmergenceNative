@@ -6,6 +6,8 @@ import android.content.SharedPreferences;
 
 /** The frontend's own preferences. Games keep their own files, saves and settings. */
 final class Prefs {
+    // TouchConfig keeps touch settings in "touch", and the host owns "touch-layout-v2". They stay on this
+    // device, outside the profile backup's KEPT keys. Launch extras/activity results cross the process boundary.
     /**
      * Developer reset, for filming or testing the first start without reinstalling games: when the file
      * first-run-again sits in the app's external files folder (only adb or the app itself can write there), every
@@ -94,6 +96,8 @@ final class Prefs {
     static final String DRIVER = "driver";
     /** The games' own motion blur in cutscenes (never in play). Off unless the player turns it on (owner, 2026-12-04). */
     static final String CINEMATIC_BLUR = "cinematicBlur";
+    /** Bot teammates in Horde, per game: this key followed by the game id. */
+    static final String HORDE_BOTS = "hordeBots_";
     /**
      * How the games' 16:9 picture meets a screen of another shape (players asked, GitHub #2 and two reports,
      * 2026-12-09): "fit" (whole picture, black bars), "zoom" (fills more, trimming no more than the 10% edge the
@@ -157,17 +161,23 @@ final class Prefs {
     /** The folder the player chose for backups (a document-tree address), automatic backups on or off, and when the last one ran. */
     /** Where the games' working copies live: 0 this device, 1 the microSD card (Games.base). Chosen in the walkthrough. */
     static final String GAME_STORAGE = "gameStorage";
-    /** Whether to look for (and install) RAAM's Shadow too: absent until asked in the walkthrough, then true or false. */
+    /**
+     * Whether to look for (and install) add-ons too, RAAM's Shadow and the map packs: absent until asked in the
+     * walkthrough, then true or false. The key keeps its first name, from when RAAM's Shadow was the only one.
+     */
     static final String RAAM_LOOK = "raamLook";
 
-    /** RAAM's Shadow is wanted unless the player said no. */
+    /** Add-ons are wanted unless the player said no. */
     static boolean raamWanted(Context c) { return get(c).getBoolean(RAAM_LOOK, true); }
+
+    /** Add-ons found on the device that the player has been asked about once ("gow3/fenix"): not asked again. */
+    static final String ADDONS_OFFERED = "addonsOffered";
     static final String BACKUP_TREE = "backupTree", BACKUP_AUTO = "backupAuto", BACKUP_LAST = "backupLast";
     /** The first-run walkthrough has been seen (or skipped). */
     static final String TOUR_DONE = "tourDone";
 
     /** Updates: where the signed list is read from (testing only; absent = the pack host this build carries) and when it was last read. */
-    static final String UPDATE_INDEX = "updateIndex", UPDATE_CHECKED = "updateChecked";
+    static final String UPDATE_INDEX = "updateIndex", UPDATE_CHECKED = "updateChecked", UPDATE_NEWEST = "updateNewest";
 
     /** Key art fetched from IGDB (on unless turned off), IGDB having refused once, and the player's own SteamGridDB key. */
     static final String ONLINE_ART = "onlineArt", ONLINE_ART_FAILED = "onlineArtFailed", SGDB_KEY = "sgdbKey";

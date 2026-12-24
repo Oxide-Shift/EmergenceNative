@@ -1,7 +1,7 @@
 # Publishes a signed pack set to the project's pack host (service emergence-packs on the server).
 #
 #   .\tools\release\Publish-Packs.ps1                 dry run: checks the set in out\packs and prints what would change
-#   .\tools\release\Publish-Packs.ps1 -Go             uploads and switches players to the new set
+#   .\tools\release\Publish-Packs.ps1 -Go             uploads to every server and switches players to the new set
 #   .\tools\release\Publish-Packs.ps1 -Set <folder> -Key <public.pem>
 #
 # Every publish needs the owner's go-ahead: it makes the packs downloadable by anyone with the address.
@@ -12,18 +12,36 @@
 param(
     [string]$Set = (Join-Path $PSScriptRoot '..\..\out\packs'),
     [string]$Key = (Join-Path $PSScriptRoot '..\..\private\keys\pack-release-public.pem'),
-    [string]$Ssh,   # SSH profile for the server; default: vps_ssh in tools\toolchain.local.json
+    [string]$Ssh,   # SSH profile for one server; default: every server in update-index.txt (see pack_hosts)
+    [string]$Url,   # that server's index address; default: the first line of update-index.txt
     [switch]$Go
 )
 $ErrorActionPreference = 'Stop'
 $R = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+# Every server the launcher knows gets the same set, so the backup address never serves an older list (the launcher
+# refuses one older than it has seen). pack_hosts in tools\toolchain.local.json maps each address's host to its SSH profile.
+if (-not $Ssh -and -not $Url) {
+    $hosts = (Get-Content (Join-Path $R 'tools\toolchain.local.json') -Raw | ConvertFrom-Json).pack_hosts
+    $all = @(Get-Content (Join-Path $R 'private\frontend-assets\update-index.txt') | ForEach-Object { $_.Trim() } | Where-Object { $_ -like 'https://*' })
+    if ($all.Count -gt 1) {
+        foreach ($one in $all) {
+            $h = ([uri]$one).Host
+            $profile = if ($hosts) { $hosts.$h } else { $null }
+            if (-not $profile) { throw "No SSH profile for one of the addresses in update-index.txt; add its host to pack_hosts in tools\toolchain.local.json." }
+            "=== server $([array]::IndexOf($all, $one) + 1) of $($all.Count) ($profile)"
+            & $PSCommandPath -Set $Set -Key $Key -Ssh $profile -Url $one -Go:$Go
+            if (-not $?) { throw "Stopped at server $([array]::IndexOf($all, $one) + 1); the ones before it are updated." }
+        }
+        return
+    }
+}
 if (-not $Ssh) { $Ssh = (Get-Content (Join-Path $R 'tools\toolchain.local.json') -Raw | ConvertFrom-Json).vps_ssh }
 if (-not $Ssh) { throw 'Set vps_ssh (the SSH profile for the server) in tools\toolchain.local.json, or pass -Ssh.' }
 $Set = (Resolve-Path $Set).Path
 $jdk = (& "$R\tools\py.cmd" -c "import sys; sys.path.insert(0, r'$R\tools'); import env; print(env.load()['jdk'])").Trim()
 $java = Join-Path $jdk 'bin\java.exe'
 $sign = Join-Path $R 'tools\packsign\PackSign.java'
-$url = (Get-Content (Join-Path $R 'private\frontend-assets\update-index.txt') -Raw).Trim()
+$url = if ($Url) { $Url } else { @(Get-Content (Join-Path $R 'private\frontend-assets\update-index.txt'))[0].Trim() }
 $cert = Join-Path $R 'private\frontend-assets\packs-host.pem'
 $remote = '/var/lib/emergence-packs/www/packs'
 $staging = '/var/lib/emergence-packs/staging'

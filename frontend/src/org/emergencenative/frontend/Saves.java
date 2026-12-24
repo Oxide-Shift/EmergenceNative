@@ -119,7 +119,9 @@ final class Saves {
         String id = DocumentsContract.getTreeDocumentId(u);
         int colon = id.indexOf(':');
         String path = colon >= 0 ? id.substring(colon + 1) : id;
-        String where = colon > 0 && !id.startsWith("primary") ? "SD card" : "This device";
+        // In the player's language (the walkthrough's backup step read "This device > Backups" in a Russian launcher).
+        // Both are texts the launcher already has; the folder's own name stays as it is on disk.
+        String where = colon > 0 && !id.startsWith("primary") ? T.t("microSD card") : T.t("This device");
         return path.isEmpty() ? where : where + " > " + path.replace("/", " > ");
     }
 
@@ -225,10 +227,13 @@ final class Saves {
         }
         // Each game keeps its own "last backed up" time. One shared time let a backup of one game make another
         // game's changed saves look already done (save files often keep their size), so they were skipped.
-        String mine = Prefs.BACKUP_LAST + "." + g.id;
+        // The time counts only for the folder it was made in: after a change of folder, another device's save of the
+        // same size there looked already done and stayed as the newest backup.
+        String mine = Prefs.BACKUP_LAST + "." + g.id, where = mine + ".tree";
+        long since = tree.toString().equals(Prefs.get(c).getString(where, null)) ? Prefs.get(c).getLong(mine, 0) : 0;
         long started = System.currentTimeMillis();
-        int n = copyOut(r, tree, cur, folder(r, tree, game, "Latest"), Prefs.get(c).getLong(mine, 0));
-        Prefs.get(c).edit().putLong(mine, started).putLong(Prefs.BACKUP_LAST, System.currentTimeMillis()).apply();
+        int n = copyOut(r, tree, cur, folder(r, tree, game, "Latest"), since);
+        Prefs.get(c).edit().putLong(mine, started).putString(where, tree.toString()).putLong(Prefs.BACKUP_LAST, System.currentTimeMillis()).apply();
         Journal.note("backup", g.id + ": " + n + " files");
         return n;
     }
@@ -254,11 +259,45 @@ final class Saves {
     }
 
     /**
+     * What is being brought in for a game gathers beside its queue and takes the queue's place only when it is whole
+     * and holds something. An empty or failed pick used to throw away saves already waiting for the game.
+     */
+    private static File staging(File queue) throws IOException {
+        if (queue == null) throw new IOException("storage is away");
+        File part = new File(queue.getParentFile(), "saves-bring.part"), old = new File(queue.getParentFile(), "saves-bring.old");
+        // The app was stopped between the two renames below: what was waiting goes back first.
+        File[] left = old.listFiles();
+        if (left != null) for (File f : left) {
+            File back = new File(queue, f.getName());
+            if (!back.exists() && !((queue.isDirectory() || queue.mkdirs()) && f.renameTo(back))) throw new IOException("saves waiting could not be kept");
+        }
+        wipe(old);
+        wipe(part);
+        return part;
+    }
+
+    /** Puts what staging() gathered in the queue. Returns how many saves it holds; 0 leaves the queue as it was. */
+    private static int queue(File part, File queue, String id) throws IOException {
+        File[] got = new File(part, "00000001").listFiles();
+        if (got == null || got.length == 0) { wipe(part); return 0; }
+        File to = new File(queue, id), old = new File(new File(queue.getParentFile(), "saves-bring.old"), id);
+        if (!queue.isDirectory() && !queue.mkdirs()) throw new IOException("no room");
+        if (to.exists() && !((old.getParentFile().isDirectory() || old.getParentFile().mkdirs()) && to.renameTo(old)))
+            throw new IOException("saves waiting could not be kept");
+        if (!part.renameTo(to)) {
+            if (old.exists()) old.renameTo(to);
+            throw new IOException("the saves could not be queued");
+        }
+        wipe(old.getParentFile());
+        return got.length;
+    }
+
+    /**
      * Looks through the chosen folder for this game's saves and queues them for the game. It accepts whatever
      * the player points at: an emulator's content folder, a profile folder inside it, the title's own folder,
      * or a backup made here. Returns how many saves were queued (0 when none were found).
      */
-    static int importFrom(Context c, Games.Game g, Uri tree) throws IOException {
+    static synchronized int importFrom(Context c, Games.Game g, Uri tree) throws IOException {
         ContentResolver r = c.getContentResolver();
         String id = titleId(g);
         String top = DocumentsContract.getTreeDocumentId(tree);
@@ -271,8 +310,7 @@ final class Saves {
             if (k[1].equals("00000001") && k[2] != null) packs = k[0];
             if (k[1].equalsIgnoreCase("Headers") && k[2] != null) headers = k[0];
         }
-        File inbox = new File(dir(c, g, "inbox"), id);
-        wipe(inbox);
+        File queue = dir(c, g, "inbox"), inbox = staging(queue);
         long[] budget = {IMPORT_MOST};
         if (packs != null) {
             copyIn(r, tree, packs, new File(inbox, "00000001"), budget, 0);
@@ -282,9 +320,7 @@ final class Saves {
             // each saying inside which game it belongs to. Take the ones that are this game's.
             loose(r, tree, top, id, new File(inbox, "00000001"), budget, 0, new int[]{0});
         }
-        File[] got = new File(inbox, "00000001").listFiles();
-        int n = got == null ? 0 : got.length;
-        if (n == 0) wipe(inbox);
+        int n = queue(inbox, queue, id);
         Journal.note("saves brought in", g.id + ": " + n);
         return n;
     }
@@ -631,7 +667,7 @@ final class Saves {
      * which go into the game the next time it starts (beside any it already has). The folder must already be the
      * chosen one. Returns how many games' saves were queued.
      */
-    static int restoreAll(Context c, Uri tree) throws IOException {
+    static synchronized int restoreAll(Context c, Uri tree) throws IOException {
         try { profileIn(c); } catch (IOException e) { Journal.note("profile restore failed", String.valueOf(e.getMessage())); }
         ContentResolver r = c.getContentResolver();
         Uri top = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
@@ -644,14 +680,12 @@ final class Saves {
             Uri latest = game == null ? null : child(r, tree, game, "Latest");
             Uri title = latest == null ? null : child(r, tree, latest, titleId(g));
             if (title == null) continue;
-            File inbox = new File(dir(c, g, "inbox"), titleId(g));
-            wipe(inbox);
+            File queue = dir(c, g, "inbox"), inbox = staging(queue);
             long[] budget = {IMPORT_MOST};
             for (String[] k : list(r, tree, title))
                 if (k[2] != null && (k[1].equals("00000001") || k[1].equalsIgnoreCase("Headers")))
                     copyIn(r, tree, k[0], new File(inbox, k[1]), budget, 0);
-            File[] got = new File(inbox, "00000001").listFiles();
-            if (got != null && got.length > 0) games++; else wipe(inbox);
+            if (queue(inbox, queue, titleId(g)) > 0) games++;
         }
         Journal.note("backup restored", games + " games' saves queued");
         return games;
@@ -692,7 +726,12 @@ final class Saves {
     }
 
     private static Uri child(ContentResolver r, Uri tree, Uri folder, String name) {
-        for (String[] k : list(r, tree, folder)) if (k[1].equals(name)) return DocumentsContract.buildDocumentUriUsingTree(tree, k[0]);
+        ArrayList<String[]> kids = list(r, tree, folder);
+        for (String[] k : kids) if (k[1].equals(name)) return DocumentsContract.buildDocumentUriUsingTree(tree, k[0]);
+        // A memory card does not tell "MrL" from "MRL": asking it for a new file beside the old one makes "MrL (1)",
+        // "MrL (2)" and so on, and after 32 of them every backup fails (seen on an Odin 3, 2026-12-23). The file
+        // that differs only in capitals is the same file there, so it is the one written over.
+        for (String[] k : kids) if (k[1].equalsIgnoreCase(name)) return DocumentsContract.buildDocumentUriUsingTree(tree, k[0]);
         return null;
     }
 
@@ -727,6 +766,7 @@ final class Saves {
             if (k.isDirectory()) { n += copyOut(r, tree, k, folder(r, tree, to, k.getName()), since); continue; }
             String size = null;
             for (String[] t : there) if (t[1].equals(k.getName())) size = t[3];
+            if (size == null) for (String[] t : there) if (t[1].equalsIgnoreCase(k.getName())) size = t[3];
             if (size != null && Long.parseLong(size) == k.length() && k.lastModified() <= since) continue;
             try (InputStream in = new FileInputStream(k); OutputStream out = open(r, tree, to, k.getName())) { pump(in, out); }
             n++;

@@ -49,13 +49,26 @@ final class UiFeedback {
                 .setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build();
         // A sound asked for before it has loaded (the overlay's opening, in a fresh process) plays the moment it has.
         pool.setOnLoadCompleteListener((p, id, status) -> {
-            if (status != 0) { fallBack(app, id); return; }
-            ready.add(id);
-            if (id == pending) { pending = 0; start(id, pendingVol); }
+            if (status != 0) fallBack(app, id);
+            else {
+                ready.add(id);
+                if (id == pending) { pending = 0; start(id, pendingVol); }
+            }
+            loadNext(app);
         });
-        for (int i = 0; i < NAMES.length; i++) {
+        loadNext(app);
+    }
+
+    // One sound decoding at a time. All seventeen at once, beside the opening's videos and the menu music, took
+    // Android's media decoder service down on an Odin 3, and the launcher with it (0.6.3 and 0.6.9, 2026-12-16/18).
+    private static int next;
+
+    private static void loadNext(Context app) {
+        while (next < NAMES.length) {
+            int i = next++;
             ids[i] = load(app, "ui_" + NAMES[i] + ".ogg");
             if (ids[i] == 0) ids[i] = load(app, "ui/" + NAMES[i] + ".ogg");
+            if (ids[i] != 0) return;   // the next one starts when this one has finished
         }
     }
 

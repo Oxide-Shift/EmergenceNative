@@ -309,7 +309,32 @@ class Gow2App : public rex::app::TitleApp {
         std::fprintf(stderr, "gow2: image dumped to %s, 0x82000000..%08X\n", dump_path, address);
       }
     }
-    // No downloadable content is installed for Gears 2 (owner's decision, 2026-11-29).
+    // Downloadable content: map packs are supported from 2026-12-22 (owner's decision, replacing
+    // "no DLC" of 2026-11-29).
+    // EN_GOW2_INSTALL_CONTENT: downloadable content packages (the files as they come off a
+    // console, title 4D53082D) to install before the game starts, separated by ';'. Each is
+    // extracted into the user data folder, where the game finds it as installed content. The PC
+    // rig's way in; the Android launcher installs add-ons itself (host Gow2Addons).
+    if (const char* packages = std::getenv("EN_GOW2_INSTALL_CONTENT")) {
+      std::string list = packages;
+      size_t pos = 0;
+      while (pos <= list.size()) {
+        size_t end = list.find(';', pos);
+        if (end == std::string::npos) {
+          end = list.size();
+        }
+        const std::string path = list.substr(pos, end - pos);
+        pos = end + 1;
+        if (path.empty()) {
+          continue;
+        }
+        rex::xam::InstallOptions options;
+        options.require_running_title = false;
+        auto installed = title.GetContentManager().InstallContent(std::filesystem::path(path), options);
+        std::fprintf(stderr, "gow2: content package %s: %s\n", path.c_str(),
+                     installed ? "installed" : installed.error().GetDescription().c_str());
+      }
+    }
     en_gow2_start_tracker();  // tracker.cpp: collectibles.json and status.json for the launcher
     return TitleApp::OnTitleLaunch(title);
   }

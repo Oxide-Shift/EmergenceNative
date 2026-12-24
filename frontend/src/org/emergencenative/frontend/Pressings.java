@@ -71,7 +71,7 @@ final class Pressings {
     /** "Europe", "Japan", "Main release" (this build's own disc), or "media ID 63AF211E" for one not known here. */
     static String label(Games.Game g, String media) {
         P p = of(g, media);
-        if (p != null && p.region != null) return T.t(p.region);
+        if (p != null && p.region != null) return regionName(p.region);
         if (p != null) return T.t("Main release");
         return media == null ? T.t("version not known yet") : T.t("media ID ") + media;
     }
@@ -85,7 +85,7 @@ final class Pressings {
     /** The sentence for a disc that is known not to work yet. */
     static String notSupported(Games.Game g, String media) {
         P p = of(g, media);
-        String which = p != null && p.region != null ? T.t("the ") + T.t(p.region) + T.t(" release") : T.t("this version");
+        String which = p != null && p.region != null ? T.t("the ") + regionName(p.region) + T.t(" release") : T.t("this version");
         return T.t("This is ") + which + T.t(" of ") + g.title + T.t(", which can't be installed yet: its game code differs from the version this build is made for. Use another copy of the game.");
     }
 
@@ -106,6 +106,40 @@ final class Pressings {
     static String mediaOfPackage(byte[] h) {
         if (h == null || h.length < 0x358 || !ZipPackage.isPackage(h)) return null;
         return hex(h, 0x354, 4);
+    }
+
+    /**
+     * A release's region in the player's language ("Spain" stood in English on a Russian found-files card, Thor
+     * 2026-12-24). Written out one by one so each name is a text the translation tables carry.
+     */
+    static String regionName(String region) {
+        if (region == null) return null;
+        switch (region) {
+            case "Japan":
+                return T.t("Japan");
+            case "Europe":
+                return T.t("Europe");
+            case "Germany":
+                return T.t("Germany");
+            case "Italy":
+                return T.t("Italy");
+            case "Spain":
+                return T.t("Spain");
+            case "USA":
+                return T.t("USA");
+            case "Australia":
+                return T.t("Australia");
+            case "France":
+                return T.t("France");
+            case "World":
+                return T.t("World");
+            case "Europe, Australia (Rev 1)":
+                return T.t("Europe, Australia (Rev 1)");
+            case "Europe (English, Russian)":
+                return T.t("Europe (English, Russian)");
+            default:
+                return T.t(region);
+        }
     }
 
     /** "Japan" in a disc image's or archive's name: how a zipped disc is told apart before it is unpacked. */

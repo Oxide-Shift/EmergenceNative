@@ -509,6 +509,13 @@ def main():
         index["launcher"] = {"version": m.group(2), "versionCode": int(m.group(1)), "size": launcher.stat().st_size,
                              "sha256": sha256(launcher), "url": args.launcher_url, "notes": args.launcher_notes}
         print(f"launcher {m.group(2)} (code {m.group(1)}): {launcher.stat().st_size:,} bytes -> {args.launcher_url}")
+    # Other people's drivers and our Hollow, offered in the launcher's driver list: the catalog goes into the
+    # signed index whole, every field of every entry (recommended, ours, experimental among them), so what the
+    # launcher offers is what was reviewed in tools/release/driver-catalog.json and nothing is added by hand.
+    catalog = R / "tools/release/driver-catalog.json"
+    if catalog.is_file():
+        index["drivers"] = json.loads(catalog.read_text(encoding="utf-8"))["drivers"]
+        print(f"drivers: {len(index['drivers'])} offered, from {catalog.name}")
     for manifest, archive in made:
         entry = {k: manifest[k] for k in ("kind", "id", "version", "build", "content", "own", "host_api")}
         entry.update(size=archive.stat().st_size, sha256=sha256(archive), url=args.url_base + archive.name,

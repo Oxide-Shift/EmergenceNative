@@ -305,6 +305,17 @@ int FirstChapterOn(const std::string& key) {
 // already on this map stays, and Rolling Thunder, which begins on sp_assaultintro_p, goes on on sp_assault_p.
 std::optional<std::string> StatusJson(const std::string& place_key, const std::optional<Checkpoint>& ckpt, int* last) {
   if (place_key.empty()) return "{}\n";
+  // Road to Ruin, the deleted scene of the All Fronts Collection (chapter index 30 in the add-on's
+  // ChapterLevelNames, sp_choice_p): its levels are sp_choice_* and sp_highway_*, and it streams parts of
+  // sp_maria_* as well, so Maria stays the deleted scene once it began. No act or chapter: the launcher shows
+  // the scene by name (director, 2026-12-22); readers that want act/chapter read 0.
+  constexpr int kDeletedScene = 30;
+  if (place_key == "choice" || place_key == "highway" || (ckpt && ckpt->chapter == kDeletedScene) ||
+      (*last == kDeletedScene && place_key == "maria")) {
+    *last = kDeletedScene;
+    return "{\"deleted_scene\": 1}\n";
+  }
+  if (*last == kDeletedScene) *last = -1;
   int chapter = -1;
   if (ckpt && ckpt->map_key == place_key && ckpt->chapter < 29 && (ckpt->chapter > 0 || FirstChapterOn(place_key) <= 1)) {
     chapter = ckpt->chapter;

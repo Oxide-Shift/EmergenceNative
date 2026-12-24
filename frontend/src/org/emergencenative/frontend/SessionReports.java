@@ -372,6 +372,18 @@ final class SessionReports {
             }
         }
         if (first < 0 || last - first < 60000) return null;
+        // The player's choices for this game, read once (see the rows below). Each is guarded: a report must never
+        // fail over a setting it could not read.
+        boolean botsOn = false, touchOn = false;
+        int frameRate = 30, dlcCount = 0;
+        try {
+            botsOn = org.emergencenative.host.GameHostActivity.HORDE_BOTS.containsKey(game)
+                    && Prefs.get(c).getBoolean(Prefs.HORDE_BOTS + game, false);
+            frameRate = FrameRates.chosen(c, game);
+            touchOn = org.emergencenative.host.TouchConfig.load(c).available(c);
+            Games.Game g = Games.byId(game);
+            if (g != null && game.equals(g.id)) dlcCount = Addons.installedCount(c, g);
+        } catch (RuntimeException ignored) { }
         JSONArray rows = new JSONArray();
         for (Minute mm : minutes) {
             JSONObject r = new JSONObject().put("slow", mm.hitches).put("very_slow", mm.over100);
@@ -395,6 +407,14 @@ final class SessionReports {
             if (mm.gpuMsN > 0) r.put("gpu_ms", Math.round(mm.gpuMsSum / mm.gpuMsN * 10) / 10.0).put("gpu_p95_ms", Math.round(mm.gpuP95 * 10) / 10.0);
             if (mm.drawUsN > 0) r.put("draw_us", Math.round(mm.drawUsSum / mm.drawUsN * 10) / 10.0);
             for (java.util.Map.Entry<String, Number> e : mm.device.entrySet()) r.put(e.getKey(), e.getValue());
+            // How the game was being played (owner, 2026-12-23: reports should say whether Horde bots were on and
+            // tell of the added maps): the player's choices for this game as small numbers beside each minute, since
+            // the inbox takes any short-named number there and a fixed list of facts for the session itself. The map
+            // is the minute's "place" already, a DLC map's among them; "dlc" is how many add-ons are installed.
+            if (botsOn) r.put("bots", 1);
+            if (frameRate != 30) r.put("fps_cap", frameRate);
+            if (touchOn) r.put("touch", 1);
+            if (dlcCount > 0) r.put("dlc", dlcCount);
             // Where the minute's slow frames spent their time, largest first, as far as the inbox's 48 facts a minute allow.
             List<java.util.Map.Entry<String, Integer>> sums = new ArrayList<>(mm.partMs.entrySet());
             sums.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));

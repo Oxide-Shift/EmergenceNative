@@ -63,7 +63,9 @@ unsigned ScriptedKeyCode(const std::string& name) {
                 {"y", 0x50},         {"up", 0x57},         {"down", 0x53},     {"left", 0x41},
                 {"right", 0x44},     {"look_left", 0x25},  {"look_up", 0x26},  {"look_right", 0x27},
                 {"look_down", 0x28}, {"lt", 0x51},         {"rt", 0x45},       {"lb", 0x31},
-                {"rb", 0x33}};
+                {"rb", 0x33},
+                // D pad: keys T G U J, which tools/gow3-diag/pc.py binds with --hid.keybind_dpad_*.
+                {"dpad_up", 0x54},   {"dpad_down", 0x47},  {"dpad_left", 0x55}, {"dpad_right", 0x4A}};
   for (const auto& known : kNames) {
     if (name == known.name) {
       return known.key;

@@ -201,3 +201,17 @@
 0202-exiting-title-stops-bad-calls.patch
 0203-write-watch-protect-failure-drops-heap.patch
 0204-controller-connection-names-devices.patch
+0205-zpd-begin-zero-default.patch
+0206-device-lost-logs-last-submissions.patch
+0207-memory-areas-by-kind.patch
+0208-driver-allocations-from-a-pool.patch
+0209-rasterizer-discard-dynamic-state.patch
+0210-fps-cap-and-place-reset.patch
+0211-map-release.patch
+0212-shader-memory-disassembly-and-count.patch
+0213-shader-memory-one-module-no-kept-code.patch
+0214-driver-allocations-log.patch
+0215-game-state-to-host.patch
+0216-timer-queue-no-busy-wait.patch
+0217-timed-waits-condition-variable.patch
+0218-timer-queue-windows-waitable-timer.patch

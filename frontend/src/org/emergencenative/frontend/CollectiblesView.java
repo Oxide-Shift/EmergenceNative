@@ -20,7 +20,8 @@ import java.util.ArrayList;
  * inside. It shows what is still missing unless asked for everything.
  *
  * Pressing an item ticks it (or unticks it); one the game itself reported stays ticked. A found one whose game has
- * text for it (CollectibleLore) opens a page with what it says (CollectiblePage, or the upper screen). The same view is the page in
+ * text for it (CollectibleLore) opens a page with what it says (CollectiblePage, or the upper screen); holding one
+ * the player ticked unticks it, with or without text. The same view is the page in
  * the launcher (CollectiblesScreen) and the dossier on the lower screen beside a running game (LowerScreenView).
  */
 final class CollectiblesView extends LinearLayout {
@@ -237,6 +238,10 @@ final class CollectiblesView extends LinearLayout {
         Kit.add(this, Ui.text(c, set.tracked
                 ? T.t("The game ticks these as you pick them up. Press one to tick it yourself.")
                 : T.t("Press one to tick it off when you pick it up."), 12.5f, Ui.MUTED), -1, -2, 18);
+        // Said only while there is one to untick: holding is the one thing here the page does not show by itself.
+        boolean byHand = false;
+        for (Collectibles.Item it : set.items) if (it.found && !it.auto) { byHand = true; break; }
+        if (byHand) Kit.add(this, Ui.text(c, T.t("Hold one you ticked yourself to untick it."), 12.5f, Ui.MUTED), -1, -2, 4);
         if (!set.source.isEmpty()) {
             Kit.add(this, Ui.text(c, T.t("Names and places after: ") + set.source + T.t(". Hints in our own words."), 12, Ui.MUTED), -1, -2, 6);
         }
@@ -346,8 +351,8 @@ final class CollectiblesView extends LinearLayout {
                 + (lore != null ? ", " + T.t("press to read it") : ""));
         Kit.pressable(row);
         row.setOnClickListener(v -> {
-            // A found one with something to read opens it, whoever ticked it: the game or the player. (One ticked by hand
-            // whose game has text for it can therefore not be unticked here; every game now reports its own finds.)
+            // A found one with something to read opens it, whoever ticked it: the game or the player. One ticked by hand
+            // is unticked by holding it (below).
             if (lore != null) {
                 int at = rows.indexOf(row);
                 if (open) { reading = null; if (reader != null) reader.close(); build(at); return; }
@@ -364,6 +369,21 @@ final class CollectiblesView extends LinearLayout {
             int at = rows.indexOf(row);
             Collectibles.mark(c, game, set, it, !it.found);
             build(at);
+        });
+        // Held (a finger, or A on a controller): one the player ticked is unticked again, whether or not it has text
+        // to read. A stray touch ticked one with text, and its press then only ever opened the page (seen on a
+        // device, 2026-12-22). One the game itself reported stays; one not found yet is left to the press.
+        row.setOnLongClickListener(v -> {
+            if (!it.found) return false;
+            if (it.auto) {
+                android.widget.Toast.makeText(c, T.t("The game recorded this one."), android.widget.Toast.LENGTH_SHORT).show();
+                return true;
+            }
+            int at = rows.indexOf(row);
+            if (open) { reading = null; if (reader != null) reader.close(); }
+            Collectibles.mark(c, game, set, it, false);
+            build(at);
+            return true;
         });
         return row;
     }

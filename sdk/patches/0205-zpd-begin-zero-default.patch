@@ -1,0 +1,30 @@
+Subject: Zeroing the occlusion query begin record is the default
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-15. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: SDK 0200's test switch, measured on the PC in four titles: stale begin records in 95%
+ (Gears 3), 39% (Judgment) and 8% (Gears 2) of begins, none in Gears 1's menus. Zeroed, they drop
+ to a few hundred; no picture changed, Gears 3 drew about 2% less, the others the same. Now on by
+ default; EN_ZPD_BEGIN_ZERO=0 turns it off.diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -1895,13 +1895,14 @@ bool VulkanCommandProcessor::ExecutePacketType3_EVENT_WRITE_ZPD(memory::RingBuff
+         }
+       }
+     }
+-    // SDK 0200, EN_ZPD_BEGIN_ZERO=1 (off by default): the GPU dumps its sample counters at the
+-    // begin event as well, and a title may compute a result as end minus begin. A host query
+-    // writes only the end record, so without this the begin record keeps whatever memory held.
+-    // The fallback path below already writes zeros there.
++    // SDK 0200, on by default since SDK 0205 (EN_ZPD_BEGIN_ZERO=0 turns it off): the GPU dumps
++    // its sample counters at the begin event as well, and a title may compute a result as end
++    // minus begin. A host query writes only the end record, so without this the begin record
++    // keeps whatever memory held (95% of begins in Gears 3, 39% in Judgment, 8% in Gears 2 on
++    // the PC). The fallback path below already writes zeros there.
+     static const bool en_begin_zero = [] {
+       const char* v = std::getenv("EN_ZPD_BEGIN_ZERO");
+-      return v && v[0] == '1';
++      return !(v && v[0] == '0');
+     }();
+     if (en_begin_zero) {
+       WriteSampleCounts(*sample_counts, 0);

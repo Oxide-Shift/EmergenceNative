@@ -136,6 +136,16 @@ REX_HOOK_RAW(sub_8254AEF8) {
     }
     if (!place.empty()) {
       rex::perf::SetPlace(place);
+#ifdef REX_PERF_CLEAR_PLACE_PACKAGE
+      // A map already loaded earlier in this process is not opened again, so without this the
+      // log kept the previous map's package name (Beast on a map played before, 2026-12-23).
+      rex::perf::ClearPlacePackage();
+#endif
+#ifdef REX_PERF_MAP_LOAD_STARTING
+      // SDK 0211 (gpu.vulkan.map_release): the pipeline cache lets go of what only earlier maps
+      // drew with.
+      rex::perf::MapLoadStarting();
+#endif
       WriteCampaignStatus(global_chapter >= 0 && global_chapter <= kLastCampaignChapter ? global_chapter
                                                                                          : -1);
     }

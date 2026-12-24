@@ -1,0 +1,168 @@
+Subject: Shader memory: the translated code is let go of once its module exists; adopted translations share the module
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-23. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: After 0212 the bulk of what our side held is the SPIR-V of every translated variant, kept
+ after vkCreateShaderModule though nothing reads it again (dumps are written before the module
+ is made). Gears 3 on the PC with seed-20261223-players: 15,759 variants, 778,213 KiB of SPIR-V,
+ 12,300 blocks over 32 KiB (697,970 KiB): on Android that is far past Scudo's 256 MiB regions of
+ the 64-256 KiB classes. VulkanTranslation::GetOrCreateShaderModule now lets go of the code once
+ the module exists. The module is held by a shared owner; the early-shader adoption
+ (SPIRVShaderTranslator::AdoptTranslation -> CopyTranslationResult) now shares the source's
+ module through Translation::AdoptHostObjects instead of copying the code and making a second
+ module, so one variant has one module and no kept code. Module use is unchanged: only the
+ thread that owns a translation creates its module, as before. PC, Gears 3: translated code held
+ 0 KiB (was 778,213), process peak private memory 2,349 MiB (was 3,225 with both kept), 256
+ start-up pipelines created, no creation failures. The driver's own copy (module code, 778,213
+ KiB) is not changed by this patch.
+diff --git a/src/gpu/xenos/pipeline/shader/shader.h b/src/gpu/xenos/pipeline/shader/shader.h
+index 0ca3e42..593c08f 100644
+--- a/src/gpu/xenos/pipeline/shader/shader.h
++++ b/src/gpu/xenos/pipeline/shader/shader.h
+@@ -656,8 +656,17 @@ class REX_GPU_XENOS_API Shader : public rex::NonCopyable {
+     std::pair<std::filesystem::path, std::filesystem::path> DumpTranslation(
+         const std::filesystem::path& base_path, const char* path_prefix) const;
+ 
++    /**
++     * EN: takes over host objects made from source's translated code (the same code and
++     * modification, translated elsewhere) so they are shared, not made twice. Returns whether it
++     * did; if not, the translated code is copied instead.
++     */
++    virtual bool AdoptHostObjects(const Translation& /*source*/) { return false; }
++
+    protected:
+     void Invalidate() { is_valid_ = false; }
++    /** EN: lets go of the translated code once the host object made from it exists. */
++    void ReleaseTranslatedBinary() { SetTranslatedBinary({}); }
+ 
+    private:
+     friend class Shader;
+diff --git a/src/gpu/xenos/pipeline/shader/translator.h b/src/gpu/xenos/pipeline/shader/translator.h
+index 3a0ccfa..2ff20cd 100644
+--- a/src/gpu/xenos/pipeline/shader/translator.h
++++ b/src/gpu/xenos/pipeline/shader/translator.h
+@@ -89,7 +89,10 @@ class REX_GPU_XENOS_API ShaderTranslator : public rex::NonCopyable {
+   static void CopyTranslationResult(Shader::Translation& destination,
+                                     const Shader::Translation& source) {
+     destination.errors_ = source.errors_;
+-    destination.SetTranslatedBinary(source.translated_binary_);
++    // EN: one module (and one copy of the code) for both when the host shares it.
++    if (!destination.AdoptHostObjects(source)) {
++      destination.SetTranslatedBinary(source.translated_binary_);
++    }
+     destination.is_translated_ = source.is_translated_;
+     destination.is_valid_ = source.is_valid_;
+   }
+diff --git a/src/gpu/xenos/vulkan/shader.cpp b/src/gpu/xenos/vulkan/shader.cpp
+index d68e471..4e1fddf 100644
+--- a/src/gpu/xenos/vulkan/shader.cpp
++++ b/src/gpu/xenos/vulkan/shader.cpp
+@@ -18,16 +18,14 @@
+ 
+ namespace rex::gpu::vulkan {
+ 
+-VulkanShader::VulkanTranslation::~VulkanTranslation() {
+-  if (shader_module_) {
+-    const gpu::vulkan::VulkanDevice* const vulkan_device =
+-        static_cast<const VulkanShader&>(GetShader()).vulkan_device_;
+-    vulkan_device->GetFunctions().vkDestroyShaderModule(vulkan_device->GetDevice(), shader_module_,
+-                                                        nullptr);
+-    NoteShaderMemory(ShaderMemoryKind::kModuleCode, module_code_bytes_, false);
+-  }
++VulkanShader::VulkanTranslation::ModuleOwner::~ModuleOwner() {
++  device->GetFunctions().vkDestroyShaderModule(device->GetDevice(), module, nullptr);
++  NoteShaderMemory(ShaderMemoryKind::kModuleCode, code_bytes, false);
+ }
+ 
++// The module goes with the last translation that holds it (module_owner_).
++VulkanShader::VulkanTranslation::~VulkanTranslation() = default;
++
+ VkShaderModule VulkanShader::VulkanTranslation::GetOrCreateShaderModule() {
+   if (!IsValid()) {
+     return VK_NULL_HANDLE;
+@@ -43,9 +41,10 @@ VkShaderModule VulkanShader::VulkanTranslation::GetOrCreateShaderModule() {
+   shader_module_create_info.flags = 0;
+   shader_module_create_info.codeSize = GetTranslatedBinary().size();
+   shader_module_create_info.pCode = reinterpret_cast<const u32*>(GetTranslatedBinary().data());
++  VkShaderModule module = VK_NULL_HANDLE;
+   if (vulkan_device->GetFunctions().vkCreateShaderModule(vulkan_device->GetDevice(),
+                                                          &shader_module_create_info, nullptr,
+-                                                         &shader_module_) != VK_SUCCESS) {
++                                                         &module) != VK_SUCCESS) {
+     REXGPU_ERROR(
+         "VulkanShader::VulkanTranslation failed to create a Vulkan shader "
+         "module for shader {:016X} modification {:016X}",
+@@ -53,11 +52,28 @@ VkShaderModule VulkanShader::VulkanTranslation::GetOrCreateShaderModule() {
+     Invalidate();
+     return VK_NULL_HANDLE;
+   }
+-  module_code_bytes_ = shader_module_create_info.codeSize;
+-  NoteShaderMemory(ShaderMemoryKind::kModuleCode, module_code_bytes_, true);
++  NoteShaderMemory(ShaderMemoryKind::kModuleCode, shader_module_create_info.codeSize, true);
++  module_owner_ = std::make_shared<const ModuleOwner>(vulkan_device, module,
++                                                      shader_module_create_info.codeSize);
++  shader_module_ = module;
++  // EN 0213: the code is not read again once the module exists (dumps are written before; a
++  // translation taken over elsewhere shares this module, AdoptHostObjects), so it is let go of:
++  // with thousands of stored shaders translated at start, these blocks filled the allocator's
++  // 64-256 KiB size classes on Android.
++  ReleaseTranslatedBinary();
+   return shader_module_;
+ }
+ 
++bool VulkanShader::VulkanTranslation::AdoptHostObjects(const Translation& source) {
++  const auto* vulkan_source = dynamic_cast<const VulkanTranslation*>(&source);
++  if (!vulkan_source || !vulkan_source->module_owner_ || module_owner_) {
++    return false;
++  }
++  module_owner_ = vulkan_source->module_owner_;
++  shader_module_ = module_owner_->module;
++  return true;
++}
++
+ VulkanShader::VulkanShader(const gpu::vulkan::VulkanDevice* const vulkan_device,
+                            const xenos::ShaderType shader_type, const u64 ucode_data_hash,
+                            const u32* const ucode_dwords, const size_t ucode_dword_count,
+diff --git a/src/gpu/xenos/vulkan/shader.h b/src/gpu/xenos/vulkan/shader.h
+index 57ffec9..c78ee33 100644
+--- a/src/gpu/xenos/vulkan/shader.h
++++ b/src/gpu/xenos/vulkan/shader.h
+@@ -12,6 +12,7 @@
+ #pragma once
+ 
+ #include <cstdint>
++#include <memory>
+ 
+ #include "gpu/xenos/pipeline/shader/spirv.h"
+ #include <rex/xenos/state.h>
+@@ -27,12 +28,29 @@ class VulkanShader : public SPIRVShader {
+         : SPIRVTranslation(shader, modification) {}
+     ~VulkanTranslation() override;
+ 
++    /**
++     * Makes the module once; the translated code is let go of then (EN 0213): the driver has its
++     * own copy, and nothing reads the code afterwards (dumps are written before).
++     */
+     VkShaderModule GetOrCreateShaderModule();
++    /** Shares the module of source (same code and modification) instead of making another. */
++    bool AdoptHostObjects(const Translation& source) override;
+     VkShaderModule GetShaderModule() const { return shader_module_; }
+ 
+    private:
++    // The module, owned jointly by translations that adopted it (see AdoptHostObjects).
++    struct ModuleOwner {
++      ModuleOwner(const gpu::vulkan::VulkanDevice* device, VkShaderModule module, size_t code_bytes)
++          : device(device), module(module), code_bytes(code_bytes) {}
++      ModuleOwner(const ModuleOwner&) = delete;
++      ModuleOwner& operator=(const ModuleOwner&) = delete;
++      ~ModuleOwner();
++      const gpu::vulkan::VulkanDevice* const device;
++      const VkShaderModule module;
++      const size_t code_bytes;
++    };
++    std::shared_ptr<const ModuleOwner> module_owner_;
+     VkShaderModule shader_module_ = VK_NULL_HANDLE;
+-    size_t module_code_bytes_ = 0;  // for NoteShaderMemory
+   };
+ 
+   explicit VulkanShader(const gpu::vulkan::VulkanDevice* vulkan_device,

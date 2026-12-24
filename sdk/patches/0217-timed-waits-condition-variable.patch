@@ -1,0 +1,138 @@
+Subject: Use std::condition_variable for timed waits: libc++'s condition_variable_any spins on Windows
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-23. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: After 0216 the PC timer thread still used 0.98 s of CPU per second (GetThreadTimes) with
+ a game's two 1 ms guest timers. A standalone test with the llvm-mingw toolchain shows why: a
+ thread doing 1 ms timed waits on std::condition_variable_any uses a whole core (986-1002 ms of CPU
+ per second, with or without a stop_token), while the same waits on std::condition_variable use
+ about 10 ms, and an untimed condition_variable_any wait uses none. So every timed wait on
+ condition_variable_any is a busy wait in this libc++ on Windows. The three timed waits on it move
+ to std::condition_variable: the timer queue thread, the XInput plug poll thread (a second core on
+ the PC) and the codegen tool's progress spinner. Each keeps waking on a stop: a stop_callback
+ notifies under the wait's mutex and the predicate tests the stop token, so the wake cannot be
+ missed. Android uses the same code; its waits were not measured as busy, and the change keeps the
+ same behaviour there.
+diff --git a/src/base/timer_queue.cpp b/src/base/timer_queue.cpp
+index 28e160d..1f01967 100644
+--- a/src/base/timer_queue.cpp
++++ b/src/base/timer_queue.cpp
+@@ -17,6 +17,7 @@
+ #include <iterator>
+ #include <memory>
+ #include <mutex>
++#include <stop_token>
+ #include <vector>
+ 
+ #include <rex/assert.h>
+@@ -56,23 +57,30 @@ class TimerQueue {
+     u64 wakes = 0, fired = 0, early = 0;
+     auto log_at = clock::now() + std::chrono::seconds(5);
+ 
++    // A stop wakes the wait (under the mutex, so it cannot be missed between test and wait).
++    std::stop_callback wake_on_stop(stop_token, [this] {
++      std::lock_guard lock(mutex_);
++      wake_.notify_all();
++    });
+     while (!stop_token.stop_requested()) {
+       std::vector<std::shared_ptr<WaitItem>> arrived;
+       {
+         std::unique_lock lock(mutex_);
+-        const auto has_pending = [this] { return !pending_.empty(); };
++        const auto has_pending = [this, &stop_token] {
++          return !pending_.empty() || stop_token.stop_requested();
++        };
+         if (wait_queue_.empty()) {
+-          wake_.wait(lock, stop_token, has_pending);
++          wake_.wait(lock, has_pending);
+         } else {
+ #if REX_PLATFORM_WIN32
+           // EN (SDK 0216): the Windows condition variable takes whole milliseconds and rounds the
+           // time left down, so the last part of every wait returned at once and this thread spun
+           // (98-99% of a core with a game's ~1 ms periodic timer). Waiting up to 1 ms longer is
+           // allowed for a timer and never returns before it is due.
+-          wake_.wait_until(lock, stop_token,
+-                           wait_queue_.front()->due_ + std::chrono::milliseconds(1), has_pending);
++          wake_.wait_until(lock, wait_queue_.front()->due_ + std::chrono::milliseconds(1),
++                           has_pending);
+ #else
+-          wake_.wait_until(lock, stop_token, wait_queue_.front()->due_, has_pending);
++          wake_.wait_until(lock, wait_queue_.front()->due_, has_pending);
+ #endif
+         }
+         arrived.swap(pending_);
+@@ -158,7 +166,7 @@ class TimerQueue {
+ 
+  private:
+   std::mutex mutex_;
+-  std::condition_variable_any wake_;
++  std::condition_variable wake_;  // std::condition_variable, not _any: llvm-mingw's libc++ condition_variable_any spins a whole core in every timed wait (SDK 0217)
+   std::vector<std::shared_ptr<WaitItem>> pending_;
+   std::forward_list<std::shared_ptr<WaitItem>> wait_queue_;
+   std::jthread dispatch_thread_;
+diff --git a/src/hid/xinput/xinput_input_driver.cpp b/src/hid/xinput/xinput_input_driver.cpp
+index a7e5cd2..0d5c8c2 100644
+--- a/src/hid/xinput/xinput_input_driver.cpp
++++ b/src/hid/xinput/xinput_input_driver.cpp
+@@ -72,9 +72,13 @@ Result<void> XInputInputDriver::Initialize(IDriverContext&) {
+   }
+   Poll();
+   plug_poll_ = std::jthread([this](const std::stop_token& stop) {
++    std::stop_callback wake_on_stop(stop, [this] {
++      std::lock_guard wake_lock(wake_mutex_);
++      wake_.notify_all();
++    });
+     std::unique_lock lock(wake_mutex_);
+     while (!stop.stop_requested()) {
+-      wake_.wait_for(lock, stop, kPollInterval, [] { return false; });
++      wake_.wait_for(lock, kPollInterval, [&stop] { return stop.stop_requested(); });
+       if (stop.stop_requested()) {
+         break;
+       }
+diff --git a/src/hid/xinput/xinput_input_driver.h b/src/hid/xinput/xinput_input_driver.h
+index 35d0232..9782551 100644
+--- a/src/hid/xinput/xinput_input_driver.h
++++ b/src/hid/xinput/xinput_input_driver.h
+@@ -59,7 +59,7 @@ class XInputInputDriver final : public IInputDriver {
+   std::array<std::atomic<bool>, 4> connected_{};
+   std::atomic<u64> revision_{1};
+   std::mutex wake_mutex_;
+-  std::condition_variable_any wake_;
++  std::condition_variable wake_;  // std::condition_variable, not _any: llvm-mingw's libc++ condition_variable_any spins a whole core in every timed wait (SDK 0217)
+   std::jthread plug_poll_;
+ };
+ 
+diff --git a/src/rexglue/ui/progress.cpp b/src/rexglue/ui/progress.cpp
+index def4fb8..8866946 100644
+--- a/src/rexglue/ui/progress.cpp
++++ b/src/rexglue/ui/progress.cpp
+@@ -66,11 +66,15 @@ void ProgressView::RenderActiveLine() {
+ }
+ 
+ void ProgressView::RunSpinner(const std::stop_token& stop) {
++  std::stop_callback wake_on_stop(stop, [this] {
++    std::lock_guard wake_lock(state_mutex_);
++    spinner_cv_.notify_all();
++  });
+   std::unique_lock cv_lock(state_mutex_);
+   while (!stop.stop_requested()) {
+     if (active_line_type_ != ActiveLineType::kNone)
+       RenderActiveLine();
+-    spinner_cv_.wait_for(cv_lock, stop, kSpinnerInterval, [] { return false; });
++    spinner_cv_.wait_for(cv_lock, kSpinnerInterval, [&stop] { return stop.stop_requested(); });
+   }
+ }
+ 
+diff --git a/src/rexglue/ui/progress.h b/src/rexglue/ui/progress.h
+index 70a72d3..6e52a3a 100644
+--- a/src/rexglue/ui/progress.h
++++ b/src/rexglue/ui/progress.h
+@@ -60,7 +60,7 @@ class ProgressView final : public rex::codegen::IProgressReporter {
+   ActiveLineType active_line_type_ = ActiveLineType::kNone;
+   bool tty_ = false;
+ 
+-  std::condition_variable_any spinner_cv_;
++  std::condition_variable spinner_cv_;  // std::condition_variable, not _any: llvm-mingw's libc++ condition_variable_any spins a whole core in every timed wait (SDK 0217)
+   std::jthread spinner_thread_;
+ };
+ 

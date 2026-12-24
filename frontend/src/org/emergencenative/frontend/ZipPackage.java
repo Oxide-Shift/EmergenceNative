@@ -64,11 +64,23 @@ final class ZipPackage {
 
     interface Progress { void at(long done, long total); boolean cancelled(); }
 
-    /** The first content package inside a .zip or .7z on a path, unpacked into dest (Archive reads both). */
-    static void unpack(File archive, File dest, Progress p) throws Exception {
+    /**
+     * A content package inside a .zip or .7z on a path, unpacked into dest (Archive reads both): the one `want`
+     * accepts, or with no such test (or none accepted) the first, so the install can say what the file is instead.
+     */
+    static void unpack(File archive, File dest, Progress p, HeadTest want) throws Exception {
         try (Archive z = Archive.open(archive)) {
+            Archive.Entry pick = null;
             for (Archive.Entry e : z.entries) {
-                if (e.size >= 0 && e.size < HEAD || !isPackage(z.head(e, HEAD))) continue;
+                if (e.size >= 0 && e.size < HEAD) continue;
+                byte[] h = z.head(e, HEAD);
+                if (!isPackage(h)) continue;
+                if (pick == null) pick = e;
+                if (want == null) break;
+                if (want.test(h)) { pick = e; break; }
+            }
+            for (Archive.Entry e : z.entries) {
+                if (e != pick) continue;
                 File dir = dest.getParentFile();
                 if (dir != null) dir.mkdirs();
                 long total = Math.max(e.size, 1);
@@ -85,11 +97,13 @@ final class ZipPackage {
     }
 
     /**
-     * Unpacks the first content package inside the zip into dest. Reports bytes written against the package's size
-     * (or the zip's own size when the zip does not say). Throws Install.Problem when there is no package inside,
-     * or too little room.
+     * Unpacks a content package inside the zip into dest: the first one `want` accepts (every package when it is
+     * null). The zip is read front to back, so a package that is not wanted is passed over, not kept. Reports bytes
+     * written against the package's size (or the zip's own size when the zip does not say). Throws Install.Problem
+     * when there is no such package inside, or too little room.
      */
-    static void unpack(Context c, Uri zip, File dest, long zipSize, Progress p) throws Exception {
+    static void unpack(Context c, Uri zip, File dest, long zipSize, Progress p, HeadTest want) throws Exception {
+        boolean other = false;
         try (InputStream raw = c.getContentResolver().openInputStream(zip)) {
             if (raw == null) throw new Install.Problem(T.t("That file could not be opened. Pick it again."));
             ZipInputStream in = new ZipInputStream(new java.io.BufferedInputStream(raw, 1 << 16));
@@ -98,6 +112,7 @@ final class ZipPackage {
                 byte[] h = new byte[HEAD];
                 int got = fill(in, h);
                 if (got < HEAD || !isPackage(h)) continue;
+                if (want != null && !want.test(h)) { other = true; continue; }
                 long total = e.getSize() > 0 ? e.getSize() : Math.max(zipSize, 1);
                 File dir = dest.getParentFile();
                 if (dir != null) dir.mkdirs();
@@ -124,6 +139,7 @@ final class ZipPackage {
                 return;
             }
         }
+        if (other) throw new Install.Problem(T.t("This zip holds other Xbox 360 content, not this add-on. Pick the zip or the package for this one."));
         throw new Install.Problem(T.t("This zip has no Xbox 360 content package inside. Unzip it and pick the package itself."));
     }
 }

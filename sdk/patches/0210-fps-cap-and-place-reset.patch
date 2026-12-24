@@ -1,0 +1,89 @@
+Subject: Frame cap setting (gpu.xenos.fps_cap) and a place label cleared at each map load
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-23. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: A 40 fps option was run with ui.video_mode_refresh_rate=80, which raises the vertical
+ blank interrupt at 80 Hz (a 30 fps title shows a frame every second blank) but also tells the
+ title through VdQueryVideoMode and VdGetCurrentDisplayInformation that its display runs at
+ 80 Hz. gpu.xenos.fps_cap=N (0 = off, the default) moves only the blank rate, to 2N Hz, and
+ leaves the reported display rate alone; the log says "EN frame cap: N fps, vertical blanks at
+ 2N Hz" at start. Checked on the PC with Gears 3 (Beast on Academy): 200 frames per 5 s, median
+ 25.0 ms, and the round clock ran 30 s in 30 s of real time, the same as with refresh 80.
+ ClearPlacePackage(): the map half of the "EN frames" place label changes only when a level
+ package file is opened, so a map loaded again in the same process (Beast on a map played
+ before) kept the previous map's name. A title's map-load hook can now clear it.
+diff --git a/include/rex/perf/frame_events.h b/include/rex/perf/frame_events.h
+index 327b005..eeac773 100644
+--- a/include/rex/perf/frame_events.h
++++ b/include/rex/perf/frame_events.h
+@@ -244,6 +244,10 @@ REX_API std::string Place();
+  * extension), noted by the kernel's file open for every title. Place() gives the hook's text and
+  * this one as "<hook> / <package>", or whichever of the two is set. */
+ REX_API void SetPlacePackage(std::string_view path);
++/** Forgets the package half (SDK 0210), for a title's hook at the start of a map load: until the
++ * next level package is opened, Place() gives the hook's text alone. */
++#define REX_PERF_CLEAR_PLACE_PACKAGE 1
++REX_API void ClearPlacePackage();
+ 
+ REX_API FrameEvents& GetFrameEvents();
+ 
+diff --git a/src/base/frame_events.cpp b/src/base/frame_events.cpp
+index 1d2e09e..880be7b 100644
+--- a/src/base/frame_events.cpp
++++ b/src/base/frame_events.cpp
+@@ -859,6 +859,14 @@ void SetPlacePackage(std::string_view path) {
+   en_place_package = std::move(clean);
+ }
+ 
++void ClearPlacePackage() {
++  // SDK 0210: a title calls this when it starts loading a map. The package half then stays empty
++  // until a level package is opened, so a map that is loaded again without a new file open (one
++  // already loaded earlier in this process) no longer keeps the previous map's name.
++  std::lock_guard<std::mutex> lock(en_place_mutex);
++  en_place_package.clear();
++}
++
+ std::string Place() {
+   std::lock_guard<std::mutex> lock(en_place_mutex);
+   if (en_place.empty() || en_place_package.empty()) {
+diff --git a/src/gpu/xenos/xenos_graphics_driver_base.cpp b/src/gpu/xenos/xenos_graphics_driver_base.cpp
+index b684904..221c974 100644
+--- a/src/gpu/xenos/xenos_graphics_driver_base.cpp
++++ b/src/gpu/xenos/xenos_graphics_driver_base.cpp
+@@ -194,8 +194,18 @@ Result<void> XenosGraphicsDriverBase::AttachTitle(const TitleInfo& info, IPhysic
+   command_processor_->SetDesiredSwapPostEffect(ParseSwapPostEffect(swap_post_effect.Get()));
+ 
+   vsync_worker_running_ = true;
+-  auto thread = guest_interrupts_->StartHostThread("GPU VSync", [this](const std::stop_token&) {
++  // SDK 0210: gpu.xenos.fps_cap moves only the blank rate; VdQueryVideoMode still reports the
++  // display rate, so a title that reads it is not told about the change.
++  const i32 blank_cap = fps_cap.Get();
++  if (blank_cap > 0) {
++    REXGPU_INFO("EN frame cap: {} fps, vertical blanks at {} Hz", blank_cap, blank_cap * 2);
++  }
++  auto thread = guest_interrupts_->StartHostThread("GPU VSync", [this, blank_cap](
++                                                                    const std::stop_token&) {
+     f64 refresh_rate_hz = std::max(1.0, static_cast<f64>(title_info_.video_mode.refresh_rate));
++    if (blank_cap > 0) {
++      refresh_rate_hz = 2.0 * static_cast<f64>(blank_cap);
++    }
+     u64 guest_tick_frequency = Clock::GetGuestTickFrequency();
+     u64 vsync_interval_ticks =
+         std::max(static_cast<u64>(1),
+diff --git a/src/gpu/xenos/xenos_settings.h b/src/gpu/xenos/xenos_settings.h
+index f009cce..51f741c 100644
+--- a/src/gpu/xenos/xenos_settings.h
++++ b/src/gpu/xenos/xenos_settings.h
+@@ -106,6 +106,12 @@ class XenosSettings : public SettingOwner {
+   REX_SETTING(bool, direct_host_resolve, true,
+               "Resolve from host render targets to shared memory when possible");
+   REX_SETTING(bool, texture_3d_to_2d, true, "Sample 3D textures as 2D textures");
++  // SDK 0210.
++  REX_SETTING(i32, fps_cap, 0,
++              "Frame rate for a title that shows a frame every second vertical blank (30 fps "
++              "titles): the blanks come at twice this rate while the title is still told its "
++              "display runs at ui.video_mode_refresh_rate. 0: blanks at the display rate",
++              Range{0, 120}, kRestart);
+ 
+  protected:
+   XenosSettings() : SettingOwner("gpu.xenos") {}

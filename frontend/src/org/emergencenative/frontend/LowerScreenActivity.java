@@ -33,7 +33,9 @@ public final class LowerScreenActivity extends Activity {
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         int code = e.getKeyCode();
         if (code == KeyEvent.KEYCODE_BUTTON_A)
-            return super.dispatchKeyEvent(new KeyEvent(e.getAction(), KeyEvent.KEYCODE_DPAD_CENTER));
+            // With its repeat count: a held A is one long press (unticking a collectible), not a row of fresh presses.
+            return super.dispatchKeyEvent(new KeyEvent(e.getDownTime(), e.getEventTime(), e.getAction(), KeyEvent.KEYCODE_DPAD_CENTER,
+                    e.getRepeatCount(), e.getMetaState(), e.getDeviceId(), e.getScanCode(), e.getFlags(), e.getSource()));
         if (code == KeyEvent.KEYCODE_BUTTON_B) {
             if (e.getAction() == KeyEvent.ACTION_UP) onBackPressed();
             return true;

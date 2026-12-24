@@ -466,7 +466,10 @@ This device may be too slow	Este dispositivo pode ser lento demais
 This device is not supported	Este dispositivo não é compatível
 an unknown graphics chip	um chip gráfico desconhecido
 The games have been run on this graphics chip ({0}).	Os jogos foram testados neste chip gráfico ({0}).
-{0} is in the family the games are built for, but nobody has tried it yet. If you play, tell us how it runs.	{0} faz parte de uma família de chips compatível, mas ainda não testamos este modelo. Se jogar, conte como foi.
+{0} is in the family the games are built for, but we have few reports from it so far. If you play, tell us how it runs.	{0} faz parte de uma família de chips compatível, mas ainda temos poucos relatos deste modelo. Se jogar, conte como foi.
+Players run the games on this device	Jogadores já jogam neste dispositivo
+Players are already running the games on {0}. If something goes wrong, tell us.	Jogadores já rodam os jogos em {0}. Se algo der errado, conte para nós.
+A driver made for this chip is on the way.	Um driver feito para este chip está a caminho.
 {0} is older or smaller than the chips the games were tried on. They may start, and will probably run slowly.	{0} é mais antigo ou menos potente que os chips testados. Os jogos podem abrir, mas provavelmente vão rodar devagar.
 The games need about 8 GB of memory. This device has {0} GB.	Os jogos precisam de cerca de 8 GB de memória. Este dispositivo tem {0} GB.
 The games need a Snapdragon chip with an Adreno graphics chip. This device has {0}; there the picture stays black or the game stops at start.	Os jogos precisam de um chip Snapdragon com gráficos Adreno. Este dispositivo tem {0}; nele a imagem fica preta ou o jogo fecha ao iniciar.
@@ -753,3 +756,634 @@ Carlos Santiago, Dom's older brother, died at Aspho Fields. Marcus won the Embry
 Major Helena Stroud, Anya's mother, was also killed at Aspho Fields.	A major Helena Stroud, mãe de Anya, também morreu em Aspho Fields.
 When Marcus left his post during the fall of Ephyra, the position he was meant to hold was lost. Hoffman pushed for his court-martial and held it against him for years.	Quando Marcus abandonou o posto durante a queda de Ephyra, a posição que ele devia defender foi perdida. Hoffman pressionou pela corte marcial e guardou isso contra ele por anos.
 Marcus went to prison for a father who was still alive: the Onyx Guard had pulled Adam Fenix from the rubble and hidden him on Azura.	Marcus foi preso por um pai que ainda estava vivo: a Guarda Ônix tinha tirado Adam Fenix dos escombros e o escondido em Azura.
+All	Tudo
+Earned	Obtidas
+In progress	Em andamento
+Stopped.	Parado.
+Add all found	Adicionar todos os encontrados
+Installing now	Instalando agora
+In line	Na fila
+Found: 	Encontrado: 
+Looking...	Procurando...
+Look again on this device	Procurar de novo neste dispositivo
+Let Emergence Native find them	Deixar o Emergence Native encontrar
+Looking through this device and your microSD card...	Procurando neste dispositivo e no seu cartão microSD...
+No new add-ons found for this game.	Nenhum conteúdo extra novo encontrado para este jogo.
+Found 1 add-on.	1 conteúdo extra encontrado.
+Found 	Encontrados: 
+ add-ons.	 conteúdos extras.
+Unzipping 	Descompactando 
+ more in line	 a mais na fila
+Choose your own copy of this add-on: one package file, or a zip with it inside. Emergence Native checks that it is the right one and makes its own copy.	Escolha sua própria cópia deste conteúdo extra: um arquivo de pacote ou um zip que o contenha. O Emergence Native confere se é o correto e faz sua própria cópia.
+Found on this device: 	Encontrado neste dispositivo: 
+Use this one	Usar este
+Choose another file	Escolher outro arquivo
+Stopped. Your file is unchanged.	Parado. Seu arquivo não foi alterado.
+ versions: pick one	 versões: escolha uma
+ version	 (versão)
+This version	Esta versão
+: can't be installed yet	: ainda não pode ser instalada
+Checking your title update	Conferindo sua atualização de título
+Unpacking from the 7z	Descompactando o 7z
+Unzipping	Descompactando
+game folder	pasta do jogo
+disc image	imagem de disco
+It could not be unpacked: 	Não foi possível descompactar: 
+Another install is running. Set this one up when it finishes.	Outra instalação está em andamento. Configure este jogo quando ela terminar.
+This game's install code is still downloading. Try again in a moment.	O código de instalação deste jogo ainda está sendo baixado. Tente de novo em instantes.
+Volume	Volume
+Gyro aim	Mira com giroscópio
+ found	 encontrados
+Chapter 	Capítulo 
+Collectibles	Colecionáveis
+You are here	Você está aqui
+Act 	Ato 
+Still to find	Falta encontrar
+All found	Tudo encontrado
+Every collectible in this game is found.	Você encontrou todos os colecionáveis deste jogo.
+Open	Abrir
+next: 	próximo: 
+COG Tag 	Insígnia CGO 
+Recovered in 	Recuperada em 
+COG tag recovered	Insígnia CGO recuperada
+Recovered	Recuperado
+ to find	 para encontrar
+Every COG tag and document, where it is, and which you have.	Todas as insígnias CGO e os documentos: onde estão e quais você tem.
+ collectibles found	 colecionáveis encontrados
+Tracked by the game	Registrados pelo jogo
+Tick them off	Marque você mesmo
+No collectible list for this game yet.	Ainda não há lista de colecionáveis para este jogo.
+Tick them off as you go	Marque conforme avança
+Collectibles 	Colecionáveis 
+COG tags 	Insígnias CGO 
+All acts	Todos os atos
+Acts	Atos
+Missing	Faltando
+Everything	Tudo
+What is left here is in the chapter above.	O que falta aqui está no capítulo acima.
+Nothing left to find.	Não falta encontrar nada.
+Nothing left to find in this act.	Não falta encontrar nada neste ato.
+The game ticks these as you pick them up. Press one to tick it yourself.	O jogo marca estes itens quando você os pega. Pressione um para marcá-lo você mesmo.
+Press one to tick it off when you pick it up.	Pressione um para marcá-lo quando você o pegar.
+Names and places after: 	Nomes e lugares conforme: 
+. Hints in our own words.	. Dicas com nossas próprias palavras.
+Read	Ler
+Tag 	Insígnia 
+found	encontrado
+missing	faltando
+press to read it	pressione para ler
+The game recorded this one.	O jogo registrou este item.
+This device's own	O do dispositivo
+Custom	Personalizado
+That download is not the driver we checked, so it was not used. Try again later.	Esse download não é o driver que conferimos, então não foi usado. Tente de novo mais tarde.
+The driver could not be downloaded. Check the connection and try again.	Não foi possível baixar o driver. Verifique a conexão e tente de novo.
+There is no room for the driver.	Não há espaço para o driver.
+That driver is too large to be a driver.	Esse arquivo é grande demais para ser um driver.
+No driver was found in that zip. Pick a driver zip made for Android emulators (it holds a meta.json and a .so file).	Nenhum driver encontrado nesse zip. Escolha um zip de driver feito para emuladores de Android (ele contém um meta.json e um arquivo .so).
+That file is not a driver this device can load.	Este dispositivo não consegue carregar esse arquivo como driver.
+The driver could not be kept.	Não foi possível guardar o driver.
+That zip could not be read.	Não foi possível ler esse zip.
+Internal storage	Armazenamento interno
+microSD card	Cartão microSD
+ has changed since it was found. Look for files again.	 mudou desde que foi encontrado. Procure os arquivos de novo.
+Not enough free space to unpack 	Não há espaço livre suficiente para descompactar 
+: it needs about 	: são necessários cerca de 
+ free. Unpack it yourself on a computer, or free some space.	 livres. Descompacte você mesmo em um computador ou libere espaço.
+Could not make room to unpack 	Não foi possível abrir espaço para descompactar 
+Nothing could be unpacked from 	Não foi possível descompactar nada de 
+The disc image in 	A imagem de disco em 
+ is not 	 não é 
+ (the version this needs).	 (a versão necessária).
+title update	atualização de título
+Let Emergence Native find your files	Deixe o Emergence Native encontrar seus arquivos
+Switch on file access and it looks through this device and your microSD card. It only reads.	Ative o acesso a arquivos e ele procura neste dispositivo e no seu cartão microSD. Ele só lê.
+Looking for your files...	Procurando seus arquivos...
+This device and your microSD card.	Este dispositivo e seu cartão microSD.
+No game files found yet	Nenhum arquivo de jogo encontrado ainda
+That's fine: you can choose them yourself on each game.	Tudo bem: você pode escolhê-los em cada jogo.
+Everything is here.	Está tudo aqui.
+The rest you can add any time.	O resto você pode adicionar quando quiser.
+A .rar file was found: unpack it first.	Um arquivo .rar foi encontrado: descompacte-o primeiro.
+Some .rar files were found: unpack them first.	Alguns arquivos .rar foram encontrados: descompacte-os primeiro.
+ Zip and 7z files work as they are.	 Arquivos zip e 7z funcionam como estão.
+Game	Jogo
+Add-ons	Conteúdos extras
+optional	opcional
+Looking	Procurando
+None found	Nenhum encontrado
+No internet connection. Game code downloads by itself once you're connected again.	Sem conexão com a internet. O código dos jogos é baixado sozinho quando você se conectar de novo.
+Game code downloading by itself  ·  	Baixando o código dos jogos automaticamente  ·  
+Checking for game code...	Procurando o código dos jogos...
+Game code for all four games is downloaded	O código dos quatro jogos foi baixado
+ games downloaded	 jogos baixados
+Downloading update	Baixando atualização
+Needs internet to download	Precisa de internet para baixar
+Download server not reachable	Servidor de download inacessível
+Try again	Tentar de novo
+Ready to play.	Pronto para jogar.
+This game's code downloads once, the first time (about 30 MB). Connect to Wi-Fi or mobile data and it starts by itself.	O código deste jogo é baixado uma única vez, na primeira vez (cerca de 30 MB). Conecte-se ao Wi-Fi ou aos dados móveis e o download começa sozinho.
+The download server did not answer. Your connection is fine; try again in a moment.	O servidor de download não respondeu. Sua conexão está boa; tente de novo em instantes.
+While aiming	Ao mirar
+Always	Sempre
+Off	Desativado
+Installing your games	Instalando seus jogos
+about 	cerca de 
+ left for everything	 para terminar tudo
+working out the time...	calculando o tempo...
+ of 4 ready	 de 4 prontos
+All four games are ready	Os quatro jogos estão prontos
+Pick one on the library and play.	Escolha um na biblioteca e jogue.
+ of 4 games ready	 de 4 jogos prontos
+Set the rest up from their cards whenever you like.	Configure os demais pelos cartões deles quando quiser.
+Getting ready...	Preparando...
+They install as soon as you choose where they live.	Eles são instalados assim que você escolher onde ficam.
+ stopped  ·  add it from the game's Details, under Extra content	 parou  ·  adicione pelos Detalhes do jogo, em Conteúdo extra
+No add-ons found  ·  add them any time from a game's Details, under Extra content	Nenhum conteúdo extra encontrado  ·  adicione quando quiser pelos Detalhes do jogo, em Conteúdo extra
+a minute	um minuto
+ add-ons	 conteúdos extras
+ added	 adicionados
+Ready	Pronto
+Installed  ·  needs title update	Instalado  ·  precisa da atualização de título
+Next in line  ·  	Próximo da fila  ·  
+Found  ·  ready to install	Encontrado  ·  pronto para instalar
+Stopped  ·  	Parado  ·  
+Stopped  ·  set up from its card	Parado  ·  configure pelo cartão do jogo
+Not found  ·  set up from its card	Não encontrado  ·  configure pelo cartão do jogo
+  ·  then the install	  ·  depois, a instalação
+Adding its add-ons	Adicionando os conteúdos extras
+Adding 	Adicionando 
+Starting...	Iniciando...
+ files	 arquivos
+ elapsed	 decorridos
+estimating...	estimando...
+, in use	, em uso
+Session	Sessão
+Return or end	Voltar ou encerrar
+A secret: earn it to see what it was	Um segredo: conquiste para ver o que era
+Smoother Gears 2 cutscenes, fewer pop-ins in Judgment, and a fresh look for the lower screen.	Cenas do Gears 2 mais fluidas, menos elementos surgindo de repente em Judgment e um visual novo para a tela de baixo.
+Exit Emergence Native	Sair do Emergence Native
+Yes	Sim
+No	Não
+This folder already has a backup from Emergence Native.	Esta pasta já tem um backup do Emergence Native.
+This folder already has a backup from Emergence Native, last saved 	Esta pasta já tem um backup do Emergence Native, salvo pela última vez: 
+No game saves in it.	Não há saves de jogos nele.
+Saves for: 	Saves de: 
+Your name and settings	Seu nome e suas configurações
+, and your achievements	, e suas conquistas
+Install it on this device? Saves go into each game the next time it starts, beside any it already has.	Instalar neste dispositivo? Os saves entram em cada jogo na próxima vez que ele for iniciado, ao lado dos que já existem.
+Backup found	Backup encontrado
+Install backup	Instalar backup
+Not now, back up this device over it	Agora não, fazer backup deste dispositivo por cima
+Installing the backup...	Instalando o backup...
+Could not read that backup	Não foi possível ler esse backup
+Nothing on this device was changed. Try again, or choose the folder once more.	Nada foi alterado neste dispositivo. Tente de novo ou escolha a pasta mais uma vez.
+Your name, settings and achievements are back	Seu nome, suas configurações e suas conquistas voltaram
+Your name and settings are back	Seu nome e suas configurações voltaram
+saves for 	os saves de 
+ game wait	 jogo aguardam
+ games wait	 jogos aguardam
+ to go in at each game's next start	 para entrar na próxima vez que cada jogo for iniciado
+There was nothing in it to bring back	Não havia nada nele para recuperar
+, and 	, e 
+Backup installed	Backup instalado
+Backups carry on into the same folder from now on.	A partir de agora, os backups continuam na mesma pasta.
+Add-ons?	Conteúdos extras?
+Welcome to Delta	Bem-vindo à Delta
+Your Gears games, together in one place. Let's get you set up.\n\nStay connected to the internet for the next few minutes: the game code downloads while you go through this.	Seus jogos Gears, juntos em um só lugar. Vamos deixar tudo pronto.\n\nFique conectado à internet nos próximos minutos: o código dos jogos é baixado enquanto você segue este tour.
+Sound Off	Apresente-se
+What do we call you? Your name goes into every game: its menus, your profile and your achievements. You can change it any time in Settings.	Como devemos chamar você? Seu nome aparece em todos os jogos: nos menus, no seu perfil e nas suas conquistas. Você pode mudá-lo quando quiser em Configurações.
+The Coalition Needs You	A Coalizão precisa de você
+Emergence Native is a work in progress. Updates arrive as fixes land.\n\nAfter you play, a short performance summary goes to the project: frame rates, slow moments, missing shaders, the map you were on and your device's chip. No account, no saves, no names. It shows us what to fix on devices we don't own.\n\nTurn it off any time in Settings, under Player.	O Emergence Native está em desenvolvimento. As atualizações chegam conforme as correções ficam prontas.\n\nDepois que você joga, um breve resumo de desempenho é enviado ao projeto: taxas de quadros, momentos lentos, shaders ausentes, o mapa em que você estava e o chip do seu dispositivo. Sem conta, sem saves, sem nomes. Ele nos mostra o que corrigir em dispositivos que não temos.\n\nDesative quando quiser em Configurações, em Jogador.
+Baird's Field Modifications	As modificações de campo do Baird
+Emergence Native is tested on the AYN Thor. Other Snapdragon devices with Adreno graphics should work, some at lower settings.	O Emergence Native é testado no AYN Thor. Outros dispositivos Snapdragon com gráficos Adreno devem funcionar, alguns com configurações mais baixas.
+Tac-Com Online	Tac-Com online
+The top screen is the stage: the game you've picked and, once you play, the game itself. The lower screen has the controls.\n\nWhile you play, the lower screen dims to the game's emblem. Touch it to see your controls.	A tela de cima é o palco: o jogo que você escolheu e, quando você joga, o próprio jogo. A tela de baixo tem os controles.\n\nEnquanto você joga, a tela de baixo escurece e mostra o emblema do jogo. Toque nela para ver seus controles.
+The Fenix Archives	Os arquivos Fenix
+The Allfathers' Orders	As ordens dos Pais Fundadores
+Each game needs two things you provide yourself:	Cada jogo precisa de duas coisas que você mesmo fornece:
+Clearance from Control	Autorização do Controle
+Emergence Native finds your games, title updates and add-ons by itself, on this device and your microSD card, even inside .zip and .7z files. It only reads; your files are never changed.	O Emergence Native encontra sozinho seus jogos, atualizações de título e conteúdos extras, neste dispositivo e no seu cartão microSD, até dentro de arquivos .zip e .7z. Ele só lê; seus arquivos nunca são alterados.
+\n\nAndroid asks once: switch on file access for Emergence Native, then come back.	\n\nO Android pergunta uma única vez: ative o acesso a arquivos para o Emergence Native e volte.
+Allow file access	Permitir acesso a arquivos
+Supply Depot	Depósito de suprimentos
+Where should your games live? Each takes about 8 GB. This device is fastest; a microSD card is slower to install to and can load more slowly.\n\nAs soon as you choose, every game we found starts installing, one after another, while you carry on.	Onde seus jogos devem ficar? Cada um ocupa cerca de 8 GB. Este dispositivo é o mais rápido; em um cartão microSD a instalação é mais lenta e o carregamento também pode ser.\n\nAssim que você escolher, todos os jogos que encontramos começam a ser instalados, um após o outro, enquanto você continua.
+Choose where	Escolher onde
+Coalition Cargo	Carga da Coalizão
+Games we found install by themselves. Anything else: press the game's main button on its card and choose your files.\n\nNo title update yet? Install the game now and add it later; the game tells you which one it needs.	Os jogos que encontramos são instalados sozinhos. Para o resto: pressione o botão principal do jogo no cartão dele e escolha seus arquivos.\n\nAinda não tem a atualização de título? Instale o jogo agora e adicione-a depois; o jogo diz de qual ele precisa.
+Hands on the Lancer	Mãos no Lancer
+Change volume and brightness without leaving the game: hold Select, then use the right stick or the bumpers.	Mude o volume e o brilho sem sair do jogo: segure Select e use o analógico direito ou os botões superiores.
+Never Leave a Gear Behind	Nunca deixe um Gear para trás
+Storage holds your saves for every game. Choose or create a backup folder and your saves are copied there by themselves; your profile and achievement progress are kept beside them.\n\nNo backup folder yet? Make a new one in the picker with its new-folder button, then use it.\n\nSaves also move in and out, to and from other Xbox 360 emulators.	Armazenamento guarda seus saves de todos os jogos. Escolha ou crie uma pasta de backup e seus saves são copiados para lá sozinhos; seu perfil e seu progresso de conquistas ficam guardados junto.\n\nAinda não tem pasta de backup? Crie uma no seletor com o botão de nova pasta e use-a.\n\nOs saves também podem ser importados e exportados, de e para outros emuladores de Xbox 360.
+Raven Standing By	Raven de prontidão
+Games, the engine and the graphics driver update inside this app, under Settings > Help > Updates. One button brings everything up to date, and any part can go back to the version before.\n\nEvery download is checked against Emergence Native's own signature first.	Os jogos, o motor e o driver gráfico são atualizados dentro deste app, em Configurações > Ajuda > Atualizações. Um botão deixa tudo em dia, e qualquer parte pode voltar à versão anterior.\n\nCada download é conferido antes com a assinatura do próprio Emergence Native.
+Azura Clearance	Autorização de Azura
+Tip of the Spear	A ponta da lança
+Where should your games live?	Onde seus jogos devem ficar?
+Each game takes about 8 GB. Your saves and settings go with them.\n\nThis device is the better choice when there's room: installs are several times faster, and games load faster too. A microSD card works, but writing to it is slow, and a slow card can also load textures late in a game.	Cada jogo ocupa cerca de 8 GB. Seus saves e configurações vão junto.\n\nEste dispositivo é a melhor escolha quando há espaço: as instalações são várias vezes mais rápidas e os jogos também carregam mais rápido. Um cartão microSD funciona, mas gravar nele é lento, e um cartão lento também pode carregar texturas com atraso no jogo.
+This device	Este dispositivo
+ free  ·  recommended: fastest to install and load	 livres  ·  recomendado: instala e carrega mais rápido
+ free  ·  slower to install, may load more slowly	 livres  ·  instala mais devagar, pode carregar mais devagar
+Do you have add-ons for your games?	Você tem conteúdos extras para seus jogos?
+RAAM's Shadow for Gears of War 3, and the multiplayer map packs for Gears of War, Gears of War 2 and Gears of War 3. All optional; locate and provide your own.\n\nSay yes and Emergence Native looks for them with your games. Each one it finds installs by itself after its game.\n\nDon't have any? That's fine: the games are complete without them.	RAAM's Shadow para Gears of War 3 e os pacotes de mapas multijogador para Gears of War, Gears of War 2 e Gears of War 3. Tudo opcional; selecione seus próprios arquivos.\n\nDiga sim e o Emergence Native procura por eles junto com seus jogos. Cada um que ele encontrar é instalado sozinho depois do jogo correspondente.\n\nNão tem nenhum? Tudo bem: os jogos são completos sem eles.
+Yes, look for them	Sim, procure por eles
+Listed with your games, installed after each game	Listados com seus jogos, instalados depois de cada jogo
+I don't have any	Não tenho nenhum
+Add them any time from a game's Details, under Extra content	Adicione quando quiser pelos Detalhes do jogo, em Conteúdo extra
+Found an add-on you own	Encontramos um conteúdo extra seu
+Found add-ons you own	Encontramos conteúdos extras seus
+Add it to its game? It needs about 	Adicionar ao jogo dele? Precisa de cerca de 
+Add them to their games? They need about 	Adicionar aos jogos deles? Precisam de cerca de 
+ and install by themselves. Your files are only read, and any add-on can be removed again.	 e a instalação é automática. Seus arquivos são apenas lidos, e qualquer conteúdo extra pode ser removido depois.
+Add it	Adicionar
+Add all 	Adicionar todos: 
+They stay on each game's Details, under Extra content.	Eles ficam nos Detalhes de cada jogo, em Conteúdo extra.
+Skip whenever you like.	Pule quando quiser.
+Your game's files	Os arquivos do seu jogo
+from your own disc	do seu próprio disco
+Its title update	A atualização de título dele
+the game's final official patch	o último patch oficial do jogo
+The title update each game wants	A atualização de título que cada jogo pede
+Optional: your add-ons. RAAM's Shadow for Gears of War 3, and the multiplayer map packs.	Opcional: seus conteúdos extras. RAAM's Shadow para Gears of War 3 e os pacotes de mapas multijogador.
+Title Update	Atualização de título
+No game code has been published yet.	Nenhum código de jogo foi publicado ainda.
+Sound	Som
+Slow or stutters	Lento ou travando
+Crash or freeze	Falha ou congelamento
+Something else	Outra coisa
+Report a problem	Relatar um problema
+What went wrong? A sentence or two is plenty: what you were doing and what you saw or heard.	O que deu errado? Uma ou duas frases bastam: o que você estava fazendo e o que viu ou ouviu.
+For example: the textures on the bridge in Act 2 flicker when I turn the camera.	Por exemplo: as texturas da ponte no Ato 2 piscam quando viro a câmera.
+Sent with your note: this device's details, Emergence Native's settings, sound and graphics details, and the game's recent logs. No saves, no game files, no account; your player name is taken out of the logs.	Enviado com sua nota: os dados deste dispositivo, as configurações do Emergence Native, os dados de som e gráficos e os registros recentes do jogo. Sem saves, sem arquivos do jogo, sem conta; seu nome de jogador é retirado dos registros.
+Send report	Enviar relatório
+Gathering the details...	Reunindo os dados...
+The report could not be made.	Não foi possível criar o relatório.
+Report sent. Thank you, it helps.	Relatório enviado. Obrigado, isso ajuda.
+Saved. It sends by itself when you're online.	Salvo. Ele é enviado sozinho quando você estiver online.
+Main release	Edição principal
+version not known yet	versão ainda desconhecida
+media ID 	ID de mídia 
+the 	a versão “
+ release	”
+this version	esta versão
+This is 	Esta é 
+, which can't be installed yet: its game code differs from the version this build is made for. Use another copy of the game.	, que ainda não pode ser instalada: o código do jogo é diferente da versão para a qual esta compilação foi feita. Use outra cópia do jogo.
+This folder holds a disc image. Choose Disc image in Set up and pick the .iso file itself.	Esta pasta contém uma imagem de disco. Escolha Imagem de disco em Configurar e selecione o próprio arquivo .iso.
+This file is not an Xbox 360 disc image. Choose your game's .iso file, or the folder with the extracted disc.	Este arquivo não é uma imagem de disco de Xbox 360. Escolha o arquivo .iso do seu jogo ou a pasta com o disco extraído.
+Two more maps for Versus	Mais dois mapas para Versus
+Four more maps for Versus	Mais quatro mapas para Versus
+All 19 add-on maps for Versus and Horde, and a campaign chapter that was cut from the game	Todos os 19 mapas adicionais para Versus e Horde, e um capítulo da campanha que foi cortado do jogo
+Two more maps for Versus, Horde and Beast	Mais dois mapas para Versus, Horde e Beast
+Five more maps for Versus, Horde and Beast	Mais cinco mapas para Versus, Horde e Beast
+Three more maps, and new fortifications for Horde	Mais três mapas e novas fortificações para Horde
+To control\nbrightness	Para controlar\no brilho
+To control\nvolume	Para controlar\no volume
+To open\nthe overlay	Para abrir\no painel
+No internet connection	Sem conexão com a internet
+Each game's code is downloaded once, the first time (about 30 MB each). Connect to Wi-Fi or mobile data and keep the connection for a few minutes; the download starts by itself. Everything else works offline, and once a game is downloaded it plays without a connection.	O código de cada jogo é baixado uma única vez, na primeira vez (cerca de 30 MB cada). Conecte-se ao Wi-Fi ou aos dados móveis e mantenha a conexão por alguns minutos; o download começa sozinho. Todo o resto funciona offline, e um jogo já baixado roda sem conexão.
+Your device is online, but the download server did not answer. It may be busy or briefly away. Try again in a moment; nothing is lost.	Seu dispositivo está online, mas o servidor de download não respondeu. Ele pode estar ocupado ou fora do ar por um instante. Tente de novo em instantes; nada se perde.
+Internet settings	Configurações de internet
+Still offline. It downloads by itself once you're connected.	Ainda offline. O download começa sozinho quando você se conectar.
+Looking for the game code...	Procurando o código do jogo...
+The download server did not answer. Try again in a moment.	O servidor de download não respondeu. Tente de novo em instantes.
+Something wrong in this game? Tell us, and the details we need go with it	Algo errado neste jogo? Conte para nós; os dados de que precisamos vão junto
+ closed unexpectedly. You can send these technical details to the Emergence Native project, with the game's recent logs, Android's record of the crash, and this device's sound, graphics and app settings. No saves, no game files, no account; your player name is taken out of the logs. Nothing is sent unless you choose Send.	 fechou inesperadamente. Você pode enviar estes dados técnicos ao projeto Emergence Native, com os registros recentes do jogo, o registro da falha feito pelo Android e as configurações de som, gráficos e do app deste dispositivo. Sem saves, sem arquivos do jogo, sem conta; seu nome de jogador é retirado dos registros. Nada é enviado a menos que você escolha Enviar.
+Graphics driver	Driver gráfico
+Used from the next game start. Picture broken, or a game closes? Try another.	Usado a partir do próximo início do jogo. Imagem com defeito ou um jogo fecha? Experimente outro.
+Recommended	Recomendado
+Picks for this device: 	Escolhido para este dispositivo: 
+Tuned for these games; some fixes need it	Ajustado para estes jogos; algumas correções precisam dele
+The device's own; best on Adreno 8xx	O do próprio dispositivo; o melhor em Adreno 8xx
+Your driver	Seu driver
+The driver you added	O driver que você adicionou
+The driver you downloaded	O driver que você baixou
+Download a driver	Baixar um driver
+Drivers other players use, picked for this device	Drivers que outros jogadores usam, escolhidos para este dispositivo
+Replace your driver	Substituir seu driver
+Add your own driver	Adicionar seu próprio driver
+A zip made for Android emulators	Um zip feito para emuladores de Android
+Driver added and chosen. It is used from the next game start.	Driver adicionado e escolhido. Ele é usado a partir do próximo início do jogo.
+Remove your driver	Remover seu driver
+Back to Recommended	Voltar ao Recomendado
+Made by others, checked by us before it is used. Your chip: 	Feitos por outros, conferidos por nós antes de serem usados. Seu chip: 
+unknown	desconhecido
+For other chips	Para outros chips
+For this device	Para este dispositivo
+Downloading the driver…	Baixando o driver…
+Driver downloaded and chosen. It is used from the next game start.	Driver baixado e escolhido. Ele é usado a partir do próximo início do jogo.
+One setting for every game. Used from the next game start.	Uma só configuração para todos os jogos. Usada a partir do próximo início do jogo.
+The full picture, as the games were tested	A imagem completa, como os jogos foram testados
+Softer texture filtering, a lighter load	Filtragem de texturas mais suave, carga mais leve
+The lightest load, for older chips	A carga mais leve, para chips mais antigos
+How smoothly the menus, scenes and embers move.	A fluidez com que os menus, as cenas e as brasas se movem.
+Smooth. Right for most screens	Fluido. Ideal para a maioria das telas
+For screens that can show 120	Para telas que conseguem exibir 120
+Easier on the battery	Gasta menos bateria
+Easiest on the battery	O que menos gasta bateria
+Removing	Removendo
+The update could not be downloaded.	Não foi possível baixar a atualização.
+Picture	Imagem
+Look	Visual
+In game	No jogo
+Troubleshoot	Solução de problemas
+Free up space	Liberar espaço
+Broken picture	Imagem com defeito
+Game closes	O jogo fecha
+Runs slow	Roda devagar
+On	Ativado
+Still	Parados
+Simple	Simples
+Full	Completos
+Count only	Só a contagem
+Reports only	Só relatórios
+Nothing	Nada
+Zoom	Zoom
+Stretch	Esticar
+Fit	Ajustar
+Motion blur 	Desfoque de movimento: 
+Menu music 	Música do menu: 
+Menu music off	Música do menu desativada
+Rumble 	Vibração: 
+ effects	 (efeitos)
+Overlay on the left	Painel à esquerda
+Lower screen dims	A tela de baixo escurece
+Quick keys on Select	Atalhos no Select
+No name yet	Ainda sem nome
+Sharing: 	Compartilhamento: 
+Fix or report	Corrigir ou relatar
+Black, or wrong colours:	Preta ou com cores erradas:
+try another driver	experimente outro driver
+At the start, or while you play:	Ao iniciar ou enquanto você joga:
+a fix for each	uma solução para cada caso
+Lower the quality	Diminuir a qualidade
+one step	um nível
+Quality	Qualidade
+recommended	recomendado
+Driver	Driver
+Screen fit	Ajuste de tela
+Motion blur	Desfoque de movimento
+Your chip	Seu chip
+Made for your chip	Feitos para seu chip
+to download	para baixar
+Effects	Efeitos
+Overlay	Painel
+Right	Direita
+Left	Esquerda
+Lower screen	Tela de baixo
+Black	Preta
+Dims	Escurece
+On touch	Ao tocar
+Quick keys	Atalhos
+hold	segurar
+Sharing	Compartilhamento
+None	Nenhuma
+up to date	em dia
+Version	Versão
+In use: 	Em uso: 
+Your chip: 	Seu chip: 
+more for your chip	a mais para seu chip
+Broken picture, a game closing, slow play	Imagem com defeito, jogo fechando, jogo lento
+Lower runs smoother. Auto picks for this device: 	Mais baixa roda mais fluido. Auto escolhe para este dispositivo: 
+Auto	Auto
+Picture broken, or a game closes? Try another	Imagem com defeito ou um jogo fecha? Experimente outro
+Cinematic motion blur	Desfoque de movimento cinematográfico
+The games' own blur in cutscenes, never while you play. Used from the next start	O desfoque dos próprios jogos nas cenas, nunca enquanto você joga. Usado a partir do próximo início
+For screens wider or taller than the games' 16:9. Fit shows the whole picture with bars, Zoom fills more and trims the edges, Stretch fills the screen. Used from the next start	Para telas mais largas ou mais altas que o 16:9 dos jogos. Ajustar mostra a imagem inteira com barras, Zoom preenche mais e corta as bordas, Esticar preenche a tela. Usado a partir do próximo início
+Gears of War 2: faster picture	Gears of War 2: imagem mais rápida
+Draws at about 70% and scales up: smoother in the heaviest scenes, a softer picture. Used from the next start	Renderiza a cerca de 70% e amplia: mais fluido nas cenas mais pesadas, com imagem mais suave. Usado a partir do próximo início
+Full: embers, dust and film grain. Simple: fewer of them. Still: no motion at all	Completos: brasas, poeira e granulação de filme. Simples: menos de tudo isso. Parados: nenhum movimento
+How smoothly the menus move. Lower is easier on the battery	A fluidez com que os menus se movem. Mais baixo gasta menos bateria
+Overlay side	Lado do painel
+Where the in-game overlay swings in from	De onde o painel no jogo abre
+Turn the device to aim, on top of the right stick. While aiming: only while you aim down the sights (left trigger held). Also in the overlay during play	Vire o dispositivo para mirar, além do analógico direito. Ao mirar: só enquanto você mira (gatilho esquerdo pressionado). Também está no painel durante o jogo
+Gyro sensitivity	Sensibilidade do giroscópio
+How far the camera turns for each turn of the device	Quanto a câmera gira a cada movimento do dispositivo
+Split-screen with a second controller	Tela dividida com um segundo controle
+Each controller is its own player. Off: every controller plays as player 1. Used from the next start	Cada controle é um jogador. Desativado: todos os controles jogam como jogador 1. Usado a partir do próximo início
+What the second screen does during a game	O que a segunda tela faz durante um jogo
+Goes black	Fica preta
+Hold Select in a game: right stick for brightness, bumpers for volume	Segure Select em um jogo: analógico direito para o brilho, botões superiores para o volume
+In a game, hold Select and push the right stick up or down for brightness, or press the right or left bumper for volume up or down. A short press of Select still goes to the game.	Em um jogo, segure Select e mova o analógico direito para cima ou para baixo para o brilho, ou pressione o botão superior direito ou esquerdo para aumentar ou diminuir o volume. Um toque curto em Select continua indo para o jogo.
+Help improve the ports	Ajude a melhorar os ports
+Anonymous. Everything: a player count, and after you play frame rates, slow moments and your chip. Count only: the player count. No account, no saves, no names.	Anônimo. Tudo: uma contagem de jogadores e, depois que você joga, taxas de quadros, momentos lentos e seu chip. Só a contagem: a contagem de jogadores. Sem conta, sem saves, sem nomes.
+Broken picture, a game closing, slow play: pick one and get a fix	Imagem com defeito, jogo fechando, jogo lento: escolha um e receba uma solução
+Tell us what went wrong. Your note goes with the logs and device details we need to fix it	Conte o que deu errado. Sua nota vai com os registros e os dados do dispositivo de que precisamos para corrigir
+Automatic downloads	Downloads automáticos
+Game code, the engine, drivers and Emergence Native itself update on their own, never during a game. Off: they wait for you here	O código dos jogos, o motor, os drivers e o próprio Emergence Native são atualizados sozinhos, nunca durante um jogo. Desativado: eles esperam por você aqui
+Welcome to Delta: a short tour of your library and game setup	Bem-vindo à Delta: um tour rápido pela sua biblioteca e pela configuração dos jogos
+Hide the rarely needed settings	Ocultar as configurações pouco usadas
+rarely needed settings	configurações pouco usadas
+Ours. Tuned for these games; some fixes need it	O nosso. Ajustado para estes jogos; algumas correções precisam dele
+The driver built into your device; best on Adreno 8xx	O driver que vem no seu dispositivo; o melhor em Adreno 8xx
+Downloaded	Baixado
+Use	Usar
+Hide the drivers for other chips	Ocultar os drivers para outros chips
+for other chips	para outros chips
+Replace with a zip of your own	Substituir por um zip seu
+Add a zip of your own	Adicionar um zip seu
+A driver zip made for Android emulators	Um zip de driver feito para emuladores de Android
+Remove the added driver	Remover o driver adicionado
+What is going wrong? Pick one. Nothing changes until you say so.	O que está dando errado? Escolha um. Nada muda até você confirmar.
+Tell us what went wrong. Your note goes with the logs we need to fix it	Conte o que deu errado. Sua nota vai com os registros de que precisamos para corrigir
+A black or broken picture is nearly always the driver. Pick another one below, then start the game again.	Uma imagem preta ou com defeito quase sempre é o driver. Escolha outro abaixo e inicie o jogo de novo.
+When does it close?	Quando ele fecha?
+As it starts: that is often the graphics driver, so try another one.	Ao iniciar: costuma ser o driver gráfico, então experimente outro.
+Later, while you play: send us a report. It carries the logs we need to find it.	Mais tarde, enquanto você joga: envie um relatório. Ele leva os registros de que precisamos para encontrar a causa.
+Try another driver	Experimentar outro driver
+A game that closes as it starts is often the driver. Pick another one below, then start the game again.	Um jogo que fecha ao iniciar costuma ser o driver. Escolha outro abaixo e inicie o jogo de novo.
+Send a report	Enviar um relatório
+Quality is already at Low	A qualidade já está em Baixa
+There is no lower step. Close other apps, let the device cool, and send us a performance report from Help so we can see where it slows.	Não há um nível mais baixo. Feche outros apps, deixe o dispositivo esfriar e envie um relatório de desempenho pela Ajuda para vermos onde fica lento.
+Report it	Relatar
+Lower the quality one step	Diminuir a qualidade um nível
+Now: 	Agora: 
+This sets 	Isto define a qualidade como 
+ for the next game start. Picture > Quality puts it back whenever you like.	 para o próximo início do jogo. Imagem > Qualidade desfaz isso quando você quiser.
+Set 	Definir como 
+Quality: 	Qualidade: 
+Used from the next game start.	Usado a partir do próximo início do jogo.
+ of shader caches	 de caches de shaders
+Nothing to clear right now	Nada para limpar agora
+Safe to clear; rebuilt as you play	Seguro limpar; são recriados enquanto você joga
+Caches build up as you play	Os caches se acumulam enquanto você joga
+Backups are off	Os backups estão desativados
+Backups are on	Os backups estão ativados
+Bring saves in, take them out	Importe e exporte saves
+Manage a game	Gerenciar um jogo
+Sizes and free space are on the screen above. Pick a crate for a game's files, saves and shader cache.	Os tamanhos e o espaço livre estão na tela acima. Escolha uma caixa para ver os arquivos, os saves e o cache de shaders de um jogo.
+Pick a crate for a game's files, saves and shader cache. Clearing a cache never removes saves.	Escolha uma caixa para ver os arquivos, os saves e o cache de shaders de um jogo. Limpar um cache nunca remove saves.
+Found it	Encontrado
+Is this your game?	Este é o seu jogo?
+Emergence Native found the 	O Emergence Native encontrou: 
+ in:	 em:
+Is this the one you want to use?	É este que você quer usar?
+Choose another	Escolher outro
+Found more than one	Mais de uma encontrada
+Which version do you want?	Qual versão você quer?
+Emergence Native found 	O Emergence Native encontrou 
+ versions of 	 versões de 
+. Choose the one to install; its own title update goes with it.	. Escolha a que será instalada; a atualização de título dela vai junto.
+can't be installed yet	ainda não pode ser instalada
+Its title update was found too: it will be used.	A atualização de título dele também foi encontrada: ela será usada.
+Its title update was not found. This disc needs 	A atualização de título dele não foi encontrada. Este disco precisa de: 
+, file 	, arquivo 
+Demo	Demonstração
+Nothing was installed	Nada foi instalado
+OK	OK
+This version can't be installed yet	Esta versão ainda não pode ser instalada
+Step 1 of 2	Passo 1 de 2
+Your game disc	Seu disco do jogo
+Nothing for 	Nada de 
+ was found on this device or its microSD card. 	 foi encontrado neste dispositivo nem no cartão microSD dele. 
+Choose your own disc image of 	Escolha sua própria imagem de disco de 
+ (an .iso file). It is read where it is and never changed.	 (um arquivo .iso). Ela é lida onde está e nunca é alterada.
+Find it for me	Encontre para mim
+Switch on file access once and Emergence Native looks for it	Ative o acesso a arquivos uma vez e o Emergence Native procura
+Extracted folder	Pasta extraída
+Choose disc image	Escolher imagem de disco
+Found your title update	Encontramos sua atualização de título
+Emergence Native also found 	O Emergence Native também encontrou 
+Use it? It is checked before anything is copied.	Usar? Ela é conferida antes de qualquer cópia.
+No collectibles yet	Ainda não há colecionáveis
+Property of the Coalition of Ordered Governments	Propriedade da Coalizão dos Governos Ordenados
+No achievements yet	Ainda não há conquistas
+Your first unlock hangs here	Sua primeira conquista fica pendurada aqui
+Next to find	Próximo a encontrar
+Latest unlock	Última conquista
+Field recovery	Recuperação em campo
+Service record	Ficha de serviço
+collectibles found	colecionáveis encontrados
+achievements unlocked	conquistas desbloqueadas
+to find	para encontrar
+Not played yet	Ainda não jogado
+Stores	Depósito
+Your setup	Sua configuração
+Read more on the top screen.	Leia mais na tela de cima.
+Later	Depois
+Not now? Press	Agora não? Pressione
+to do it later.	para fazer depois.
+THE STAGE	O PALCO
+the game you pick	o jogo que você escolhe
+then the game itself	depois o próprio jogo
+CONTROLS	CONTROLES
+Reinforcements have arrived	Os reforços chegaram
+A new Emergence Native is ready	Um novo Emergence Native está pronto
+you have 	você tem a 
+Your games, saves and settings stay exactly where they are. Android asks you to confirm once, then Emergence Native reopens by itself.	Seus jogos, saves e configurações ficam exatamente onde estão. O Android pede para você confirmar uma vez, e depois o Emergence Native reabre sozinho.
+Handing the update to Android	Entregando a atualização ao Android
+Android is finishing the update. The app reopens by itself.	O Android está concluindo a atualização. O app reabre sozinho.
+ Nothing changed. You can try again from Settings, Updates.	 Nada mudou. Você pode tentar de novo em Configurações, Atualizações.
+Don't ask again	Não perguntar de novo
+You won't be asked again. Updates stay under Settings > Help > Updates.	Você não será perguntado de novo. As atualizações continuam em Configurações > Ajuda > Atualizações.
+checked just now	verificado agora mesmo
+Everything is up to date	Está tudo em dia
+1 update found	1 atualização encontrada
+ updates found	 atualizações encontradas
+Downloading...	Baixando...
+Downloading by itself  ·  	Baixando automaticamente  ·  
+Emergence Native updated	Emergence Native atualizado
+Got it	Entendi
+Not enough free space to unpack the archive: it needs about 	Não há espaço livre suficiente para descompactar o arquivo: são necessários cerca de 
+ free.	 livres.
+That archive could not be read: 	Não foi possível ler esse arquivo compactado: 
+This archive has no Xbox 360 content package inside. Unpack it and pick the package itself.	Este arquivo compactado não contém nenhum pacote de conteúdo de Xbox 360. Descompacte-o e escolha o próprio pacote.
+Not enough free space to unpack the zip: it needs about 	Não há espaço livre suficiente para descompactar o zip: são necessários cerca de 
+This zip holds other Xbox 360 content, not this add-on. Pick the zip or the package for this one.	Este zip contém outro conteúdo de Xbox 360, não este conteúdo extra. Escolha o zip ou o pacote deste conteúdo.
+This zip has no Xbox 360 content package inside. Unzip it and pick the package itself.	Este zip não contém nenhum pacote de conteúdo de Xbox 360. Descompacte-o e escolha o próprio pacote.
+Optional. Each one is installed from your own copy, and can be removed any time.	Opcional. Cada um é instalado a partir da sua própria cópia e pode ser removido quando quiser.
+Optional	Opcional
+Add-ons for your games	Conteúdos extras para seus jogos
+RAAM's Shadow and the multiplayer map packs, if you own them: locate and provide your own. Whatever Emergence Native finds installs by itself after its game.\n\nNone? That's fine. The games are complete without them.	RAAM's Shadow e os pacotes de mapas multijogador, se você os tiver: selecione seus próprios arquivos. O que o Emergence Native encontrar é instalado sozinho depois do jogo correspondente.\n\nNenhum? Tudo bem. Os jogos são completos sem eles.
+Add it to its game? About 	Adicionar ao jogo dele? Cerca de 
+Add them to their games? About 	Adicionar aos jogos deles? Cerca de 
+, and your files are only read.	, e seus arquivos são apenas lidos.
+Connect a controller, or turn on touch controls in Settings > In game.	Conecte um controle ou ative os controles por toque em Configurações > No jogo.
+Touch controls	Controles por toque
+Play with the screen: layout, opacity and sensitivity	Jogue pela tela: disposição, opacidade e sensibilidade
+Reset	Redefinir
+Drag a control; use - / + to resize it.	Arraste um botão; use - / + para mudar o tamanho.
+To use touch controls, turn off split-screen and restart the game.	Para usar os controles por toque, desative a tela dividida e reinicie o jogo.
+Auto hides them on devices with their own controls. A controller hides them; a touch brings them back.	Auto os oculta em dispositivos com controles próprios. Um controle os oculta; um toque os traz de volta.
+Touch plays as player 1. For split-screen, turn touch controls off before you start.	O toque joga como jogador 1. Para tela dividida, desative os controles por toque antes de começar.
+Touch opacity	Opacidade dos controles
+Control size	Tamanho dos botões
+Look sensitivity	Sensibilidade da câmera
+Left-handed layout	Disposição para canhotos
+Swap the two sides	Troca os dois lados
+Aim	Mirar
+Tap to turn aim on and off, or hold it	Toque para ligar e desligar a mira, ou segure
+Tap	Tocar
+Hold	Segurar
+Run	Correr
+Hold to run, or tap twice to keep running	Segure para correr, ou toque duas vezes para continuar correndo
+Double tap	Toque duplo
+Fade when idle	Esmaecer sem uso
+The controls fade after four seconds without a touch	Os botões esmaecem após quatro segundos sem toque
+Vibrate on press	Vibrar ao pressionar
+A short tick when you press a button	Uma vibração curta ao pressionar um botão
+The stick appears under your left thumb. Drag the right side to look. Flick the weapons button to change weapon. Tap the stick twice to click it.	O analógico aparece sob o seu polegar esquerdo. Arraste no lado direito para olhar. Deslize a partir do botão de armas para trocar de arma. Toque duas vezes no analógico para pressioná-lo.
+In menus, the stick moves, A chooses and B goes back. The tags on the top edge are the session panel, Pause and Scores.	Nos menus, o analógico move, A escolhe e B volta. As abas na borda superior são o painel, Pausa e Placar.
+Edit touch layout	Editar disposição do toque
+To move or resize the controls, open the session panel while playing.	Para mover ou redimensionar os botões, abra o painel durante o jogo.
+Frame rate	Taxa de quadros
+How solid the controls look over the game	O quanto os controles aparecem sobre o jogo
+Bigger is easier to hit; smaller shows more of the game	Maiores são mais fáceis de acertar; menores mostram mais do jogo
+How far the view turns as you drag	O quanto a visão gira ao arrastar
+How it plays	Como se joga
+Reset?	Redefinir?
+Your screen is set to 60 Hz in the device's settings. Switch it to 120 Hz there, or 40 will look uneven.	Sua tela está em 60 Hz nas configurações do aparelho. Mude para 120 Hz lá, ou 40 ficará irregular.
+Horde bot teammates	Bots aliados na Horda
+Fills your Horde squad to five with the game's own bots, on your team. They fight, and the wave goes on while any of them lives. Used from the next start	Completa seu esquadrão da Horda até cinco com os bots do próprio jogo, no seu time. Eles lutam, e a onda continua enquanto algum deles viver. Vale a partir do próximo início
+Fill the Squad	Complete o esquadrão
+Turn on Horde bot teammates	Ativar bots aliados na Horda
+New, and only in Emergence Native: bot teammates in Horde. The original games never had them. Gears of War 2 and 3 can now fill your squad to five with the games' own bots, fighting on your team.\n\nSwitch it on here, or any time on a game's Details page.	Novo, e só no Emergence Native: bots aliados na Horda. Os jogos originais nunca tiveram isso. Gears of War 2 e 3 agora podem completar seu esquadrão até cinco com os bots dos próprios jogos, lutando no seu time.\n\nAtive aqui, ou a qualquer momento na página Detalhes de um jogo.
+Stick	Analógico
+Swipe	Deslizar
+Stick: push your right thumb the way you want to turn, and hold to keep turning. Swipe: the view follows your thumb as it moves	Analógico: empurre o polegar direito para onde quer virar e segure para continuar virando. Deslizar: a visão acompanha o polegar enquanto ele se move
+Higher turns faster for the same thumb movement	Mais alto vira mais rápido com o mesmo movimento do polegar
+A stick appears under each thumb: left to move, right to look. Flick the weapons button to change weapon. Tap the left stick twice to click it.	Um analógico aparece sob cada polegar: o esquerdo para mover, o direito para olhar. Deslize o botão de armas para trocar de arma. Toque duas vezes no analógico esquerdo para clicá-lo.
+In menus only the stick, A, B, X and Y show: the stick moves, A chooses and B goes back. The tags on the top edge are the session panel, Pause and Scores.	Nos menus só aparecem o analógico, A, B, X e Y: o analógico move, A escolhe e B volta. As abas na borda superior são o painel da sessão, Pausa e Placar.
+40 is the recommended step up: smoother, more battery, and it needs a 120 Hz screen. 60 is experimental and demanding: only the strongest chips hold it, and the device runs hot. Go back to 30 if anything moves at the wrong speed. Used from the next start	40 é o passo recomendado: mais fluido, mais bateria, e precisa de uma tela de 120 Hz. 60 é experimental e exigente: só os chips mais fortes seguram, e o aparelho esquenta. Volte para 30 se algo se mover na velocidade errada. Vale a partir do próximo início
+Touch controls: play without a controller. A stick under each thumb, a smaller set in menus, and they leave the picture in cutscenes. Settings > In game > Touch controls.	Controles por toque: jogue sem controle. Um analógico sob cada polegar, um conjunto menor nos menus, e eles somem da tela nas cenas. Configurações > No jogo > Controles por toque.
+New, and only in Emergence Native: bot teammates in Horde for Gears of War 2 and 3. Switch it on from a game's Details page.	Novo, e só no Emergence Native: bots aliados na Horda em Gears of War 2 e 3. Ative na página Detalhes de um jogo.
+New frame rates for Gears of War 2 and 3 in Settings > Picture: 40 is the recommended step up, 60 is experimental and demanding.	Novas taxas de quadros para Gears of War 2 e 3 em Configurações > Imagem: 40 é o passo recomendado, 60 é experimental e exigente.
+Every game uses much less memory at start, which fixes crashes some devices had within minutes of starting.	Todos os jogos usam muito menos memória ao iniciar, o que corrige falhas que alguns aparelhos tinham poucos minutos após começar.
+More shaders are prepared ahead from players' own play, so fewer stutters the first time you see something. Each game prepares them once after this update.	Mais shaders são preparados com antecedência a partir das partidas dos jogadores, então há menos travadinhas na primeira vez que você vê algo. Cada jogo os prepara uma vez após esta atualização.
+Save backups to a memory card no longer stop working on some devices.	Os backups de saves em um cartão de memória não param mais de funcionar em alguns aparelhos.
+Our own driver for this chip, Hollow, is an experimental choice under Settings > Graphics driver.	Nosso próprio driver para este chip, Hollow, é uma opção experimental em Configurações > Driver gráfico.
+by {0}, built from {1}	de {0}, criado a partir de {1}
+by {0}, from the author's own release	de {0}, direto do lançamento do autor
+A recommended driver for this chip is ready: {0}, by {1}. It is not ours: it is downloaded from its author's own release and checked by us before it is used.	Um driver recomendado para este chip está pronto: {0}, de {1}. Ele não é nosso: é baixado do lançamento do próprio autor e verificado por nós antes de ser usado.
+Get {0}	Obter {0}
+Use {0} now?	Usar {0} agora?
+It is downloaded and ready. Your games still start with the driver you chose: {0}.	Ele está baixado e pronto. Seus jogos ainda iniciam com o driver que você escolheu: {0}.
+Keep my choice	Manter minha escolha
+Use it	Usar
+Recommended for your chip, by {0}	Recomendado para seu chip, de {0}
+All drivers	Todos os drivers
+Every driver for your chip, and this device's own	Todos os drivers para seu chip e o próprio deste dispositivo
+Experimental	Experimental
+The driver built into your device	O driver que vem no seu dispositivo
+Other drivers for your chip	Outros drivers para seu chip
+Bot	Bot
+Your Horde squad: you and four bot teammates	Seu esquadrão da Horda: você e quatro bots aliados
+Hold one you ticked yourself to untick it.	Segure um que você mesmo marcou para desmarcá-lo.
+Swipe to move  ·  Tap to choose	Deslize para mover  ·  Toque para escolher
+In menus the whole screen is the control: swipe to move, tap to choose. B, X and Y sit on the right edge, the bumpers and triggers along the top. The tags on the top edge are the session panel, Pause and Scores.	Nos menus a tela inteira é o controle: deslize para mover, toque para escolher. B, X e Y ficam na borda direita, os botões superiores e gatilhos no topo. As abas na borda superior são o painel da sessão, Pausa e Placar.
+Added DLC support: the All Fronts Collection for Gears of War 2, and RAAM's Shadow, Horde Command Pack, Versus Booster, Fenix Rising and Forces of Nature for Gears of War 3.	Suporte a DLC adicionado: All Fronts Collection para Gears of War 2, e RAAM's Shadow, Horde Command Pack, Versus Booster, Fenix Rising e Forces of Nature para Gears of War 3.
+Your DLC files are found on your storage by themselves and added in one press.	Seus arquivos de DLC são encontrados sozinhos no seu armazenamento e adicionados com um toque.
+by {0}	por {0}
+for Adreno {0}	para Adreno {0}
+by Oxide Shift  ·  for Adreno 6xx and 7xx  ·  tuned for these games; some fixes need it	por Oxide Shift  ·  para Adreno 6xx e 7xx  ·  ajustado para estes jogos; algumas correções precisam dele
+You are on the recommended driver for this chip: {0}, by {1}.	Você está no driver recomendado para este chip: {0}, por {1}.
+Look style	Modo de olhar
+Japan	Japão
+Europe	Europa
+Germany	Alemanha
+Italy	Itália
+Spain	Espanha
+USA	EUA
+Australia	Austrália
+France	França
+World	Mundial
+Europe, Australia (Rev 1)	Europa, Austrália (Rev 1)
+Europe (English, Russian)	Europa (inglês, russo)

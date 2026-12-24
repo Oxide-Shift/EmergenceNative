@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include <rex/perf/frame_events.h>
 #include <rex/ppc/hook.h>
 
 REX_EXTERN(__imp__sub_828B81F0);
@@ -44,6 +45,11 @@ REX_HOOK_RAW(sub_828B81F0) {
 }
 
 REX_HOOK_RAW(sub_8249FAA8) {
+#ifdef REX_PERF_MAP_LOAD_STARTING
+  // SDK 0211 (gpu.vulkan.map_release): every map load, so the pipeline cache can let go of what
+  // only earlier maps drew with.
+  rex::perf::MapLoadStarting();
+#endif
   const uint32_t error_string = ctx.r6.u32;  // FString*: data, count, capacity (big-endian)
   const bool from_game_load_map = t_gear_load_map_depth > 0;
   __imp__sub_8249FAA8(ctx, base);

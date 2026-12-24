@@ -5,7 +5,8 @@
 // the next start, before the game runs. A game pack may carry a list recorded on other devices
 // (files shaders/<title>.xsh and shaders/<title>.fbo.vk.xpso in the pack folder): before the game
 // starts, the records the device does not have yet are appended to its files, so play does not
-// stop to compile them. Nothing is removed and the device's own records stay first.
+// stop to compile them. The device's own records stay first. The one thing removed is a combination
+// whose shader code the device does not have (dropDead): it could never be compiled.
 //
 // File layout (rexglue SDK, vulkan/pipeline_cache.cpp):
 //   .xsh   8 bytes header, then per shader: u64 hash, u32 (low 31 bits = length in 32-bit words),
@@ -50,6 +51,8 @@ final class ShaderSeed {
             done.append(", ");
             String xpso = titleId + ".fbo.vk.xpso";
             done.append(mergePipelines(new File(from, xpso), new File(to, xpso)));
+            done.append(", ");
+            done.append(dropDead(new File(to, titleId + ".xsh"), new File(to, xpso)));
             done.append(", ");
             done.append(copyEarlyList(new File(from, titleId + ".early.list"), new File(to, titleId + ".early.list")));
         } catch (IOException | RuntimeException e) {
@@ -148,6 +151,81 @@ final class ShaderSeed {
         }
         appendAt(own, end, extra);
         return "combinations: " + count + " new";
+    }
+
+    // After the pack's shaders are in: combinations in the device's own list whose vertex or pixel shader has no
+    // code in its .xsh are taken out. They can never be built (the engine logs "pixel_shader_not_found" for each at
+    // every start and skips it); they come from older lists, and the engine's write thread can leave one when it is
+    // killed between a combination and its shader. Should the game use that pair again, the engine records it again.
+    //
+    // A record is PipelineStoredDescription, packed, little-endian (SDK vulkan/pipeline_cache.h, description version
+    // 0x20260228): u64 description hash at 0, u64 vertex shader hash at 8, u64 its modification at 16, u64 pixel
+    // shader hash at 24 (0 = none), the rest state. tools/gow1_shader_seed.py merge drops by the same two fields.
+    //
+    // Only files that are exactly what is known here are touched: both magics and versions, a whole number of
+    // records, shader code that reads cleanly to its last byte, sizes that fit in memory. Anything else is left as it
+    // is and said in the log line. The cleaned list goes to a temporary file beside it and replaces the original by
+    // rename, and only when something was dropped.
+    private static final byte[] XSH_KNOWN = {'X', 'E', 'S', 'H', 0x20, 0x26, 0x10, 0x17};
+    private static final byte[] XPSO_KNOWN = {'X', 'E', 'P', 'S', 0, 0, 0, 0, 0x20, 0x26, 0x02, 0x28};
+    private static final int XPSO_VERTEX_HASH = 8, XPSO_PIXEL_HASH = 24;
+    private static final long XSH_MOST = 256L << 20, XPSO_MOST = 64L << 20;
+
+    static String dropDead(File xsh, File xpso) {
+        if (!xsh.isFile() || !xpso.isFile()) {
+            return "dead combinations: nothing to check";
+        }
+        if (xsh.length() > XSH_MOST || xpso.length() > XPSO_MOST) {
+            return "dead combinations: files too large, left alone";
+        }
+        File tmp = new File(xpso.getParentFile(), xpso.getName() + ".tmp");
+        try {
+            byte[] code = Files.readAllBytes(xsh.toPath());
+            if (code.length < XSH_HEADER || !Arrays.equals(Arrays.copyOf(code, XSH_HEADER), XSH_KNOWN)) {
+                return "dead combinations: shaders of another version, left alone";
+            }
+            HashSet<Long> known = new HashSet<Long>();
+            if (walkShaders(code, known, null) != code.length) {
+                return "dead combinations: shader file ends mid-record, left alone";
+            }
+            code = null;
+            byte[] have = Files.readAllBytes(xpso.toPath());
+            if (have.length < XPSO_HEADER || !Arrays.equals(Arrays.copyOf(have, XPSO_HEADER), XPSO_KNOWN)) {
+                return "dead combinations: list of another version, left alone";
+            }
+            if ((have.length - XPSO_HEADER) % XPSO_RECORD != 0) {
+                return "dead combinations: list ends mid-record, left alone";
+            }
+            int total = (have.length - XPSO_HEADER) / XPSO_RECORD;
+            ByteBuffer b = ByteBuffer.wrap(have).order(ByteOrder.LITTLE_ENDIAN);
+            ByteBuffer keep = ByteBuffer.allocate(have.length);
+            keep.put(have, 0, XPSO_HEADER);
+            int dropped = 0;
+            for (int pos = XPSO_HEADER; pos < have.length; pos += XPSO_RECORD) {
+                long vertex = b.getLong(pos + XPSO_VERTEX_HASH), pixel = b.getLong(pos + XPSO_PIXEL_HASH);
+                if (known.contains(vertex) && (pixel == 0 || known.contains(pixel))) {
+                    keep.put(have, pos, XPSO_RECORD);
+                } else {
+                    ++dropped;
+                }
+            }
+            if (dropped == 0) {
+                return "dead combinations: none of " + total;
+            }
+            if (keep.position() != XPSO_HEADER + (total - dropped) * XPSO_RECORD) {
+                return "dead combinations: count does not add up, left alone";
+            }
+            try (RandomAccessFile f = new RandomAccessFile(tmp, "rw")) {
+                f.setLength(0);
+                f.write(keep.array(), 0, keep.position());
+                f.getFD().sync();
+            }
+            Files.move(tmp.toPath(), xpso.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            return "dead combinations: dropped " + dropped + " of " + total;
+        } catch (IOException | RuntimeException | OutOfMemoryError e) {
+            tmp.delete();
+            return "dead combinations: left alone (" + e + ")";
+        }
     }
 
     // The whole-game shader list the engine compiles once at start-up (SDK 0081 "bake"; <title>.early.list, Gears 3's

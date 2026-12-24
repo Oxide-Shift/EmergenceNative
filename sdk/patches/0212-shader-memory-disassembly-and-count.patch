@@ -1,0 +1,228 @@
+Subject: Shader memory: the ucode disassembly is kept only for a dump, and one log line counts what is held
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-23. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Player reports (runtime 202612152330, all three titles, stock and custom drivers) show
+ Android's allocator (Scudo) running out of its fixed per-size-class regions (256 MiB each) for
+ the 64-160 KiB classes within seconds of start, during the start-up translation of stored
+ shaders; once full, each such allocation becomes its own mapping, and one Gears 3 session died
+ in the driver with "internal map failure" at the process's mapping limit while 7 GB was free.
+ Shader::AnalyzeUcode kept the whole microcode disassembly text of every shader for the run,
+ though only DumpUcode reads it: it is now kept only when shader dumping is on. New
+ NoteShaderMemory/ShaderMemorySummary count what is held (ucode disassembly, translated code,
+ module code) and how much of it is in blocks over 32 KiB (Scudo's 64 KiB and larger classes):
+ relaxed atomic adds where those are made and let go of, and one "EN shader memory held: ..."
+ line after the start-up translation, after the start-up pipelines and after the early bake.
+ Translation::SetTranslatedBinary keeps the count right. PC, Gears 3, seed-20261223-players at
+ start: 15,759 variants; disassembly held 59,576 KiB before (all under 32 KiB), 0 now.
+diff --git a/src/gpu/xenos/pipeline/shader/shader.cpp b/src/gpu/xenos/pipeline/shader/shader.cpp
+index b171909..5ccc79f 100644
+--- a/src/gpu/xenos/pipeline/shader/shader.cpp
++++ b/src/gpu/xenos/pipeline/shader/shader.cpp
+@@ -9,6 +9,7 @@
+  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
+  */
+ 
++#include <atomic>
+ #include <cinttypes>
+ #include <cstring>
+ #include <utility>
+@@ -36,7 +37,54 @@ Shader::Shader(xenos::ShaderType shader_type, u64 ucode_hash, const u32* ucode_d
+   }
+ }
+ 
+-Shader::~Shader() = default;
++namespace {
++struct ShaderMemoryCounter {
++  std::atomic<u64> count{0}, bytes{0}, large_count{0}, large_bytes{0};
++};
++ShaderMemoryCounter shader_memory[3];
++constexpr size_t kShaderMemoryLarge = 32 * 1024;  // larger blocks go to Scudo's 64 KiB+ classes
++}  // namespace
++
++void NoteShaderMemory(ShaderMemoryKind kind, size_t bytes, bool kept) {
++  if (!bytes) {
++    return;
++  }
++  ShaderMemoryCounter& counter = shader_memory[static_cast<size_t>(kind)];
++  const u64 count = kept ? 1 : ~u64(0), size = kept ? u64(bytes) : u64(0) - bytes;
++  counter.count.fetch_add(count, std::memory_order_relaxed);
++  counter.bytes.fetch_add(size, std::memory_order_relaxed);
++  if (bytes > kShaderMemoryLarge) {
++    counter.large_count.fetch_add(count, std::memory_order_relaxed);
++    counter.large_bytes.fetch_add(size, std::memory_order_relaxed);
++  }
++}
++
++std::string ShaderMemorySummary() {
++  static const char* const kNames[] = {"ucode disassembly", "translated code",
++                                       "module code (the driver keeps its own copy)"};
++  std::string out = "EN shader memory held:";
++  for (size_t i = 0; i < 3; ++i) {
++    const ShaderMemoryCounter& c = shader_memory[i];
++    out += std::format("{} {} {} ({} KiB, {} over 32 KiB: {} KiB)", i ? ";" : "", kNames[i],
++                       c.count.load(std::memory_order_relaxed),
++                       c.bytes.load(std::memory_order_relaxed) >> 10,
++                       c.large_count.load(std::memory_order_relaxed),
++                       c.large_bytes.load(std::memory_order_relaxed) >> 10);
++  }
++  return out;
++}
++
++void Shader::Translation::SetTranslatedBinary(std::vector<u8> binary) {
++  NoteShaderMemory(ShaderMemoryKind::kTranslatedCode, translated_binary_.capacity(), false);
++  translated_binary_ = std::move(binary);
++  NoteShaderMemory(ShaderMemoryKind::kTranslatedCode, translated_binary_.capacity(), true);
++}
++
++Shader::~Shader() {
++  if (!ucode_disassembly_.empty()) {  // only a kept one was counted (AnalyzeUcode)
++    NoteShaderMemory(ShaderMemoryKind::kDisassembly, ucode_disassembly_.capacity(), false);
++  }
++}
+ 
+ std::pair<std::filesystem::path, std::filesystem::path> Shader::Translation::DumpTranslation(
+     const std::filesystem::path& base_path, const char* path_label) const {
+diff --git a/src/gpu/xenos/pipeline/shader/shader.h b/src/gpu/xenos/pipeline/shader/shader.h
+index 30b0979..0ca3e42 100644
+--- a/src/gpu/xenos/pipeline/shader/shader.h
++++ b/src/gpu/xenos/pipeline/shader/shader.h
+@@ -495,6 +495,18 @@ void ParseTextureFetchInstruction(const xenos::ucode::TextureFetchInstruction& o
+ void ParseAluInstruction(const xenos::ucode::AluInstruction& op, xenos::ShaderType shader_type,
+                          ParsedALUInstruction& instr);
+ 
++/**
++ * EN: what shader storage is held in memory, for one log line at start-up. On Android the
++ * allocator (Scudo) gives each block size class a fixed region; blocks over 32 KiB go to the
++ * 64-256 KiB classes, whose regions filled up with these when thousands of stored shaders were
++ * translated at start (player reports, runtime 202612152330).
++ */
++enum class ShaderMemoryKind { kDisassembly, kTranslatedCode, kModuleCode };
++/** Records a block of `bytes` being kept (`kept` true) or let go. Counters only. */
++REX_GPU_XENOS_API void NoteShaderMemory(ShaderMemoryKind kind, size_t bytes, bool kept);
++/** One line: count and bytes of each kind held now, and of those over 32 KiB. */
++REX_GPU_XENOS_API std::string ShaderMemorySummary();
++
+ class REX_GPU_XENOS_API Shader : public rex::NonCopyable {
+  public:
+   /**
+@@ -616,7 +628,7 @@ class REX_GPU_XENOS_API Shader : public rex::NonCopyable {
+   class REX_GPU_XENOS_API Translation {
+    public:
+     Translation(Shader& shader, u64 modification) : shader_(shader), modification_(modification) {}
+-    virtual ~Translation() {}
++    virtual ~Translation() { SetTranslatedBinary({}); }
+ 
+     Shader& GetShader() const { return shader_; }
+ 
+@@ -651,6 +663,9 @@ class REX_GPU_XENOS_API Shader : public rex::NonCopyable {
+     friend class Shader;
+     friend class ShaderTranslator;
+ 
++    /** Replaces the translated code, keeping the memory counters (NoteShaderMemory) right. */
++    void SetTranslatedBinary(std::vector<u8> binary);
++
+     Shader& shader_;
+     u64 modification_;
+ 
+diff --git a/src/gpu/xenos/pipeline/shader/translator.cpp b/src/gpu/xenos/pipeline/shader/translator.cpp
+index d7dc623..af05b08 100644
+--- a/src/gpu/xenos/pipeline/shader/translator.cpp
++++ b/src/gpu/xenos/pipeline/shader/translator.cpp
+@@ -173,7 +173,12 @@ void Shader::AnalyzeUcode(string::StringBuffer& ucode_disasm_buffer, const std::
+       }
+     }
+   }
+-  ucode_disassembly_ = ucode_disasm_buffer.ToString();
++  // EN: kept only for a dump (DumpUcode); otherwise every analyzed shader held tens of KiB of
++  // text for the whole run (see NoteShaderMemory).
++  if (!dump_path.empty()) {
++    ucode_disassembly_ = ucode_disasm_buffer.ToString();
++    NoteShaderMemory(ShaderMemoryKind::kDisassembly, ucode_disassembly_.capacity(), true);
++  }
+ 
+   if (constant_register_map_.float_dynamic_addressing) {
+     constant_register_map_.float_count = 256;
+@@ -613,7 +618,7 @@ bool ShaderTranslator::TranslateAnalyzedShader(Shader::Translation& translation)
+   }
+ 
+   translation.errors_ = std::move(errors_);
+-  translation.translated_binary_ = CompleteTranslation();
++  translation.SetTranslatedBinary(CompleteTranslation());
+   translation.is_translated_ = true;
+ 
+   bool is_valid = true;
+diff --git a/src/gpu/xenos/pipeline/shader/translator.h b/src/gpu/xenos/pipeline/shader/translator.h
+index 0dd1325..3a0ccfa 100644
+--- a/src/gpu/xenos/pipeline/shader/translator.h
++++ b/src/gpu/xenos/pipeline/shader/translator.h
+@@ -89,7 +89,7 @@ class REX_GPU_XENOS_API ShaderTranslator : public rex::NonCopyable {
+   static void CopyTranslationResult(Shader::Translation& destination,
+                                     const Shader::Translation& source) {
+     destination.errors_ = source.errors_;
+-    destination.translated_binary_ = source.translated_binary_;
++    destination.SetTranslatedBinary(source.translated_binary_);
+     destination.is_translated_ = source.is_translated_;
+     destination.is_valid_ = source.is_valid_;
+   }
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index 98d449f..ca3126c 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -651,6 +651,7 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+               std::chrono::duration_cast<std::chrono::milliseconds>(
+                   std::chrono::steady_clock::now() - startup_begin)
+                   .count());
++  REXGPU_INFO("{}", ShaderMemorySummary());
+ 
+   std::vector<PipelineCreationArguments> pipeline_creations;
+   pipeline_creations.reserve(pipeline_stored_descriptions.size());
+@@ -787,6 +788,7 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() -
+                                                               startup_begin)
+             .count());
++    REXGPU_INFO("{}", ShaderMemorySummary());
+     SaveDriverPipelineCache();
+     {
+       std::lock_guard<std::mutex> lock(creation_request_lock_);
+@@ -4914,6 +4916,7 @@ void VulkanPipelineCache::EarlyThread() {
+         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() -
+                                                               bake_start)
+             .count());
++    REXGPU_INFO("{}", ShaderMemorySummary());
+     if (early_bake_background_) {
+       // Nobody waits for it: save the driver's cache and mark the list as baked here, unless
+       // the title is closing (then the next start bakes again, mostly from the cache).
+diff --git a/src/gpu/xenos/vulkan/shader.cpp b/src/gpu/xenos/vulkan/shader.cpp
+index 95c4a90..d68e471 100644
+--- a/src/gpu/xenos/vulkan/shader.cpp
++++ b/src/gpu/xenos/vulkan/shader.cpp
+@@ -24,6 +24,7 @@ VulkanShader::VulkanTranslation::~VulkanTranslation() {
+         static_cast<const VulkanShader&>(GetShader()).vulkan_device_;
+     vulkan_device->GetFunctions().vkDestroyShaderModule(vulkan_device->GetDevice(), shader_module_,
+                                                         nullptr);
++    NoteShaderMemory(ShaderMemoryKind::kModuleCode, module_code_bytes_, false);
+   }
+ }
+ 
+@@ -52,6 +53,8 @@ VkShaderModule VulkanShader::VulkanTranslation::GetOrCreateShaderModule() {
+     Invalidate();
+     return VK_NULL_HANDLE;
+   }
++  module_code_bytes_ = shader_module_create_info.codeSize;
++  NoteShaderMemory(ShaderMemoryKind::kModuleCode, module_code_bytes_, true);
+   return shader_module_;
+ }
+ 
+diff --git a/src/gpu/xenos/vulkan/shader.h b/src/gpu/xenos/vulkan/shader.h
+index 45e9187..57ffec9 100644
+--- a/src/gpu/xenos/vulkan/shader.h
++++ b/src/gpu/xenos/vulkan/shader.h
+@@ -32,6 +32,7 @@ class VulkanShader : public SPIRVShader {
+ 
+    private:
+     VkShaderModule shader_module_ = VK_NULL_HANDLE;
++    size_t module_code_bytes_ = 0;  // for NoteShaderMemory
+   };
+ 
+   explicit VulkanShader(const gpu::vulkan::VulkanDevice* vulkan_device,

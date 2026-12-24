@@ -22,7 +22,7 @@ import java.util.Locale;
  *   - disc images (.iso), told apart by the size of the game's executable inside (DiscImage.xexSize, by name),
  *   - extracted disc folders (a default.xex of one of the four exact sizes),
  *   - title updates (the exact size and name each game wants; the fingerprint is checked when it is used),
- *   - RAAM's Shadow (an Xbox content package whose header carries its content id),
+ *   - add-ons: RAAM's Shadow and the map packs (Xbox content packages, told by the content id in their header),
  *   - any of these inside a .zip or .7z (Archive): unpacked into the games' storage when used (unpack), then deleted.
  *     A disc image in an archive is told by its name (the install checks the game's executable anyway); a .rar is
  *     only noted (rars), since it cannot be read here.
@@ -31,7 +31,7 @@ import java.util.Locale;
 final class Finder {
     private Finder() {}
 
-    static final int DISC = 0, FOLDER = 1, TU = 2, RAAM = 3;
+    static final int DISC = 0, FOLDER = 1, TU = 2, RAAM = 3, ADDON = 4;
 
     static final class Found {
         final Games.Game game;
@@ -46,8 +46,14 @@ final class Finder {
          * for. Null when it cannot be read before unpacking (a disc image inside an archive).
          */
         final String media;
+        /** Which add-on this is (Addons.Addon.id), for RAAM and ADDON; else null. */
+        final String addon;
         Found(Games.Game game, int kind, File file, String where, long size, String entry, String media) {
+            this(game, kind, file, where, size, entry, media, null);
+        }
+        Found(Games.Game game, int kind, File file, String where, long size, String entry, String media, String addon) {
             this.game = game; this.kind = kind; this.file = file; this.where = where; this.size = size; this.entry = entry; this.media = media;
+            this.addon = addon;
         }
         /** A release known not to work yet (Pressings), found so the player can be told instead of left wondering. */
         boolean unsupported() {
@@ -59,7 +65,7 @@ final class Finder {
         String version() {
             if (media != null) return Pressings.label(game, media);
             String r = archived() ? Pressings.regionInName(entry + " " + file.getName()) : null;
-            return r != null ? T.t(r) : null;
+            return r != null ? Pressings.regionName(r) : null;
         }
         /** The file itself (an archive's, when it is inside one: see unpack). */
         android.net.Uri uri() { return android.net.Uri.fromFile(file); }
@@ -97,6 +103,20 @@ final class Finder {
         return out;
     }
 
+    /** Copies of one add-on of a game (RAAM's Shadow, a map pack), best place first. */
+    static List<Found> found(Games.Game g, String addon) {
+        ArrayList<Found> out = new ArrayList<>();
+        for (Found f : found()) if (f.game == g && addon.equals(f.addon)) out.add(f);
+        return out;
+    }
+
+    /** Every add-on copy found for a game, one per add-on (the best placed), in the order the game lists them. */
+    static List<Found> addons(Games.Game g) {
+        ArrayList<Found> out = new ArrayList<>();
+        for (Addons.Addon a : Addons.list(g)) { List<Found> f = found(g, a.id); if (!f.isEmpty()) out.add(f.get(0)); }
+        return out;
+    }
+
     static boolean looked() { return last != null; }
     static boolean scanning() { return scanning; }
 
@@ -113,7 +133,7 @@ final class Finder {
                         last = look(app);
                         // What was found, by kind only (no names or places): for "Report a problem".
                         StringBuilder s = new StringBuilder();
-                        for (Found f : last) s.append(f.game.id).append(' ').append(new String[]{"disc", "folder", "tu", "raam"}[f.kind])
+                        for (Found f : last) s.append(f.game.id).append(' ').append(new String[]{"disc", "folder", "tu", "raam", "addon"}[f.kind]).append(f.kind == ADDON ? ":" + f.addon : "")
                                 .append(f.archived() ? (f.file.getName().toLowerCase(Locale.ROOT).endsWith(".7z") ? "(7z)" : "(zip)") : "")
                                 .append(f.media != null ? " " + f.media : "").append(f.unsupported() ? " unsupported" : "").append(", ");
                         Journal.note("file finder", last.size() + " found: " + s + rars.size() + " rar");
@@ -181,7 +201,7 @@ final class Finder {
             }
             long size = f.length();
             String low = n.toLowerCase(Locale.ROOT);
-            if (Archive.named(low) && size > (1L << 20)) {
+            if (Archive.named(low) && size > ADDON_MIN) {
                 inside(f, where, out);
             } else if (Archive.rar(low) && size > (500L << 20)) {
                 seenRars.add(f);
@@ -194,6 +214,7 @@ final class Finder {
                         null, Pressings.mediaOfXex(head(f, HEAD_XEX))));
             } else if (size > (3L << 20) / 2 && size < (8L << 20)) {
                 String sha = null;
+                boolean update = false;
                 for (String id : IDS) {
                     Games.Game g = Games.byId(id);
                     Install.TitleUpdate tu = Install.titleUpdate(g);
@@ -202,17 +223,39 @@ final class Finder {
                     // installs, by its fingerprint, counts.
                     if (tu == null || size != tu.bytes) continue;
                     if (sha == null) sha = sha256(f);
-                    if (tu.fileFor(sha) != null) out.add(new Found(g, TU, f, where, size, null, Pressings.mediaOfPackage(head(f, HEAD_TU))));
+                    if (tu.fileFor(sha) != null) { out.add(new Found(g, TU, f, where, size, null, Pressings.mediaOfPackage(head(f, HEAD_TU)))); update = true; }
                 }
+                if (!update && packageName(low)) addon(head(f, ZipPackage.HEAD), f, where, size, null, out);
             } else if (size > (1L << 30) && raam(f)) {
-                out.add(new Found(Games.byId("gow3"), RAAM, f, where, size, null, null));
+                out.add(new Found(Games.byId("gow3"), RAAM, f, where, size, null, null, "raam"));
+            } else if (size > ADDON_MIN && packageName(low)) {
+                addon(head(f, ZipPackage.HEAD), f, where, size, null, out);
             }
         }
     }
 
-    /** What a .zip or .7z holds: disc images, game folders, title updates, RAAM's Shadow. */
+    /** The smallest add-on package there is (a key for content already on the disc) is a little over 1 MB. */
+    private static final long ADDON_MIN = 256L << 10;
+
+    /**
+     * A name a content package may have. They come without an ending (forty-two hex digits, or whatever the player
+     * renamed them to), so only such files have their header read: a card full of ROMs and videos is not opened file by file.
+     */
+    static boolean packageName(String lowLeaf) {
+        return lowLeaf.indexOf('.') < 0 || lowLeaf.endsWith(".bin") || lowLeaf.endsWith(".live") || lowLeaf.endsWith(".pirs") || lowLeaf.endsWith(".dlc");
+    }
+
+    /** Adds the add-on a package header belongs to, when it is one a game lists (RAAM's Shadow is found by its own rule). */
+    private static void addon(byte[] header, File f, String where, long size, String entry, List<Found> out) {
+        Addons.Hit h = Addons.byHeader(header);
+        if (h == null) return;
+        out.add(new Found(h.game, h.addon.id.equals("raam") ? RAAM : ADDON, f, where, size, entry, null, h.addon.id));
+    }
+
+    /** What a .zip or .7z holds: disc images, game folders, title updates, add-ons. */
     private static void inside(File f, String where, List<Found> out) {
         if (Archive.tooBig(f)) { Journal.note("file finder", "skipped " + f.getName() + ": too many files inside to be a game"); return; }
+        if (!Archive.worthOpening(f)) return;   // nothing a Gears game could be in it: not opened at all
         try (Archive z = Archive.open(f)) {
             for (Archive.Entry e : z.entries) {
                 if (--budget <= 0) return;
@@ -230,15 +273,21 @@ final class Finder {
                     // reading through a whole disc image first, so only zips and small archives are looked into.
                     if (!z.randomAccess() && f.length() > (1L << 30)) continue;
                     String sha = null;
+                    boolean update = false;
                     for (String id : IDS) {
                         Games.Game g = Games.byId(id);
                         Install.TitleUpdate tu = Install.titleUpdate(g);
                         if (tu == null || e.size != tu.bytes) continue;
                         if (sha == null) sha = z.sha256(e);
-                        if (tu.fileFor(sha) != null) out.add(new Found(g, TU, f, where, e.size, e.name, Pressings.mediaOfPackage(z.head(e, HEAD_TU))));
+                        if (tu.fileFor(sha) != null) { out.add(new Found(g, TU, f, where, e.size, e.name, Pressings.mediaOfPackage(z.head(e, HEAD_TU)))); update = true; }
                     }
+                    if (!update && packageName(leaf)) addon(z.head(e, ZipPackage.HEAD), f, where, e.size, e.name, out);
                 } else if (e.size > (1L << 30) && !leaf.endsWith(".iso")) {
-                    if (isRaam(z.head(e, ZipPackage.HEAD))) out.add(new Found(Games.byId("gow3"), RAAM, f, where, e.size, e.name, null));
+                    if (isRaam(z.head(e, ZipPackage.HEAD))) out.add(new Found(Games.byId("gow3"), RAAM, f, where, e.size, e.name, null, "raam"));
+                } else if (e.size > ADDON_MIN && packageName(leaf)) {
+                    // As for a title update: a big 7z is not read through for the sake of one header.
+                    if (!z.randomAccess() && f.length() > (1L << 30)) continue;
+                    addon(z.head(e, ZipPackage.HEAD), f, where, e.size, e.name, out);
                 }
             }
         } catch (IOException | RuntimeException | LinkageError e) {
@@ -470,7 +519,10 @@ final class Finder {
             case DISC: return T.t("disc image");
             case FOLDER: return T.t("game folder");
             case TU: { Install.TitleUpdate tu = Install.titleUpdate(f.game); return tu == null ? T.t("title update") : tu.name; }
-            default: return "RAAM's Shadow";
+            default: {
+                for (Addons.Addon a : Addons.list(f.game)) if (a.id.equals(f.addon)) return a.title;
+                return "RAAM's Shadow";
+            }
         }
     }
 }

@@ -1,0 +1,254 @@
+Subject: The driver's device allocations from a pool of large mappings (Android)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-19, by the Gears 2 session. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 2 on a Thor (0203 runtime) still died at vm.max_map_count: 0203 dropped the write
+ watches 36 times, then Scudo failed an 88 KB map in the Vulkan pipeline thread. The memory maps
+ in that tombstone and in the earlier Odin 3 one (each cut at 512 KB, about 9,000 of 65,530 areas
+ visible) hold guest memory in only about 15% of the areas; about 80% are [anon:scudo:secondary]
+ blocks of 36 to 82 KB, each with a guard page: tens of thousands of live mid-size blocks, two
+ areas each. The suspect is the driver's objects for the pipeline libraries held (22,700 at the
+ crash). vkCreateDevice and vkDestroyDevice now take allocation callbacks on Android: blocks of
+ 8 KiB to 1 MiB, aligned up to a page, come from 64 MiB anonymous mappings named "en driver pool",
+ rounded to whole pages with a free list per size; the rest goes to posix_memalign and free.
+ Allocations the driver makes with plain malloc (Mesa's ir3 ralloc) are not covered. Each new
+ mapping logs "EN driver pool: N MiB mapped ...; B blocks (M MiB) in use". Test switch:
+ EN_DRIVER_POOL=0 creates the device without callbacks, as before. Other platforms: unchanged.
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_device.cpp b/src/gpu/xenos/host/vulkan/vulkan_device.cpp
+--- a/src/gpu/xenos/host/vulkan/vulkan_device.cpp
++++ b/src/gpu/xenos/host/vulkan/vulkan_device.cpp
+@@ -25,10 +25,215 @@
+ #include "gpu/xenos/host/vulkan/vulkan_objects.h"
+ #include "gpu/xenos/host/vulkan/vulkan_to_string.h"
+ 
++#if defined(__ANDROID__)
++#include <malloc.h>
++#include <sys/mman.h>
++#include <sys/prctl.h>
++#include <cstdint>
++#include <memory>
++#include <mutex>
++#endif
++
+ namespace rex {
+ namespace gpu {
+ namespace vulkan {
+ 
++#if defined(__ANDROID__)
++namespace {
++
++// The driver's own allocations, from a pool of large mappings (Android).
++//
++// Scudo, Android's allocator, gives every block above its small size classes a mapping of its own
++// with a guard page: two memory areas per block. The driver keeps tens of thousands of such
++// blocks alive (its objects for the pipeline libraries we hold), and with the guest memory views
++// the process reached vm.max_map_count (65,530); from then on every new mapping fails, malloc's
++// own included (Gears 2 on a Thor and an Odin 3, 2026-12). Passed to vkCreateDevice, these
++// callbacks take every device-level allocation of the driver: blocks of 8 KiB to 1 MiB with an
++// alignment up to a page come from 64 MiB anonymous mappings ("en driver pool"), rounded to whole
++// pages, one free list per size; the rest goes to posix_memalign and free as before. Freed blocks
++// are kept for reuse by blocks of the same size, never unmapped. EN_DRIVER_POOL=0 turns it off.
++class DriverPool {
++ public:
++  static constexpr size_t kPage = 4096;
++  static constexpr size_t kChunkBytes = size_t(64) << 20;
++  static constexpr size_t kChunkPages = kChunkBytes / kPage;
++  static constexpr size_t kMaxChunks = 64;  // 4 GiB of address space at most
++  static constexpr size_t kMinBytes = 8 * 1024;
++  static constexpr size_t kMaxBytes = size_t(1) << 20;
++  static constexpr size_t kClasses = kMaxBytes / kPage;  // class c holds blocks of c + 1 pages
++
++  void* Allocate(size_t size, size_t alignment) {
++    if (size >= kMinBytes && size <= kMaxBytes && alignment <= kPage) {
++      if (void* block = AllocateBlock(size)) {
++        return block;
++      }
++    }
++    void* p = nullptr;
++    if (posix_memalign(&p, std::max(alignment, sizeof(void*)), size ? size : 1) != 0) {
++      return nullptr;
++    }
++    return p;
++  }
++
++  void Free(void* p) {
++    if (p && !FreeBlock(p)) {
++      free(p);
++    }
++  }
++
++  void* Reallocate(void* old, size_t size, size_t alignment) {
++    if (!old) {
++      return Allocate(size, alignment);
++    }
++    if (!size) {
++      Free(old);
++      return nullptr;
++    }
++    size_t old_bytes = BlockBytes(old);
++    if (old_bytes) {
++      // A pool block keeps its place when the new size rounds to the same number of pages.
++      if (size >= kMinBytes && alignment <= kPage && RoundToPages(size) == old_bytes) {
++        return old;
++      }
++    } else {
++      old_bytes = malloc_usable_size(old);
++    }
++    void* p = Allocate(size, alignment);
++    if (p) {
++      std::memcpy(p, old, std::min(old_bytes, size));
++      Free(old);
++    }
++    return p;
++  }
++
++ private:
++  struct Chunk {
++    uint8_t* base = nullptr;
++    size_t used_pages = 0;
++    uint16_t block_class[kChunkPages] = {};  // at a block's first page: its class + 1
++  };
++
++  static size_t RoundToPages(size_t size) { return (size + kPage - 1) & ~(kPage - 1); }
++
++  Chunk* FindChunk(const void* p) {
++    const uint8_t* b = static_cast<const uint8_t*>(p);
++    for (size_t i = 0; i < chunk_count_; ++i) {
++      if (b >= chunks_[i]->base && b < chunks_[i]->base + kChunkBytes) {
++        return chunks_[i].get();
++      }
++    }
++    return nullptr;
++  }
++
++  void* AllocateBlock(size_t size) {
++    const size_t pages = RoundToPages(size) / kPage;
++    const size_t c = pages - 1;
++    std::lock_guard<std::mutex> lock(mutex_);
++    if (void* block = free_[c]) {
++      free_[c] = *static_cast<void**>(block);
++      ++live_blocks_;
++      live_bytes_ += pages * kPage;
++      return block;
++    }
++    if (!chunk_count_ || chunks_[chunk_count_ - 1]->used_pages + pages > kChunkPages) {
++      if (chunk_count_ == kMaxChunks) {
++        return nullptr;
++      }
++      void* base = mmap(nullptr, kChunkBytes, PROT_READ | PROT_WRITE,
++                        MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
++      if (base == MAP_FAILED) {
++        return nullptr;
++      }
++#if defined(PR_SET_VMA) && defined(PR_SET_VMA_ANON_NAME)
++      prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, base, kChunkBytes, "en driver pool");
++#endif
++      auto chunk = std::make_unique<Chunk>();
++      chunk->base = static_cast<uint8_t*>(base);
++      chunks_[chunk_count_++] = std::move(chunk);
++      REXGPU_INFO(
++          "EN driver pool: {} MiB mapped for the driver's allocations; {} blocks ({} MiB) in use",
++          chunk_count_ * (kChunkBytes >> 20), live_blocks_, live_bytes_ >> 20);
++    }
++    Chunk& chunk = *chunks_[chunk_count_ - 1];
++    void* block = chunk.base + chunk.used_pages * kPage;
++    chunk.block_class[chunk.used_pages] = static_cast<uint16_t>(c + 1);
++    chunk.used_pages += pages;
++    ++live_blocks_;
++    live_bytes_ += pages * kPage;
++    return block;
++  }
++
++  // The size of a pool block, 0 for memory that is not one.
++  size_t BlockBytes(const void* p) {
++    std::lock_guard<std::mutex> lock(mutex_);
++    Chunk* chunk = FindChunk(p);
++    if (!chunk) {
++      return 0;
++    }
++    const size_t page = (static_cast<const uint8_t*>(p) - chunk->base) / kPage;
++    return size_t(chunk->block_class[page]) * kPage;
++  }
++
++  bool FreeBlock(void* p) {
++    std::lock_guard<std::mutex> lock(mutex_);
++    Chunk* chunk = FindChunk(p);
++    if (!chunk) {
++      return false;
++    }
++    const size_t page = (static_cast<uint8_t*>(p) - chunk->base) / kPage;
++    const size_t c = size_t(chunk->block_class[page]) - 1;
++    *static_cast<void**>(p) = free_[c];
++    free_[c] = p;
++    --live_blocks_;
++    live_bytes_ -= (c + 1) * kPage;
++    return true;
++  }
++
++  std::mutex mutex_;
++  std::unique_ptr<Chunk> chunks_[kMaxChunks];
++  size_t chunk_count_ = 0;
++  void* free_[kClasses] = {};
++  size_t live_blocks_ = 0;
++  size_t live_bytes_ = 0;
++};
++
++VKAPI_ATTR void* VKAPI_CALL DriverPoolAllocate(void* user, size_t size, size_t alignment,
++                                               VkSystemAllocationScope) {
++  return static_cast<DriverPool*>(user)->Allocate(size, alignment);
++}
++
++VKAPI_ATTR void* VKAPI_CALL DriverPoolReallocate(void* user, void* original, size_t size,
++                                                 size_t alignment, VkSystemAllocationScope) {
++  return static_cast<DriverPool*>(user)->Reallocate(original, size, alignment);
++}
++
++VKAPI_ATTR void VKAPI_CALL DriverPoolFree(void* user, void* memory) {
++  static_cast<DriverPool*>(user)->Free(memory);
++}
++
++// The same callbacks (or none) for creating and destroying the device: decided once per process.
++const VkAllocationCallbacks* DriverAllocationCallbacks() {
++  static const VkAllocationCallbacks* callbacks = []() -> const VkAllocationCallbacks* {
++    if (const char* want = std::getenv("EN_DRIVER_POOL"); want && std::strcmp(want, "0") == 0) {
++      REXGPU_INFO("EN driver pool: off (EN_DRIVER_POOL=0)");
++      return nullptr;
++    }
++    static DriverPool* pool = new DriverPool();  // lives as long as the process
++    static VkAllocationCallbacks pool_callbacks = {};
++    pool_callbacks.pUserData = pool;
++    pool_callbacks.pfnAllocation = DriverPoolAllocate;
++    pool_callbacks.pfnReallocation = DriverPoolReallocate;
++    pool_callbacks.pfnFree = DriverPoolFree;
++    return &pool_callbacks;
++  }();
++  return callbacks;
++}
++
++}  // namespace
++#else
++static const VkAllocationCallbacks* DriverAllocationCallbacks() { return nullptr; }
++#endif
++
+ template <typename Structure, VkStructureType StructureType>
+ struct VulkanFeatures {
+   Structure supported = objects::BuildStructure<Structure>(StructureType);
+@@ -754,7 +959,8 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
+ #undef REX_VK_FEATURE_2
+ 
+   const VkResult device_create_result =
+-      ifn.vkCreateDevice(physical_device, &device_create_info, nullptr, &device->device_);
++      ifn.vkCreateDevice(physical_device, &device_create_info, DriverAllocationCallbacks(),
++                         &device->device_);
+   if (device_create_result != VK_SUCCESS) {
+     REXUI_FAIL(nullptr,
+                "Failed to create a Vulkan logical device from the physical device "
+@@ -860,7 +1066,7 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
+ 
+ VulkanDevice::~VulkanDevice() {
+   if (device_) {
+-    vulkan_instance_->GetFunctions().vkDestroyDevice(device_, nullptr);
++    vulkan_instance_->GetFunctions().vkDestroyDevice(device_, DriverAllocationCallbacks());
+   }
+ }
+ 

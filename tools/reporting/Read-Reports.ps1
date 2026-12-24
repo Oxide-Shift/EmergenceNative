@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 $keyFile = Join-Path $env:LOCALAPPDATA 'EmergenceNative\report-reader.key'
 if (-not (Test-Path $keyFile)) { throw 'Reader key not found. Run Install-Reports.ps1 on this PC first.' }
 # The inbox's address is not kept in the source: it is the host part of private\frontend-assets\report-inbox.txt.
-$address = ([uri](Get-Content (Join-Path $PSScriptRoot '../../private/frontend-assets/report-inbox.txt') -Raw).Trim()).Host
+$address = ([uri]@(Get-Content (Join-Path $PSScriptRoot '../../private/frontend-assets/report-inbox.txt'))[0].Trim()).Host
 $cert = Join-Path $PSScriptRoot '../../private/frontend-assets/report-inbox.pem'
 $route = if ($Devices) { 'v1/devices' } elseif ($Setup) { 'v1/import-digest' } elseif ($Recent) { 'v1/crashes' } else { 'v1/digest' }
 $key = (Get-Content $keyFile -Raw).Trim()

@@ -66,7 +66,7 @@ unsigned ScriptedKeyCode(const std::string& name) {
                 {"y", 0x50},         {"up", 0x57},         {"down", 0x53},     {"left", 0x41},
                 {"right", 0x44},     {"look_left", 0x25},  {"look_up", 0x26},  {"look_right", 0x27},
                 {"look_down", 0x28}, {"lt", 0x51},         {"rt", 0x45},       {"lb", 0x31},
-                {"rb", 0x33}};
+                {"rb", 0x33},        {"shift", 0x10},      {"lshift", 0xA0}};  // D pad: shift+look_<dir>
   for (const auto& known : kNames) {
     if (name == known.name) {
       return known.key;
@@ -342,8 +342,31 @@ class Gow1App : public rex::app::TitleApp {
         std::fprintf(stderr, "gow1: image dumped to %s, 0x82000000..%08X\n", dump_path, address);
       }
     }
-    // No downloadable content is installed (owner's rule for all games). The Annex mode files come
-    // with Title Update 5 itself, not as DLC.
+    // EN_GOW1_INSTALL_CONTENT: downloadable content packages (the multiplayer map packs, as the
+    // owner's own files come off a console, title 4D5307D5) to install before the game starts,
+    // separated by ';'. Same path as Gears 3's RAAM's Shadow: each is extracted into the user data
+    // folder (0000000000000000/4D5307D5/00000002/<package> plus its Headers file). Map packs allowed
+    // from 2026-12-22 (owner). The Annex mode files come with Title Update 5 itself, not as DLC.
+    if (const char* packages = std::getenv("EN_GOW1_INSTALL_CONTENT")) {
+      std::string list = packages;
+      size_t pos = 0;
+      while (pos <= list.size()) {
+        size_t end = list.find(';', pos);
+        if (end == std::string::npos) {
+          end = list.size();
+        }
+        const std::string path = list.substr(pos, end - pos);
+        pos = end + 1;
+        if (path.empty()) {
+          continue;
+        }
+        rex::xam::InstallOptions options;
+        options.require_running_title = false;
+        auto installed = title.GetContentManager().InstallContent(std::filesystem::path(path), options);
+        std::fprintf(stderr, "gow1: content package %s: %s\n", path.c_str(),
+                     installed ? "installed" : installed.error().GetDescription().c_str());
+      }
+    }
     return TitleApp::OnTitleLaunch(title);
   }
 };

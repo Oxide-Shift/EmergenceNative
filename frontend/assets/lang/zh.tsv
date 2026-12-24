@@ -466,7 +466,10 @@ This device may be too slow	這台裝置的效能可能不足
 This device is not supported	此裝置不受支援
 an unknown graphics chip	未知的繪圖晶片
 The games have been run on this graphics chip ({0}).	遊戲已在此繪圖晶片（{0}）上執行過。
-{0} is in the family the games are built for, but nobody has tried it yet. If you play, tell us how it runs.	{0} 屬於支援的晶片系列，但還沒在這款晶片上測試過。玩過之後，歡迎告訴我們跑得如何。
+{0} is in the family the games are built for, but we have few reports from it so far. If you play, tell us how it runs.	{0} 屬於支援的晶片系列，但目前這款晶片的回報還不多。玩過之後，歡迎告訴我們跑得如何。
+Players run the games on this device	已有玩家在這台裝置上遊玩
+Players are already running the games on {0}. If something goes wrong, tell us.	已有玩家在 {0} 上執行這些遊戲。如果遇到問題，請告訴我們。
+A driver made for this chip is on the way.	專為這款晶片打造的驅動程式即將推出。
 {0} is older or smaller than the chips the games were tried on. They may start, and will probably run slowly.	{0} 比測試遊戲所用的晶片更舊或更弱。遊戲也許能啟動，但很可能跑得很慢。
 The games need about 8 GB of memory. This device has {0} GB.	遊戲需要約 8 GB 記憶體。此裝置有 {0} GB。
 The games need a Snapdragon chip with an Adreno graphics chip. This device has {0}; there the picture stays black or the game stops at start.	遊戲需要搭載 Adreno 繪圖晶片的 Snapdragon 晶片。此裝置是 {0}；在這類裝置上畫面會全黑，或遊戲在啟動時關閉。
@@ -753,3 +756,634 @@ Carlos Santiago, Dom's older brother, died at Aspho Fields. Marcus won the Embry
 Major Helena Stroud, Anya's mother, was also killed at Aspho Fields.	安雅的母親海倫娜·史特勞德少校，也戰死於阿斯佛平原。
 When Marcus left his post during the fall of Ephyra, the position he was meant to hold was lost. Hoffman pushed for his court-martial and held it against him for years.	艾菲拉陷落時，馬庫斯擅離崗位，他負責守住的陣地因此失守。霍夫曼力主將他送上軍事法庭，並為此記恨多年。
 Marcus went to prison for a father who was still alive: the Onyx Guard had pulled Adam Fenix from the rubble and hidden him on Azura.	馬庫斯為了一位其實還活著的父親而入獄：縞瑪瑙衛隊早已把亞當·菲尼克斯從瓦礫中救出，藏在阿祖拉。
+All	全部
+Earned	已獲得
+In progress	進行中
+Stopped.	已停止。
+Add all found	加入所有找到的項目
+Installing now	正在安裝
+In line	排隊中
+Found: 	找到位置： 
+Looking...	尋找中...
+Look again on this device	在這台裝置上重新尋找
+Let Emergence Native find them	讓 Emergence Native 幫你找
+Looking through this device and your microSD card...	正在搜尋這台裝置和你的 microSD 卡...
+No new add-ons found for this game.	找不到這款遊戲的新追加內容。
+Found 1 add-on.	找到 1 個追加內容。
+Found 	已找到 
+ add-ons.	 個追加內容。
+Unzipping 	正在解壓縮 
+ more in line	 個排隊中
+Choose your own copy of this add-on: one package file, or a zip with it inside. Emergence Native checks that it is the right one and makes its own copy.	選取你自己的這份追加內容：一個套件檔，或裝有套件檔的 zip。Emergence Native 會確認檔案是否正確，再建立自己的副本。
+Found on this device: 	在這台裝置上找到： 
+Use this one	使用這個
+Choose another file	選擇其他檔案
+Stopped. Your file is unchanged.	已停止。你的檔案沒有變動。
+ versions: pick one	 個版本：請選一個
+ version	 版本
+This version	此版本
+: can't be installed yet	：目前還無法安裝
+Checking your title update	正在檢查你的遊戲更新
+Unpacking from the 7z	正在從 7z 解壓縮
+Unzipping	正在解壓縮
+game folder	遊戲資料夾
+disc image	光碟映像檔
+It could not be unpacked: 	無法解壓縮： 
+Another install is running. Set this one up when it finishes.	另一項安裝正在進行。等它完成後再設定這款遊戲。
+This game's install code is still downloading. Try again in a moment.	這款遊戲的安裝程式碼仍在下載。請稍後再試。
+Volume	音量
+Gyro aim	體感瞄準
+ found	 已找到
+Chapter 	章節 
+Collectibles	收集品
+You are here	你在這裡
+Act 	幕次 
+Still to find	尚未找到
+All found	全部找到
+Every collectible in this game is found.	這款遊戲的收集品已全部找到。
+Open	開啟
+next: 	下一個： 
+COG Tag 	COG 兵籍牌 
+Recovered in 	尋獲地點： 
+COG tag recovered	已尋獲 COG 兵籍牌
+Recovered	已尋獲
+ to find	 個待尋找
+Every COG tag and document, where it is, and which you have.	所有 COG 兵籍牌和文件：位置在哪，以及你已經有哪些。
+ collectibles found	 個收集品已找到
+Tracked by the game	由遊戲記錄
+Tick them off	自行勾選
+No collectible list for this game yet.	這款遊戲還沒有收集品清單。
+Tick them off as you go	邊玩邊勾選
+Collectibles 	收集品 
+COG tags 	COG 兵籍牌 
+All acts	所有幕次
+Acts	幕次
+Missing	未找到
+Everything	全部
+What is left here is in the chapter above.	這裡剩下的項目在上方的章節裡。
+Nothing left to find.	沒有要找的東西了。
+Nothing left to find in this act.	這一幕沒有要找的東西了。
+The game ticks these as you pick them up. Press one to tick it yourself.	撿到時遊戲會自動勾選。按下其中一項可以自行勾選。
+Press one to tick it off when you pick it up.	撿到時按下該項目即可勾選。
+Names and places after: 	名稱與地點參考自： 
+. Hints in our own words.	。提示為我們自行撰寫。
+Read	閱讀
+Tag 	兵籍牌 
+found	已找到
+missing	未找到
+press to read it	按下即可閱讀
+The game recorded this one.	這一項由遊戲記錄。
+This device's own	裝置內建
+Custom	自訂
+That download is not the driver we checked, so it was not used. Try again later.	下載的檔案與我們檢查過的驅動程式不符，因此沒有使用。請稍後再試。
+The driver could not be downloaded. Check the connection and try again.	無法下載驅動程式。請檢查連線後再試一次。
+There is no room for the driver.	空間不足，無法存放驅動程式。
+That driver is too large to be a driver.	這個檔案太大，不像是驅動程式。
+No driver was found in that zip. Pick a driver zip made for Android emulators (it holds a meta.json and a .so file).	這個 zip 裡找不到驅動程式。請選擇專為 Android 模擬器製作的驅動程式 zip（裡面有 meta.json 和 .so 檔）。
+That file is not a driver this device can load.	這台裝置無法載入這個驅動程式檔案。
+The driver could not be kept.	無法保存驅動程式。
+That zip could not be read.	無法讀取這個 zip。
+Internal storage	內部儲存空間
+microSD card	microSD 卡
+ has changed since it was found. Look for files again.	 在找到之後已變更。請重新尋找檔案。
+Not enough free space to unpack 	可用空間不足，無法解壓縮 
+: it needs about 	：需要約 
+ free. Unpack it yourself on a computer, or free some space.	 的可用空間。請自行在電腦上解壓縮，或釋出一些空間。
+Could not make room to unpack 	無法騰出空間來解壓縮 
+Nothing could be unpacked from 	無法解壓縮任何內容： 
+The disc image in 	檔案 
+ is not 	 裡的光碟映像檔不是 
+ (the version this needs).	（這裡需要的版本）。
+title update	遊戲更新
+Let Emergence Native find your files	讓 Emergence Native 尋找你的檔案
+Switch on file access and it looks through this device and your microSD card. It only reads.	開啟檔案存取權後，它會搜尋這台裝置和你的 microSD 卡，而且只會讀取。
+Looking for your files...	正在尋找你的檔案...
+This device and your microSD card.	這台裝置和你的 microSD 卡。
+No game files found yet	尚未找到遊戲檔案
+That's fine: you can choose them yourself on each game.	沒關係：你可以在每款遊戲中自行選擇。
+Everything is here.	全都齊了。
+The rest you can add any time.	其餘的隨時都能加入。
+A .rar file was found: unpack it first.	找到一個 .rar 檔：請先解壓縮。
+Some .rar files were found: unpack them first.	找到一些 .rar 檔：請先解壓縮。
+ Zip and 7z files work as they are.	 zip 和 7z 檔可以直接使用。
+Game	遊戲
+Add-ons	追加內容
+optional	選用
+Looking	尋找中
+None found	未找到
+No internet connection. Game code downloads by itself once you're connected again.	沒有網際網路連線。重新連線後，遊戲程式碼會自動下載。
+Game code downloading by itself  ·  	正在自動下載遊戲程式碼  ·  
+Checking for game code...	正在檢查遊戲程式碼...
+Game code for all four games is downloaded	四款遊戲的程式碼都已下載
+ games downloaded	 款遊戲已下載
+Downloading update	正在下載更新
+Needs internet to download	需要網際網路才能下載
+Download server not reachable	無法連線到下載伺服器
+Try again	再試一次
+Ready to play.	可以開始玩了。
+This game's code downloads once, the first time (about 30 MB). Connect to Wi-Fi or mobile data and it starts by itself.	這款遊戲的程式碼只需在第一次下載一次（約 30 MB）。連上 Wi-Fi 或行動數據後會自動開始。
+The download server did not answer. Your connection is fine; try again in a moment.	下載伺服器沒有回應。你的連線沒有問題，請稍後再試。
+While aiming	瞄準時
+Always	始終
+Off	關閉
+Installing your games	正在安裝你的遊戲
+about 	約 
+ left for everything	 後全部完成
+working out the time...	正在計算時間...
+ of 4 ready	 / 4 已就緒
+All four games are ready	四款遊戲都已就緒
+Pick one on the library and play.	在遊戲庫選一款開始玩吧。
+ of 4 games ready	 / 4 款遊戲已就緒
+Set the rest up from their cards whenever you like.	其餘的隨時可以從各自的卡片設定。
+Getting ready...	準備中...
+They install as soon as you choose where they live.	選好安裝位置後就會立即安裝。
+ stopped  ·  add it from the game's Details, under Extra content	 已停止  ·  請從遊戲的「詳細資料」>「追加內容」加入
+No add-ons found  ·  add them any time from a game's Details, under Extra content	找不到追加內容  ·  隨時可從遊戲的「詳細資料」>「追加內容」加入
+a minute	1 分鐘
+ add-ons	 個追加內容
+ added	 已加入
+Ready	已就緒
+Installed  ·  needs title update	已安裝  ·  需要遊戲更新
+Next in line  ·  	下一個安裝  ·  
+Found  ·  ready to install	已找到  ·  可以安裝
+Stopped  ·  	已停止  ·  
+Stopped  ·  set up from its card	已停止  ·  請從遊戲卡片設定
+Not found  ·  set up from its card	未找到  ·  請從遊戲卡片設定
+  ·  then the install	  ·  接著安裝
+Adding its add-ons	正在加入追加內容
+Adding 	正在加入 
+Starting...	啟動中...
+ files	 個檔案
+ elapsed	 已過
+estimating...	估算中...
+, in use	，使用中
+Session	本次遊戲
+Return or end	返回或結束
+A secret: earn it to see what it was	隱藏成就：解鎖後才能看到內容
+Smoother Gears 2 cutscenes, fewer pop-ins in Judgment, and a fresh look for the lower screen.	Gears 2 的過場動畫更流暢，Judgment 中突然冒出的物件變少，下螢幕也換上了新外觀。
+Exit Emergence Native	離開 Emergence Native
+Yes	是
+No	否
+This folder already has a backup from Emergence Native.	這個資料夾已經有 Emergence Native 的備份。
+This folder already has a backup from Emergence Native, last saved 	這個資料夾已經有 Emergence Native 的備份，上次儲存時間： 
+No game saves in it.	裡面沒有遊戲存檔。
+Saves for: 	存檔所屬遊戲： 
+Your name and settings	你的名稱與設定
+, and your achievements	，以及你的成就
+Install it on this device? Saves go into each game the next time it starts, beside any it already has.	要安裝到這台裝置嗎？存檔會在各款遊戲下次啟動時匯入，並與原有的存檔並存。
+Backup found	找到備份
+Install backup	安裝備份
+Not now, back up this device over it	稍後再說，用這台裝置的資料覆蓋備份
+Installing the backup...	正在安裝備份...
+Could not read that backup	無法讀取這份備份
+Nothing on this device was changed. Try again, or choose the folder once more.	這台裝置上沒有任何變更。請再試一次，或重新選擇資料夾。
+Your name, settings and achievements are back	你的名稱、設定和成就已還原
+Your name and settings are back	你的名稱和設定已還原
+saves for 	有 
+ game wait	 款遊戲的存檔
+ games wait	 款遊戲的存檔
+ to go in at each game's next start	 會在各款遊戲下次啟動時匯入
+There was nothing in it to bring back	裡面沒有可還原的內容
+, and 	，另外 
+Backup installed	備份已安裝
+Backups carry on into the same folder from now on.	之後備份會繼續存到同一個資料夾。
+Add-ons?	有追加內容嗎？
+Welcome to Delta	歡迎加入德爾塔小隊
+Your Gears games, together in one place. Let's get you set up.\n\nStay connected to the internet for the next few minutes: the game code downloads while you go through this.	你的 Gears 遊戲全都集中在這裡。我們來完成設定吧。\n\n接下來幾分鐘請保持網路連線：在你瀏覽這段導覽的同時，遊戲程式碼會一併下載。
+Sound Off	報上名來
+What do we call you? Your name goes into every game: its menus, your profile and your achievements. You can change it any time in Settings.	該怎麼稱呼你？你的名稱會用在每款遊戲的選單、個人檔案和成就中。隨時都能在「設定」中更改。
+The Coalition Needs You	聯盟需要你
+Emergence Native is a work in progress. Updates arrive as fixes land.\n\nAfter you play, a short performance summary goes to the project: frame rates, slow moments, missing shaders, the map you were on and your device's chip. No account, no saves, no names. It shows us what to fix on devices we don't own.\n\nTurn it off any time in Settings, under Player.	Emergence Native 仍在開發中。修正完成後就會推出更新。\n\n每次遊玩後，會有一份簡短的效能摘要傳送給專案：影格率、變慢的時刻、缺少的著色器、你所在的地圖，以及裝置的晶片。不含帳號、存檔或名稱。這能讓我們知道，在我們沒有的裝置上該修正什麼。\n\n隨時可在「設定」的「玩家」中關閉。
+Baird's Field Modifications	貝爾德的戰地改裝
+Emergence Native is tested on the AYN Thor. Other Snapdragon devices with Adreno graphics should work, some at lower settings.	Emergence Native 在 AYN Thor 上測試。其他搭載 Adreno 繪圖晶片的 Snapdragon 裝置應該也能執行，部分需要調低設定。
+Tac-Com Online	Tac-Com 已連線
+The top screen is the stage: the game you've picked and, once you play, the game itself. The lower screen has the controls.\n\nWhile you play, the lower screen dims to the game's emblem. Touch it to see your controls.	上螢幕是舞台：顯示你選的遊戲，開始遊玩後則是遊戲畫面。下螢幕則放置各項操作。\n\n遊玩時，下螢幕會變暗並顯示遊戲徽章。觸碰它即可看到操作選項。
+The Fenix Archives	菲尼克斯檔案庫
+The Allfathers' Orders	元老的命令
+Each game needs two things you provide yourself:	每款遊戲都需要你自行提供兩樣東西：
+Clearance from Control	指揮部的許可
+Emergence Native finds your games, title updates and add-ons by itself, on this device and your microSD card, even inside .zip and .7z files. It only reads; your files are never changed.	Emergence Native 會自動在這台裝置和你的 microSD 卡上尋找你的遊戲、遊戲更新和追加內容，連 .zip 和 .7z 檔裡的也找得到。它只會讀取，絕不會更改你的檔案。
+\n\nAndroid asks once: switch on file access for Emergence Native, then come back.	\n\nAndroid 只會詢問一次：為 Emergence Native 開啟檔案存取權，然後返回這裡。
+Allow file access	允許存取檔案
+Supply Depot	補給站
+Where should your games live? Each takes about 8 GB. This device is fastest; a microSD card is slower to install to and can load more slowly.\n\nAs soon as you choose, every game we found starts installing, one after another, while you carry on.	遊戲要安裝在哪裡？每款約需 8 GB。這台裝置速度最快；microSD 卡安裝較慢，載入也可能比較慢。\n\n選好之後，我們找到的每款遊戲就會一款接一款開始安裝，你可以繼續往下看。
+Choose where	選擇位置
+Coalition Cargo	聯盟物資
+Games we found install by themselves. Anything else: press the game's main button on its card and choose your files.\n\nNo title update yet? Install the game now and add it later; the game tells you which one it needs.	我們找到的遊戲會自動安裝。其他情況：在遊戲卡片上按下主要按鈕，再選擇你的檔案。\n\n還沒有遊戲更新？先安裝遊戲，之後再加入；遊戲會告訴你需要哪一個。
+Hands on the Lancer	握緊蘭瑟
+Change volume and brightness without leaving the game: hold Select, then use the right stick or the bumpers.	不必離開遊戲就能調整音量和亮度：按住 Select，再使用右搖桿或肩鍵。
+Never Leave a Gear Behind	絕不丟下任何一名士兵
+Storage holds your saves for every game. Choose or create a backup folder and your saves are copied there by themselves; your profile and achievement progress are kept beside them.\n\nNo backup folder yet? Make a new one in the picker with its new-folder button, then use it.\n\nSaves also move in and out, to and from other Xbox 360 emulators.	「儲存空間」保存每款遊戲的存檔。選擇或建立備份資料夾後，存檔會自動複製到那裡；你的個人檔案和成就進度也會一併保存。\n\n還沒有備份資料夾？在選擇畫面用新增資料夾按鈕建立一個，再選用它。\n\n存檔也能匯入和匯出，與其他 Xbox 360 模擬器互通。
+Raven Standing By	渡鴉待命中
+Games, the engine and the graphics driver update inside this app, under Settings > Help > Updates. One button brings everything up to date, and any part can go back to the version before.\n\nEvery download is checked against Emergence Native's own signature first.	遊戲、引擎和顯示驅動程式都在這個應用程式內更新，位置在「設定 > 說明 > 更新」。一個按鈕就能全部更新，每個項目也都能回到上一個版本。\n\n每次下載都會先用 Emergence Native 自己的簽章驗證。
+Azura Clearance	阿祖拉通行許可
+Tip of the Spear	先鋒部隊
+Where should your games live?	遊戲要安裝在哪裡？
+Each game takes about 8 GB. Your saves and settings go with them.\n\nThis device is the better choice when there's room: installs are several times faster, and games load faster too. A microSD card works, but writing to it is slow, and a slow card can also load textures late in a game.	每款遊戲約需 8 GB。你的存檔和設定也會放在一起。\n\n空間足夠時，這台裝置是較好的選擇：安裝速度快上好幾倍，遊戲載入也更快。microSD 卡也能用，但寫入速度慢，速度慢的卡還可能讓遊戲中的材質較晚載入。
+This device	這台裝置
+ free  ·  recommended: fastest to install and load	 可用  ·  建議：安裝和載入最快
+ free  ·  slower to install, may load more slowly	 可用  ·  安裝較慢，載入可能較慢
+Do you have add-ons for your games?	你有遊戲的追加內容嗎？
+RAAM's Shadow for Gears of War 3, and the multiplayer map packs for Gears of War, Gears of War 2 and Gears of War 3. All optional; locate and provide your own.\n\nSay yes and Emergence Native looks for them with your games. Each one it finds installs by itself after its game.\n\nDon't have any? That's fine: the games are complete without them.	Gears of War 3 的 RAAM's Shadow，以及 Gears of War、Gears of War 2 和 Gears of War 3 的多人遊戲地圖包。全都是選用的；請自行提供你持有的檔案。\n\n選擇「是」之後，Emergence Native 會在尋找遊戲時一併尋找。找到的每一項都會在所屬遊戲安裝後自動安裝。\n\n沒有任何追加內容？沒關係：沒有它們，遊戲一樣完整。
+Yes, look for them	是，幫我找
+Listed with your games, installed after each game	與遊戲一起列出，並在各款遊戲之後安裝
+I don't have any	我沒有
+Add them any time from a game's Details, under Extra content	隨時可從遊戲的「詳細資料」>「追加內容」加入
+Found an add-on you own	找到你持有的追加內容
+Found add-ons you own	找到你持有的追加內容
+Add it to its game? It needs about 	要加入所屬遊戲嗎？需要約 
+Add them to their games? They need about 	要加入所屬遊戲嗎？需要約 
+ and install by themselves. Your files are only read, and any add-on can be removed again.	，並會自動安裝。你的檔案只會被讀取，任何追加內容之後都能移除。
+Add it	加入
+Add all 	全部加入： 
+They stay on each game's Details, under Extra content.	它們會保留在各款遊戲的「詳細資料」>「追加內容」中。
+Skip whenever you like.	隨時都能略過。
+Your game's files	你的遊戲檔案
+from your own disc	來自你自己的光碟
+Its title update	它的遊戲更新
+the game's final official patch	遊戲最終的官方修補程式
+The title update each game wants	每款遊戲需要的遊戲更新
+Optional: your add-ons. RAAM's Shadow for Gears of War 3, and the multiplayer map packs.	選用：你的追加內容。Gears of War 3 的 RAAM's Shadow，以及多人遊戲地圖包。
+Title Update	遊戲更新
+No game code has been published yet.	尚未發布任何遊戲程式碼。
+Sound	聲音
+Slow or stutters	緩慢或卡頓
+Crash or freeze	當機或凍結
+Something else	其他問題
+Report a problem	回報問題
+What went wrong? A sentence or two is plenty: what you were doing and what you saw or heard.	哪裡出了問題？一兩句話就夠了：你當時在做什麼，看到或聽到了什麼。
+For example: the textures on the bridge in Act 2 flicker when I turn the camera.	例如：第 2 幕橋上的材質在我轉動視角時會閃爍。
+Sent with your note: this device's details, Emergence Native's settings, sound and graphics details, and the game's recent logs. No saves, no game files, no account; your player name is taken out of the logs.	隨附在你的說明中傳送：這台裝置的資訊、Emergence Native 的設定、聲音與畫面資訊，以及遊戲最近的記錄檔。不含存檔、遊戲檔案或帳號；記錄檔中的玩家名稱會被移除。
+Send report	傳送報告
+Gathering the details...	正在收集資訊...
+The report could not be made.	無法建立報告。
+Report sent. Thank you, it helps.	報告已傳送。謝謝你，這很有幫助。
+Saved. It sends by itself when you're online.	已儲存。連上網路後會自動傳送。
+Main release	主要發行版
+version not known yet	版本尚未確認
+media ID 	媒體 ID 
+the 	「
+ release	」發行版
+this version	此版本
+This is 	偵測到的版本： 
+, which can't be installed yet: its game code differs from the version this build is made for. Use another copy of the game.	。目前還無法安裝：它的遊戲程式碼與這個版本所支援的不同。請改用另一份遊戲。
+This folder holds a disc image. Choose Disc image in Set up and pick the .iso file itself.	這個資料夾裡是光碟映像檔。請在「安裝設定」中選擇「光碟映像檔」，再選取 .iso 檔本身。
+This file is not an Xbox 360 disc image. Choose your game's .iso file, or the folder with the extracted disc.	這個檔案不是 Xbox 360 光碟映像檔。請選擇你遊戲的 .iso 檔，或解開後的光碟資料夾。
+Two more maps for Versus	Versus 新增兩張地圖
+Four more maps for Versus	Versus 新增四張地圖
+All 19 add-on maps for Versus and Horde, and a campaign chapter that was cut from the game	Versus 和 Horde 的全部 19 張追加地圖，以及一段當初從遊戲中刪除的戰役章節
+Two more maps for Versus, Horde and Beast	Versus、Horde 和 Beast 新增兩張地圖
+Five more maps for Versus, Horde and Beast	Versus、Horde 和 Beast 新增五張地圖
+Three more maps, and new fortifications for Horde	新增三張地圖，以及 Horde 的新防禦工事
+To control\nbrightness	調整\n亮度
+To control\nvolume	調整\n音量
+To open\nthe overlay	開啟\n面板
+No internet connection	沒有網際網路連線
+Each game's code is downloaded once, the first time (about 30 MB each). Connect to Wi-Fi or mobile data and keep the connection for a few minutes; the download starts by itself. Everything else works offline, and once a game is downloaded it plays without a connection.	每款遊戲的程式碼只需在第一次下載一次（每款約 30 MB）。連上 Wi-Fi 或行動數據並保持連線幾分鐘，下載會自動開始。其他功能都能離線使用，下載好的遊戲也不需連線就能玩。
+Your device is online, but the download server did not answer. It may be busy or briefly away. Try again in a moment; nothing is lost.	你的裝置已連線，但下載伺服器沒有回應。它可能正在忙碌或暫時離線。請稍後再試；不會遺失任何東西。
+Internet settings	網際網路設定
+Still offline. It downloads by itself once you're connected.	仍然離線。連線後會自動下載。
+Looking for the game code...	正在尋找遊戲程式碼...
+The download server did not answer. Try again in a moment.	下載伺服器沒有回應。請稍後再試。
+Something wrong in this game? Tell us, and the details we need go with it	這款遊戲有問題嗎？告訴我們，所需的資訊會一併傳送
+ closed unexpectedly. You can send these technical details to the Emergence Native project, with the game's recent logs, Android's record of the crash, and this device's sound, graphics and app settings. No saves, no game files, no account; your player name is taken out of the logs. Nothing is sent unless you choose Send.	 意外關閉。你可以把這些技術資訊傳送給 Emergence Native 專案，連同遊戲最近的記錄檔、Android 的當機記錄，以及這台裝置的聲音、畫面和應用程式設定。不含存檔、遊戲檔案或帳號；記錄檔中的玩家名稱會被移除。除非你選擇「傳送」，否則不會傳送任何資料。
+Graphics driver	顯示驅動程式
+Used from the next game start. Picture broken, or a game closes? Try another.	下次啟動遊戲時生效。畫面異常或遊戲關閉？請換一個試試。
+Recommended	建議
+Picks for this device: 	為這台裝置挑選： 
+Tuned for these games; some fixes need it	為這些遊戲調校；部分修正需要它
+The device's own; best on Adreno 8xx	裝置內建；最適合 Adreno 8xx
+Your driver	你的驅動程式
+The driver you added	你加入的驅動程式
+The driver you downloaded	你下載的驅動程式
+Download a driver	下載驅動程式
+Drivers other players use, picked for this device	其他玩家使用的驅動程式，為這台裝置挑選
+Replace your driver	更換你的驅動程式
+Add your own driver	加入你自己的驅動程式
+A zip made for Android emulators	專為 Android 模擬器製作的 zip
+Driver added and chosen. It is used from the next game start.	驅動程式已加入並選用。下次啟動遊戲時生效。
+Remove your driver	移除你的驅動程式
+Back to Recommended	改回建議
+Made by others, checked by us before it is used. Your chip: 	由他人製作，使用前經我們檢查。你的晶片： 
+unknown	未知
+For other chips	適用於其他晶片
+For this device	適用於這台裝置
+Downloading the driver…	正在下載驅動程式…
+Driver downloaded and chosen. It is used from the next game start.	驅動程式已下載並選用。下次啟動遊戲時生效。
+One setting for every game. Used from the next game start.	所有遊戲共用一項設定。下次啟動遊戲時生效。
+The full picture, as the games were tested	完整畫面，與遊戲測試時相同
+Softer texture filtering, a lighter load	材質過濾較柔和，負載較輕
+The lightest load, for older chips	負載最輕，適合較舊的晶片
+How smoothly the menus, scenes and embers move.	選單、場景和餘燼移動的流暢程度。
+Smooth. Right for most screens	流暢。適合大多數螢幕
+For screens that can show 120	適合可顯示 120 的螢幕
+Easier on the battery	較省電
+Easiest on the battery	最省電
+Removing	正在移除
+The update could not be downloaded.	無法下載更新。
+Picture	畫面
+Look	外觀
+In game	遊戲中
+Troubleshoot	疑難排解
+Free up space	釋出空間
+Broken picture	畫面異常
+Game closes	遊戲關閉
+Runs slow	執行緩慢
+On	開啟
+Still	靜止
+Simple	簡易
+Full	完整
+Count only	僅人數統計
+Reports only	僅報告
+Nothing	不分享
+Zoom	放大
+Stretch	延展
+Fit	符合
+Motion blur 	動態模糊 
+Menu music 	選單音樂 
+Menu music off	選單音樂關閉
+Rumble 	震動 
+ effects	 特效
+Overlay on the left	面板在左側
+Lower screen dims	下螢幕變暗
+Quick keys on Select	Select 快捷鍵
+No name yet	尚未設定名稱
+Sharing: 	分享： 
+Fix or report	修正或回報
+Black, or wrong colours:	畫面全黑或顏色錯誤：
+try another driver	換一個驅動程式試試
+At the start, or while you play:	啟動時或遊玩途中：
+a fix for each	各有解決方法
+Lower the quality	降低品質
+one step	一級
+Quality	品質
+recommended	建議
+Driver	驅動程式
+Screen fit	螢幕符合方式
+Motion blur	動態模糊
+Your chip	你的晶片
+Made for your chip	專為你的晶片製作
+to download	可下載
+Effects	特效
+Overlay	面板
+Right	右側
+Left	左側
+Lower screen	下螢幕
+Black	全黑
+Dims	變暗
+On touch	觸碰時
+Quick keys	快捷鍵
+hold	按住
+Sharing	分享
+None	無
+up to date	已是最新
+Version	版本
+In use: 	使用中： 
+Your chip: 	你的晶片： 
+more for your chip	個適用於你晶片的其他驅動程式
+Broken picture, a game closing, slow play	畫面異常、遊戲關閉、執行緩慢
+Lower runs smoother. Auto picks for this device: 	越低越流暢。「自動」為這台裝置挑選： 
+Auto	自動
+Picture broken, or a game closes? Try another	畫面異常或遊戲關閉？請換一個試試
+Cinematic motion blur	電影式動態模糊
+The games' own blur in cutscenes, never while you play. Used from the next start	遊戲本身在過場動畫中的模糊效果，遊玩時不會出現。下次啟動時生效
+For screens wider or taller than the games' 16:9. Fit shows the whole picture with bars, Zoom fills more and trims the edges, Stretch fills the screen. Used from the next start	適用於比遊戲的 16:9 更寬或更高的螢幕。「符合」以黑邊顯示完整畫面，「放大」填滿更多並裁掉邊緣，「延展」填滿整個螢幕。下次啟動時生效
+Gears of War 2: faster picture	Gears of War 2：畫面更快
+Draws at about 70% and scales up: smoother in the heaviest scenes, a softer picture. Used from the next start	以約 70% 繪製再放大：最吃重的場景更流暢，但畫面較柔和。下次啟動時生效
+Full: embers, dust and film grain. Simple: fewer of them. Still: no motion at all	完整：餘燼、塵埃和底片顆粒。簡易：效果較少。靜止：完全沒有動態
+How smoothly the menus move. Lower is easier on the battery	選單移動的流暢程度。越低越省電
+Overlay side	面板位置
+Where the in-game overlay swings in from	遊戲內面板從哪一側滑出
+Turn the device to aim, on top of the right stick. While aiming: only while you aim down the sights (left trigger held). Also in the overlay during play	除了右搖桿，還能轉動裝置來瞄準。瞄準時：只在你舉槍瞄準（按住左扳機）時作用。遊玩時也能在面板中調整
+Gyro sensitivity	體感靈敏度
+How far the camera turns for each turn of the device	每次轉動裝置時視角轉動的幅度
+Split-screen with a second controller	使用第二個控制器進行分割畫面
+Each controller is its own player. Off: every controller plays as player 1. Used from the next start	每個控制器各為一名玩家。關閉：所有控制器都以玩家 1 遊玩。下次啟動時生效
+What the second screen does during a game	遊戲進行時第二個螢幕的行為
+Goes black	全黑
+Hold Select in a game: right stick for brightness, bumpers for volume	遊戲中按住 Select：右搖桿調整亮度，肩鍵調整音量
+In a game, hold Select and push the right stick up or down for brightness, or press the right or left bumper for volume up or down. A short press of Select still goes to the game.	在遊戲中按住 Select，再將右搖桿往上或往下推可調整亮度，按右肩鍵或左肩鍵可調高或調低音量。短按 Select 仍會傳給遊戲。
+Help improve the ports	協助改進移植版
+Anonymous. Everything: a player count, and after you play frame rates, slow moments and your chip. Count only: the player count. No account, no saves, no names.	匿名。全部：玩家人數統計，以及遊玩後的影格率、變慢的時刻和你的晶片。僅人數統計：只有玩家人數統計。不含帳號、存檔或名稱。
+Broken picture, a game closing, slow play: pick one and get a fix	畫面異常、遊戲關閉、執行緩慢：選一項取得解決方法
+Tell us what went wrong. Your note goes with the logs and device details we need to fix it	告訴我們哪裡出了問題。你的說明會連同我們修正所需的記錄檔和裝置資訊一起傳送
+Automatic downloads	自動下載
+Game code, the engine, drivers and Emergence Native itself update on their own, never during a game. Off: they wait for you here	遊戲程式碼、引擎、驅動程式和 Emergence Native 本身都會自動更新，但絕不會在遊戲進行時更新。關閉：它們會在這裡等你處理
+Welcome to Delta: a short tour of your library and game setup	歡迎加入德爾塔小隊：簡短導覽你的遊戲庫和遊戲設定
+Hide the rarely needed settings	隱藏不常用的設定
+rarely needed settings	項不常用的設定
+Ours. Tuned for these games; some fixes need it	我們自己的版本。為這些遊戲調校；部分修正需要它
+The driver built into your device; best on Adreno 8xx	你裝置內建的驅動程式；最適合 Adreno 8xx
+Downloaded	已下載
+Use	使用
+Hide the drivers for other chips	隱藏適用於其他晶片的驅動程式
+for other chips	個適用於其他晶片
+Replace with a zip of your own	換成你自己的 zip
+Add a zip of your own	加入你自己的 zip
+A driver zip made for Android emulators	專為 Android 模擬器製作的驅動程式 zip
+Remove the added driver	移除加入的驅動程式
+What is going wrong? Pick one. Nothing changes until you say so.	哪裡出了問題？請選一項。在你確認之前不會有任何變更。
+Tell us what went wrong. Your note goes with the logs we need to fix it	告訴我們哪裡出了問題。你的說明會連同我們修正所需的記錄檔一起傳送
+A black or broken picture is nearly always the driver. Pick another one below, then start the game again.	畫面全黑或異常幾乎都是驅動程式造成的。請在下方換一個，然後重新啟動遊戲。
+When does it close?	什麼時候關閉？
+As it starts: that is often the graphics driver, so try another one.	啟動時：通常是顯示驅動程式的問題，請換一個試試。
+Later, while you play: send us a report. It carries the logs we need to find it.	之後在遊玩途中：請傳送報告給我們。報告會附上我們找出原因所需的記錄檔。
+Try another driver	換一個驅動程式
+A game that closes as it starts is often the driver. Pick another one below, then start the game again.	遊戲在啟動時關閉，通常是驅動程式造成的。請在下方換一個，然後重新啟動遊戲。
+Send a report	傳送報告
+Quality is already at Low	品質已經是「低」
+There is no lower step. Close other apps, let the device cool, and send us a performance report from Help so we can see where it slows.	沒有更低的等級了。請關閉其他應用程式、讓裝置降溫，並從「說明」傳送效能報告給我們，讓我們看看是哪裡變慢。
+Report it	回報
+Lower the quality one step	將品質降低一級
+Now: 	目前： 
+This sets 	將改為 
+ for the next game start. Picture > Quality puts it back whenever you like.	，下次啟動遊戲時生效。隨時可到「畫面 > 品質」改回來。
+Set 	改為 
+Quality: 	品質： 
+Used from the next game start.	下次啟動遊戲時生效。
+ of shader caches	 的著色器快取
+Nothing to clear right now	目前沒有可清除的內容
+Safe to clear; rebuilt as you play	可以安心清除；遊玩時會重新建立
+Caches build up as you play	快取會隨著遊玩逐漸累積
+Backups are off	備份已關閉
+Backups are on	備份已開啟
+Bring saves in, take them out	匯入或匯出存檔
+Manage a game	管理遊戲
+Sizes and free space are on the screen above. Pick a crate for a game's files, saves and shader cache.	大小和可用空間顯示在上方螢幕。選一個箱子，查看遊戲的檔案、存檔和著色器快取。
+Pick a crate for a game's files, saves and shader cache. Clearing a cache never removes saves.	選一個箱子，查看遊戲的檔案、存檔和著色器快取。清除快取絕不會移除存檔。
+Found it	找到了
+Is this your game?	這是你的遊戲嗎？
+Emergence Native found the 	Emergence Native 找到了： 
+ in:	 位置：
+Is this the one you want to use?	要使用這一個嗎？
+Choose another	選擇其他項目
+Found more than one	找到不只一個
+Which version do you want?	你要哪個版本？
+Emergence Native found 	Emergence Native 找到 
+ versions of 	 個版本： 
+. Choose the one to install; its own title update goes with it.	。請選擇要安裝的版本；會一併使用它專屬的遊戲更新。
+can't be installed yet	目前還無法安裝
+Its title update was found too: it will be used.	也找到了它的遊戲更新：將會使用。
+Its title update was not found. This disc needs 	找不到它的遊戲更新。這張光碟需要： 
+, file 	，檔案 
+Demo	示範
+Nothing was installed	沒有安裝任何內容
+OK	確定
+This version can't be installed yet	這個版本目前還無法安裝
+Step 1 of 2	第 1 步，共 2 步
+Your game disc	你的遊戲光碟
+Nothing for 	在這台裝置或它的 microSD 卡上，找不到 
+ was found on this device or its microSD card. 	 的任何檔案。 
+Choose your own disc image of 	請選取你自己的 
+ (an .iso file). It is read where it is and never changed.	 光碟映像檔（.iso 檔）。檔案會在原處讀取，絕不會被更改。
+Find it for me	幫我找
+Switch on file access once and Emergence Native looks for it	開啟一次檔案存取權，Emergence Native 就會幫你找
+Extracted folder	解開的資料夾
+Choose disc image	選擇光碟映像檔
+Found your title update	找到你的遊戲更新
+Emergence Native also found 	Emergence Native 還找到了： 
+Use it? It is checked before anything is copied.	要使用嗎？複製任何內容之前都會先檢查。
+No collectibles yet	尚無收集品
+Property of the Coalition of Ordered Governments	秩序政府聯盟財產
+No achievements yet	尚無成就
+Your first unlock hangs here	你的第一個成就會掛在這裡
+Next to find	下一個目標
+Latest unlock	最新解鎖
+Field recovery	戰地尋獲
+Service record	服役紀錄
+collectibles found	已找到的收集品
+achievements unlocked	已解鎖的成就
+to find	個待尋找
+Not played yet	尚未遊玩
+Stores	軍需庫
+Your setup	你的設定
+Read more on the top screen.	更多內容請看上螢幕。
+Later	稍後
+Not now? Press	現在不要？按
+to do it later.	稍後再做。
+THE STAGE	舞台
+the game you pick	你選的遊戲
+then the game itself	接著是遊戲畫面
+CONTROLS	操作
+Reinforcements have arrived	援軍已抵達
+A new Emergence Native is ready	新版 Emergence Native 已準備好
+you have 	目前版本： 
+Your games, saves and settings stay exactly where they are. Android asks you to confirm once, then Emergence Native reopens by itself.	你的遊戲、存檔和設定都會原封不動。Android 會請你確認一次，接著 Emergence Native 會自動重新開啟。
+Handing the update to Android	正在將更新交給 Android
+Android is finishing the update. The app reopens by itself.	Android 正在完成更新。應用程式會自動重新開啟。
+ Nothing changed. You can try again from Settings, Updates.	 沒有任何變更。你可以到「設定」的「更新」再試一次。
+Don't ask again	不要再問
+You won't be asked again. Updates stay under Settings > Help > Updates.	之後不會再詢問。更新仍可在「設定 > 說明 > 更新」中找到。
+checked just now	剛剛已檢查
+Everything is up to date	全部都是最新版本
+1 update found	找到 1 項更新
+ updates found	 項更新已找到
+Downloading...	下載中...
+Downloading by itself  ·  	正在自動下載  ·  
+Emergence Native updated	Emergence Native 已更新
+Got it	知道了
+Not enough free space to unpack the archive: it needs about 	可用空間不足，無法解壓縮這個壓縮檔：需要約 
+ free.	 的可用空間。
+That archive could not be read: 	無法讀取這個壓縮檔： 
+This archive has no Xbox 360 content package inside. Unpack it and pick the package itself.	這個壓縮檔裡沒有 Xbox 360 內容套件。請先解壓縮，再選取套件本身。
+Not enough free space to unpack the zip: it needs about 	可用空間不足，無法解壓縮這個 zip：需要約 
+This zip holds other Xbox 360 content, not this add-on. Pick the zip or the package for this one.	這個 zip 裡是其他 Xbox 360 內容，不是這項追加內容。請選取這項內容的 zip 或套件。
+This zip has no Xbox 360 content package inside. Unzip it and pick the package itself.	這個 zip 裡沒有 Xbox 360 內容套件。請先解壓縮，再選取套件本身。
+Optional. Each one is installed from your own copy, and can be removed any time.	選用。每一項都從你自己的檔案安裝，隨時可以移除。
+Optional	選用
+Add-ons for your games	遊戲的追加內容
+RAAM's Shadow and the multiplayer map packs, if you own them: locate and provide your own. Whatever Emergence Native finds installs by itself after its game.\n\nNone? That's fine. The games are complete without them.	RAAM's Shadow 和多人遊戲地圖包，如果你有的話：請自行提供你持有的檔案。Emergence Native 找到的項目都會在所屬遊戲安裝後自動安裝。\n\n都沒有？沒關係，沒有它們，遊戲一樣完整。
+Add it to its game? About 	要加入所屬遊戲嗎？約 
+Add them to their games? About 	要加入所屬遊戲嗎？約 
+, and your files are only read.	，而且只會讀取你的檔案。
+Connect a controller, or turn on touch controls in Settings > In game.	請連接控制器，或在「設定 > 遊戲中」開啟觸控操作。
+Touch controls	觸控操作
+Play with the screen: layout, opacity and sensitivity	用螢幕遊玩：配置、不透明度和靈敏度
+Reset	重設
+Drag a control; use - / + to resize it.	拖曳按鈕來移動；用 - / + 調整大小。
+To use touch controls, turn off split-screen and restart the game.	要使用觸控操作，請關閉分割畫面並重新啟動遊戲。
+Auto hides them on devices with their own controls. A controller hides them; a touch brings them back.	「自動」會在自帶按鍵的裝置上隱藏。使用控制器時會隱藏；觸碰螢幕就會回來。
+Touch plays as player 1. For split-screen, turn touch controls off before you start.	觸控會以玩家 1 遊玩。要用分割畫面，請在開始前關閉觸控操作。
+Touch opacity	觸控不透明度
+Control size	按鈕大小
+Look sensitivity	視角靈敏度
+Left-handed layout	左手配置
+Swap the two sides	左右兩側對調
+Aim	瞄準
+Tap to turn aim on and off, or hold it	點一下開啟或關閉瞄準，或改為按住
+Tap	點一下
+Hold	按住
+Run	奔跑
+Hold to run, or tap twice to keep running	按住奔跑，或點兩下持續奔跑
+Double tap	點兩下
+Fade when idle	閒置時淡出
+The controls fade after four seconds without a touch	四秒沒有觸碰後，按鈕會淡出
+Vibrate on press	按下時震動
+A short tick when you press a button	按下按鈕時短促震動
+The stick appears under your left thumb. Drag the right side to look. Flick the weapons button to change weapon. Tap the stick twice to click it.	搖桿會出現在你的左手拇指下。拖曳右側來轉動視角。從武器按鈕滑動來切換武器。點兩下搖桿就是按下搖桿。
+In menus, the stick moves, A chooses and B goes back. The tags on the top edge are the session panel, Pause and Scores.	在選單中，搖桿移動，A 選擇，B 返回。上緣的標籤是面板、暫停和計分板。
+Edit touch layout	編輯觸控配置
+To move or resize the controls, open the session panel while playing.	要移動按鈕或調整大小，請在遊玩時開啟面板。
+Frame rate	帧率
+How solid the controls look over the game	控制按钮在游戏画面上的不透明程度
+Bigger is easier to hit; smaller shows more of the game	越大越容易按到；越小能看到更多游戏画面
+How far the view turns as you drag	拖动时视角转动的幅度
+How it plays	玩法说明
+Reset?	重置？
+Your screen is set to 60 Hz in the device's settings. Switch it to 120 Hz there, or 40 will look uneven.	设备设置中屏幕为 60 Hz。请在那里切换到 120 Hz，否则 40 会显得不流畅。
+Horde bot teammates	持久战机器人队友
+Fills your Horde squad to five with the game's own bots, on your team. They fight, and the wave goes on while any of them lives. Used from the next start	用游戏自带的机器人把你的持久战小队补满五人，加入你的队伍。它们会战斗，只要还有一个活着，这一波就继续。下次启动时生效
+Fill the Squad	补满小队
+Turn on Horde bot teammates	开启持久战机器人队友
+New, and only in Emergence Native: bot teammates in Horde. The original games never had them. Gears of War 2 and 3 can now fill your squad to five with the games' own bots, fighting on your team.\n\nSwitch it on here, or any time on a game's Details page.	新功能，只在 Emergence Native 中提供：持久战机器人队友。原版游戏从未有过。现在 Gears of War 2 和 3 可以用游戏自带的机器人把你的小队补满五人，与你并肩作战。\n\n在这里开启，或随时在游戏的详情页面开启。
+Stick	摇杆
+Swipe	滑动
+Stick: push your right thumb the way you want to turn, and hold to keep turning. Swipe: the view follows your thumb as it moves	摇杆：把右手拇指推向想转的方向，按住可持续转动。滑动：视角跟随拇指的移动
+Higher turns faster for the same thumb movement	数值越高，同样的拇指移动转得越快
+A stick appears under each thumb: left to move, right to look. Flick the weapons button to change weapon. Tap the left stick twice to click it.	每个拇指下方会出现一个摇杆：左边移动，右边转视角。轻扫武器按钮可切换武器。双击左摇杆相当于按下摇杆。
+In menus only the stick, A, B, X and Y show: the stick moves, A chooses and B goes back. The tags on the top edge are the session panel, Pause and Scores.	在菜单中只显示摇杆和 A、B、X、Y：摇杆移动，A 选择，B 返回。顶部边缘的标签是会话面板、暂停和计分。
+40 is the recommended step up: smoother, more battery, and it needs a 120 Hz screen. 60 is experimental and demanding: only the strongest chips hold it, and the device runs hot. Go back to 30 if anything moves at the wrong speed. Used from the next start	40 是推荐的提升：更流畅、更耗电，并且需要 120 Hz 屏幕。60 为实验性且要求很高：只有最强的芯片能稳住，设备会发热。如果有任何东西速度不对，请改回 30。下次启动时生效
+Touch controls: play without a controller. A stick under each thumb, a smaller set in menus, and they leave the picture in cutscenes. Settings > In game > Touch controls.	触控操作：不用手柄也能玩。每个拇指下各有一个摇杆，菜单中显示精简按钮，过场动画时按钮会从画面上消失。设置 > 游戏中 > 触控操作。
+New, and only in Emergence Native: bot teammates in Horde for Gears of War 2 and 3. Switch it on from a game's Details page.	新功能，只在 Emergence Native 中提供：Gears of War 2 和 3 的持久战机器人队友。在游戏的详情页面开启。
+New frame rates for Gears of War 2 and 3 in Settings > Picture: 40 is the recommended step up, 60 is experimental and demanding.	设置 > 画面 中为 Gears of War 2 和 3 新增帧率：40 是推荐的提升，60 为实验性且要求很高。
+Every game uses much less memory at start, which fixes crashes some devices had within minutes of starting.	所有游戏启动时占用的内存大幅减少，修复了部分设备启动几分钟内崩溃的问题。
+More shaders are prepared ahead from players' own play, so fewer stutters the first time you see something. Each game prepares them once after this update.	根据玩家的实际游玩预先准备了更多着色器，第一次看到新内容时卡顿更少。本次更新后每个游戏会准备一次。
+Save backups to a memory card no longer stop working on some devices.	在部分设备上，存档备份到存储卡不再中途失效。
+Our own driver for this chip, Hollow, is an experimental choice under Settings > Graphics driver.	我們為這款晶片自製的驅動程式 Hollow，可在「設定 > 顯示驅動程式」中選用，目前為實驗性質。
+by {0}, built from {1}	由 {0} 製作，以 {1} 為基礎
+by {0}, from the author's own release	由 {0} 製作，取自作者本人的發佈頁
+A recommended driver for this chip is ready: {0}, by {1}. It is not ours: it is downloaded from its author's own release and checked by us before it is used.	這款晶片的建議驅動程式已就緒：{0}，由 {1} 製作。它不是我們的作品：會從作者本人的發佈頁下載，並在使用前由我們檢查。
+Get {0}	取得 {0}
+Use {0} now?	現在使用 {0}？
+It is downloaded and ready. Your games still start with the driver you chose: {0}.	已下載完成，可以使用。你的遊戲仍會以你選擇的驅動程式啟動：{0}。
+Keep my choice	保留我的選擇
+Use it	使用
+Recommended for your chip, by {0}	建議用於你的晶片，由 {0} 製作
+All drivers	所有驅動程式
+Every driver for your chip, and this device's own	適用於你晶片的所有驅動程式，以及此裝置內建的驅動程式
+Experimental	實驗性
+The driver built into your device	你裝置內建的驅動程式
+Other drivers for your chip	適用於你晶片的其他驅動程式
+Bot	机器人
+Your Horde squad: you and four bot teammates	你的持久战小队：你和四名机器人队友
+Hold one you ticked yourself to untick it.	長按自行勾選的項目即可取消勾選。
+Swipe to move  ·  Tap to choose	滑动移动  ·  轻触选择
+In menus the whole screen is the control: swipe to move, tap to choose. B, X and Y sit on the right edge, the bumpers and triggers along the top. The tags on the top edge are the session panel, Pause and Scores.	在菜单中整个屏幕都是控制区：滑动移动，轻触选择。B、X、Y 在右边缘，肩键和扳机键在顶部。顶部边缘的标签是会话面板、暂停和计分。
+Added DLC support: the All Fronts Collection for Gears of War 2, and RAAM's Shadow, Horde Command Pack, Versus Booster, Fenix Rising and Forces of Nature for Gears of War 3.	新增 DLC 支持：Gears of War 2 的 All Fronts Collection，以及 Gears of War 3 的 RAAM's Shadow、Horde Command Pack、Versus Booster、Fenix Rising 和 Forces of Nature。
+Your DLC files are found on your storage by themselves and added in one press.	你的 DLC 文件会在存储中自动找到，一键即可添加。
+by {0}	作者：{0}
+for Adreno {0}	适用于 Adreno {0}
+by Oxide Shift  ·  for Adreno 6xx and 7xx  ·  tuned for these games; some fixes need it	作者：Oxide Shift  ·  适用于 Adreno 6xx 和 7xx  ·  为这些游戏调校，部分修复需要它
+You are on the recommended driver for this chip: {0}, by {1}.	你正在使用此芯片的推荐驱动：{0}，作者：{1}。
+Look style	视角操作方式
+Japan	日本
+Europe	歐洲
+Germany	德國
+Italy	義大利
+Spain	西班牙
+USA	美國
+Australia	澳洲
+France	法國
+World	全球
+Europe, Australia (Rev 1)	歐洲、澳洲 (Rev 1)
+Europe (English, Russian)	歐洲（英文、俄文）

@@ -29,6 +29,9 @@ final class SessionPanel extends FrameLayout {
         default void gyro(String mode, float gain) {}
         /** Whether the panel offers the gyro row (a running game on a device with a gyroscope). */
         default boolean gyroRow() { return false; }
+        default boolean touchRow() { return false; }
+        default boolean touchAllowed() { return true; }
+        default void touch(boolean edit) {}
     }
 
     /** Test tools in the panel (the "Test achievement card" row). Off for public releases. */
@@ -81,7 +84,7 @@ final class SessionPanel extends FrameLayout {
         // below the panel on a short screen (a handheld's upper screen in landscape). The room left is what the
         // overlay keeps for its own edges, the status line and the hints.
         boolean gyro = host.gyroRow() && org.libsdl.app.GyroAim.available(c);
-        int rows = 5 + (gyro ? 1 : 0) + (TEST_TOOLS ? 1 : 0);   // Return, Brightness, Volume, (Gyro), Achievements/Settings, End session
+        int rows = 5 + (gyro ? 1 : 0) + (host.touchRow() ? 1 : 0) + (TEST_TOOLS ? 1 : 0);
         // The height this panel really has once it is laid out (any screen, one or two of them); before that, an
         // estimate from the screen. onSizeChanged builds the rows again when the real height is known.
         float room = builtFor > 0 ? builtFor / getResources().getDisplayMetrics().density
@@ -97,6 +100,7 @@ final class SessionPanel extends FrameLayout {
         Kit.add(p, new BrightnessBar(c, true), -1, Ui.dp(row), gap);
         // Gyro aim, tuned while playing: mode and sensitivity, live on Return (owner, 2026-12-09).
         if (gyro) Kit.add(p, new GyroBar(c, host::gyro), -1, Ui.dp(row), gap);
+        if (host.touchRow()) Kit.add(p, fit(Kit.button(c, T.t("Touch controls"), Plate.SECONDARY, v -> touchSettings()), k), -1, Ui.dp(row), gap);
         // Achievements and Settings side by side: one row for two.
         LinearLayout pair = new LinearLayout(c);
         pair.setClipChildren(false);
@@ -176,6 +180,15 @@ final class SessionPanel extends FrameLayout {
         b.setPadding(b.getPaddingLeft(), 0, b.getPaddingRight(), 0);
         if (k < 0.75f) b.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, b.getTextSize() * Math.max(0.82f, k / 0.75f));
         return b;
+    }
+
+    private void touchSettings() {
+        Context c = getContext();
+        LinearLayout p = Kit.column(c);
+        p.addView(Ui.display(c, T.t("Touch controls"), 22, Ui.TEXT));
+        p.addView(TouchSettings.content(c, () -> host.touch(false), () -> host.touch(true), host.touchAllowed()), new LinearLayout.LayoutParams(-1, 0, 1));
+        Kit.add(p, Kit.button(c, T.t("Done"), Plate.PRIMARY, v -> main(true)), -1, Ui.dp(48), 8);
+        swap(p, false);
     }
 
     private void confirm() {

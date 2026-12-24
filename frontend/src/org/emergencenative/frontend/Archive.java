@@ -86,6 +86,68 @@ final class Archive implements Closeable {
         }
     }
 
+    /**
+     * For a zip: true when its directory names anything the finder looks for (a disc image, a default.xex, a file the
+     * size of a title update, one named like a content package (an add-on), or one over 1 GB). The directory is read straight off the file, one record at a time,
+     * without making objects, so another game's big data zip is passed over without opening it. A Xiaomi's launcher ran
+     * out of memory opening a Forza bin.zip and the update download on another thread crashed (0.6.8, 2026-12-17).
+     * A file with no zip directory is not worth opening either: the library would only fail on it. A 7z: always true.
+     */
+    static boolean worthOpening(File f) {
+        if (!f.getName().toLowerCase(Locale.ROOT).endsWith(".zip")) return true;
+        try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r")) {
+            long len = r.length();
+            int tail = (int) Math.min(len, 22 + 65535 + 20);
+            if (tail < 22) return false;
+            byte[] b = new byte[tail];
+            r.seek(len - tail);
+            r.readFully(b);
+            long at = -1, count = 0;
+            for (int i = tail - 22; i >= 0; i--) {
+                if (le(b, i, 4) != 0x06054b50L) continue;
+                count = le(b, i + 10, 2);
+                at = le(b, i + 16, 4);
+                if ((count == 0xFFFF || at == 0xFFFFFFFFL) && i >= 20 && le(b, i - 20, 4) == 0x07064b50L) {
+                    long z64 = le(b, i - 20 + 8, 8);
+                    if (z64 >= 0 && z64 + 56 <= len) {
+                        byte[] z = new byte[56];
+                        r.seek(z64);
+                        r.readFully(z);
+                        if (le(z, 0, 4) == 0x06064b50L) { count = le(z, 32, 8); at = le(z, 48, 8); }
+                    }
+                }
+                break;
+            }
+            if (at < 0 || at >= len) return false;
+            java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(
+                java.nio.channels.Channels.newInputStream(r.getChannel().position(at)), 1 << 16));
+            byte[] h = new byte[46];
+            byte[] name = new byte[0xFFFF];
+            boolean updateSized = false;
+            for (long k = 0; k < count && k < 200_000; k++) {
+                in.readFully(h);
+                if (le(h, 0, 4) != 0x02014b50L) return true;   // a directory we cannot follow: let the library decide
+                long size = le(h, 24, 4);
+                int n = (int) le(h, 28, 2), extra = (int) le(h, 30, 2), comment = (int) le(h, 32, 2);
+                in.readFully(name, 0, n);
+                String s = new String(name, 0, n, java.nio.charset.StandardCharsets.ISO_8859_1).toLowerCase(Locale.ROOT);
+                if (s.endsWith(".iso") || s.endsWith("default.xex") || size == 0xFFFFFFFFL || size > (1L << 30)) return true;
+                if (size > (3L << 20) / 2 && size < (8L << 20)) updateSized = true;
+                // An add-on package: no ending on its name (a map pack is 100 MB or more, a key just over 1 MB).
+                if (size > (256L << 10) && n > 0 && s.charAt(n - 1) != '/' && Finder.packageName(s.substring(s.lastIndexOf('/') + 1))) updateSized = true;
+                for (int skip = extra + comment; skip > 0; ) {
+                    int got = in.skipBytes(skip);
+                    if (got <= 0) { in.readByte(); got = 1; }
+                    skip -= got;
+                }
+            }
+            // A title update or an add-on comes in a small archive; thousands of files with one like that are another game's data.
+            return updateSized && count <= 2_000;
+        } catch (IOException | RuntimeException e) {
+            return true;
+        }
+    }
+
     private static long le(byte[] b, int at, int n) {
         long v = 0;
         for (int k = n - 1; k >= 0; k--) v = (v << 8) | (b[at + k] & 0xff);

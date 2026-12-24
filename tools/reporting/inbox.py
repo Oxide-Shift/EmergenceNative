@@ -650,6 +650,22 @@ class SecureInbox(ThreadingMixIn, HTTPServer):
             return count <= limit
 
 
+def by_name(tls, folder):
+    """Clients that ask for this server by name get domain.pem/domain.key from the folder, when both are there.
+    A client that uses the bare address sends no name and keeps getting the certificate it has pinned."""
+    cert, key = os.path.join(folder, "domain.pem"), os.path.join(folder, "domain.key")
+    if not (os.path.isfile(cert) and os.path.isfile(key)):
+        return
+    named = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    named.minimum_version = ssl.TLSVersion.TLSv1_2
+    named.load_cert_chain(cert, key)
+
+    def pick(sock, name, _):
+        if name:
+            sock.context = named
+    tls.sni_callback = pick
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=["serve", "digest", "snapshot"])
@@ -674,6 +690,7 @@ def main():
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.minimum_version = ssl.TLSVersion.TLSv1_2
     tls.load_cert_chain(args.database.parent / "server.pem", args.database.parent / "server.key")
+    by_name(tls, args.database.parent)
     with SecureInbox(("0.0.0.0", args.port), tls) as server:
         server.reader = key.read_text(encoding="ascii").strip()
         if len(server.reader) < 40:

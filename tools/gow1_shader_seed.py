@@ -102,6 +102,18 @@ def merge(out_name, names):
         for record in p:
             pipelines.setdefault(record, None)
         print(f"{name}: {len(s)} shaders, {len(p)} combinations, {len(pipelines) - before} new")
+    # Drop combinations whose vertex or pixel shader is in none of the recordings. The engine's
+    # store can hold such records (its write thread can append a combination before the shader it
+    # uses, so a kill or a device loss in between leaves the record alone); a device loading one
+    # only logs "pixel_shader_not_found", but it should not ship. Vertex shader hash at byte 8,
+    # pixel shader hash at byte 24 (0 = none), checked against seed-20261219-players.
+    dead = [r for r in pipelines
+            if struct.unpack_from("<Q", r, 8)[0] not in shaders
+            or (struct.unpack_from("<Q", r, 24)[0] and struct.unpack_from("<Q", r, 24)[0] not in shaders)]
+    for record in dead:
+        del pipelines[record]
+        print(f"  dropped: vs={struct.unpack_from('<Q', record, 8)[0]:016X} "
+              f"ps={struct.unpack_from('<Q', record, 24)[0]:016X} (shader not recorded)")
     out = STORE / out_name
     out.mkdir(parents=True, exist_ok=True)
     (out / XSH).write_bytes(shader_header + b"".join(shaders.values()))

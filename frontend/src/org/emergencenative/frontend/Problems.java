@@ -72,6 +72,15 @@ final class Problems {
     static String about(String english) {
         if (english.equals("A story campaign set before the first game, with its own arcade mode"))
             return T.t("A story campaign set before the first game, with its own arcade mode");
-        return english;
+        switch (english) {
+            case "Two more maps for Versus": return T.t("Two more maps for Versus");
+            case "Four more maps for Versus": return T.t("Four more maps for Versus");
+            case "All 19 add-on maps for Versus and Horde, and a campaign chapter that was cut from the game":
+                return T.t("All 19 add-on maps for Versus and Horde, and a campaign chapter that was cut from the game");
+            case "Two more maps for Versus, Horde and Beast": return T.t("Two more maps for Versus, Horde and Beast");
+            case "Five more maps for Versus, Horde and Beast": return T.t("Five more maps for Versus, Horde and Beast");
+            case "Three more maps, and new fortifications for Horde": return T.t("Three more maps, and new fortifications for Horde");
+            default: return english;
+        }
     }
 }

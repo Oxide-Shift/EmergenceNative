@@ -86,10 +86,18 @@ final class UpdatesScreen extends Screens.Screen {
         Kit.add(col, Ui.text(a.ui, T.t("Emergence Native checks the signature of every code, engine and driver update. Close the game before updating it. Locate and provide your own game files, title updates and add-ons."), 13.5f, Ui.MUTED), -1, -2, 16);
         if (ix == null && Packs.problem == null) { looking(); Packs.check(a, true, () -> { if (!a.isFinishing() && status.isAttachedToWindow()) a.refresh(); }); }
         // A list from a while ago may name versions that were since replaced: look again as the page opens.
-        else if (ix != null && Packs.installing == 0 && System.currentTimeMillis() - ix.fetched > Packs.FRESH)
+        // Once a minute at most: a failed look redraws this page, and with the server away that would look again at
+        // once, several times a second for as long as the page stays open (seen on an Odin 3, 2026-12-23).
+        else if (ix != null && Packs.installing == 0 && System.currentTimeMillis() - ix.fetched > Packs.FRESH
+                && android.os.SystemClock.elapsedRealtime() - lookedAgain > 60_000) {
+            lookedAgain = android.os.SystemClock.elapsedRealtime();
             status.post(this::recheck);
+        }
         return s[0];
     }
+
+    /** When this page last looked again by itself (not a press of the button). */
+    private static long lookedAgain = -60_000;
 
     /** What the last press found, said once on the page drawn after it. */
     private static String answer;
@@ -138,7 +146,7 @@ final class UpdatesScreen extends Screens.Screen {
     /** One after another: the packs, then (last, because it restarts the app) the launcher itself. */
     private void chain(final ArrayList<Packs.Pack> todo, final boolean self) {
         if (AutoPacks.busy() && !todo.isEmpty()) return;   // the same packs are already on their way (followAuto shows it)
-        if (busy && meter.getVisibility() == View.VISIBLE && todo.isEmpty() && !self) return;
+        if (busy) return;   // a second press queued the same packs again, and unpacked over the ones just put in use
         busy = true;
         meter.setVisibility(View.VISIBLE);
         if (!todo.isEmpty()) {
@@ -196,10 +204,27 @@ final class UpdatesScreen extends Screens.Screen {
         Kit.add(panel, keep, -1, Ui.dp(58), 18);
         Kit.add(panel, Kit.button(a.ui, T.t("Go back"), Plate.SECONDARY, v -> {
             a.closeDialog();
-            Toast.makeText(a, Packs.rollback(a, p.kind, p.id) ? T.t("The earlier version is back.") : T.t("There is no earlier version to go back to."), Toast.LENGTH_SHORT).show();
+            boolean back = Packs.rollback(a, p.kind, p.id);
+            if (back) truth(p.kind, p.id);
+            Toast.makeText(a, back ? T.t("The earlier version is back.") : T.t("There is no earlier version to go back to."), Toast.LENGTH_SHORT).show();
             a.refresh();
         }), -1, Ui.dp(54), 10);
         a.dialog(panel, keep);
+    }
+
+    /**
+     * What the list says of one part, read again from the device. The list works out "installed" and "the build here
+     * does what this one does" once, as it is fetched; going back a version changes both. Left as they were, the row
+     * went on reading "Up to date" with the list's version until the list was fetched again (seen on a device,
+     * 2026-12-23: the Engine row kept showing the test version right after going back). The same rules as the fetch.
+     */
+    private void truth(String kind, String id) {
+        Packs.Index ix = Packs.index;
+        Packs.Pack q = ix == null ? null : ix.find(kind, id);
+        if (q == null) return;
+        q.installed = Packs.installed(a, kind, id);
+        q.same = q.installed > 0 && (!q.content.isEmpty() && q.content.equalsIgnoreCase(Packs.installedContent(a, kind, id))
+                || !q.own.isEmpty() && q.own.equalsIgnoreCase(Packs.installedOwn(a, kind, id)));
     }
 
     /** A plain progress line; redrawn only when the number moves. */

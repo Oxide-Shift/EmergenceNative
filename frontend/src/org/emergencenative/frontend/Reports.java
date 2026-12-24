@@ -46,17 +46,20 @@ final class Reports {
      * app when the project's own release is built (private/frontend-assets/, see tools/build_apks.py). A build
      * made without them has no inbox and sends nothing.
      */
-    private String base;
+    private String[] bases;
 
-    private String base() throws IOException {
-        if (base == null) try (InputStream in = app.getAssets().open("report-inbox.txt")) {
+    /** The inbox's addresses, in the order to try them (one per line in the file). */
+    private synchronized String[] bases() throws IOException {
+        if (bases == null) try (InputStream in = app.getAssets().open("report-inbox.txt")) {
             byte[] b = new byte[512];
             int n = Math.max(0, in.read(b));
-            String s = new String(b, 0, n, java.nio.charset.StandardCharsets.UTF_8).trim();
-            if (!s.startsWith("https://")) throw new IOException("No report inbox in this build");
-            base = s.endsWith("/") ? s : s + "/";
+            java.util.ArrayList<String> all = new java.util.ArrayList<>();
+            for (String s : new String(b, 0, n, java.nio.charset.StandardCharsets.UTF_8).split("\\s+"))
+                if (s.startsWith("https://")) all.add(s.endsWith("/") ? s : s + "/");
+            if (all.isEmpty()) throw new IOException("No report inbox in this build");
+            bases = all.toArray(new String[0]);
         } catch (java.io.FileNotFoundException e) { throw new IOException("No report inbox in this build"); }
-        return base;
+        return bases;
     }
     private static final long BEAT_MS = 5 * 60 * 1000L;   // was 10 until 2026-12-04; the inbox's "open now" window follows it
     private static javax.net.ssl.SSLSocketFactory tls;
@@ -623,8 +626,19 @@ final class Reports {
 
     // ---- Transport ----
 
+    /** To the first inbox that answers as one. A report carries its own id, so one that arrives twice counts once. */
     private int post(String path, String body) throws IOException {
-        HttpURLConnection c = open(path);
+        IOException failed = null;
+        for (String base : bases()) try {
+            int status = postTo(base + path, body);
+            if (status != -1) return status;
+        } catch (IOException e) { failed = e; }
+        if (failed != null) throw failed;
+        return -1;
+    }
+
+    private int postTo(String address, String body) throws IOException {
+        HttpURLConnection c = open(address);
         try {
             byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
             c.setRequestMethod("POST");
@@ -637,12 +651,14 @@ final class Reports {
         } finally { c.disconnect(); }
     }
 
-    private synchronized HttpURLConnection open(String path) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL(base() + path).openConnection();
+    private synchronized HttpURLConnection open(String address) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(address).openConnection();
         if (tls == null) try (InputStream pem = app.getAssets().open("report-inbox.pem")) {
             java.security.KeyStore keys = java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType());
             keys.load(null, null);
-            keys.setCertificateEntry("inbox", java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(pem));
+            int n = 0;   // one certificate per server, in one file
+            for (java.security.cert.Certificate one : java.security.cert.CertificateFactory.getInstance("X.509").generateCertificates(pem))
+                keys.setCertificateEntry("inbox" + n++, one);
             javax.net.ssl.TrustManagerFactory trust = javax.net.ssl.TrustManagerFactory.getInstance(
                     javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm());
             trust.init(keys);

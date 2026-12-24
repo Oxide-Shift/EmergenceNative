@@ -70,6 +70,13 @@ final class TourStage extends FrameLayout {
         shade.invalidate();
     }
 
+    /** The words' own band is told to the iron, which darkens the art behind them there (see Iron.band). */
+    @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        super.onLayout(changed, l, t, r, b);
+        View words = col.getChildAt(0);
+        if (words != null && words.getHeight() > 0) ((Iron) shade).band(col.getTop() + words.getTop(), col.getTop() + words.getBottom());
+    }
+
     /**
      * The stage behind the words: black iron, a fissure of red light breaking across it with embers rising out of
      * it, and the Crimson Omen large and faint behind everything. With the game's art showing through, the iron
@@ -80,6 +87,40 @@ final class TourStage extends FrameLayout {
         private final Path crack = new Path();
         private final Kit.Seal omen;
         boolean through;
+        /**
+         * Where the step's words stand, top and bottom. With the art showing through, the library behind is still a
+         * lit page: its tagline and its buttons ghosted right behind the sentences (Thor, 2026-12-24). The iron is
+         * thicker in this one band, nearly solid where the lines start and thinning to the right, feathered above
+         * and below; the art still carries the rest of the screen.
+         */
+        private float bandTop, bandBottom;
+        private Shader[] bandShade;
+        private static final int STRIPS = 48;   // fine enough that no step between two shows
+
+        void band(float top, float bottom) {
+            if (top == bandTop && bottom == bandBottom) return;
+            bandTop = top; bandBottom = bottom; bandShade = null;
+            if (through) invalidate();
+        }
+
+        private void drawBand(Canvas c, float w) {
+            float feather = Ui.dpf(46), t = bandTop - feather, b = bandBottom + feather, k = feather / (b - t);
+            if (bandShade == null) {
+                bandShade = new Shader[STRIPS];
+                for (int i = 0; i < STRIPS; i++) {
+                    // solid to just under half-way across, then easing off towards the right edge
+                    float x = (i + 0.5f) / STRIPS, a = x < 0.45f ? 0.86f : 0.86f - 0.40f * (x - 0.45f) / 0.55f;
+                    int ink = Ui.alpha(0xFF050303, a);
+                    bandShade[i] = new LinearGradient(0, t, 0, b, new int[]{0x00050303, ink, ink, 0x00050303}, new float[]{0f, k, 1f - k, 1f}, Shader.TileMode.CLAMP);
+                }
+            }
+            for (int i = 0; i < STRIPS; i++) {
+                p.setShader(bandShade[i]);
+                c.drawRect(Math.round(w * i / STRIPS), t, Math.round(w * (i + 1) / STRIPS), b, p);   // whole pixels: no seams
+            }
+            p.setShader(null);
+        }
+
         private final float[] ex = new float[28], ey = new float[28], es = new float[28];
         private long t0 = android.os.SystemClock.uptimeMillis();
 
@@ -112,6 +153,7 @@ final class TourStage extends FrameLayout {
             p.setShader(new LinearGradient(0, 0, w, 0, through ? new int[]{0xF6060404, 0xDC070505, 0x66060404} : new int[]{0xFF070505, 0xFF0D0909, 0xFF0A0707},
                     null, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, w, h, p);
+            if (through && bandBottom > bandTop) drawBand(c, w);
             p.setShader(new android.graphics.RadialGradient(w * 0.12f, h * 1.05f, h * 0.9f, 0x55A01818, 0x00000000, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, w, h, p);
             p.setShader(null);
@@ -162,8 +204,12 @@ final class TourStage extends FrameLayout {
                 if (v.getParent() instanceof ViewGroup) ((ViewGroup) v.getParent()).removeView(v);
                 // Cards get a set width; the words keep at least half the screen.
                 boolean wide = "wide".equals(v.getTag());   // a controls card: rows of keys and words side by side
-                boolean card = wide || v instanceof FoundCard || "needs".equals(v.getTag());
-                int cw = wide ? Math.min(Ui.dp(540), getWidth() / 2 - Ui.dp(10)) : Math.min(Ui.dp(420), getWidth() / 2 - Ui.dp(60));
+                // The install board too: it fills whatever width it is offered, and offered all of it, it left the
+                // step's title and words no room at all: the two install steps showed the board and nothing to say
+                // what the step was (Thor, 2026-12-24; the lower screen only says "Read more on the top screen").
+                boolean board = v instanceof InstallsCard;
+                boolean card = wide || board || v instanceof FoundCard || "needs".equals(v.getTag());
+                int cw = wide ? Math.min(Ui.dp(540), getWidth() / 2 - Ui.dp(10)) : board ? Math.min(Ui.dp(460), getWidth() / 2 - Ui.dp(30)) : Math.min(Ui.dp(420), getWidth() / 2 - Ui.dp(60));
                 slot.addView(v, new LayoutParams(card ? cw : -2, -2));
                 title.setTextSize(v != null && card ? (Ui.locust ? 26 : 30) : (Ui.locust ? 30 : 34));
             }

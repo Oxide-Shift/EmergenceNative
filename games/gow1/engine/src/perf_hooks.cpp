@@ -1776,3 +1776,26 @@ REX_HOOK_RAW(sub_829F3B10) {
   }
   __imp__sub_829F3B10(ctx, base);
 }
+
+
+// --- Second local player switch (off by default; 2026-12-22, renamed 2026-12-23) ------------------------
+// Gears of War's Versus > Local (split-screen) refuses to start unless two players are signed in, and the
+// SDK signs in only user index 0. EN_GOW1_SECOND_PLAYER=1 makes the game's sign-in-state wrapper
+// (sub_829F3860, a tail call to XamUserGetSigninState) also answer "signed in locally" for user index 1.
+// The host is meant to set it only when the launcher's Split-screen setting is on for Gears 1. With it on
+// a local Versus match starts and plays on the PC (Raven Down, 2026-12-23). Only this check is faked:
+// user 1 has no XUID, name or profile, and co-op campaign with it on is not checked yet.
+REX_EXTERN(__imp__sub_829F3860);
+REX_HOOK_RAW(sub_829F3860) {
+  static const bool fake = [] {
+    const char* v = std::getenv("EN_GOW1_SECOND_PLAYER");
+    const bool on = v && v[0] == '1';
+    if (on) std::fprintf(stderr, "gow1: second player switch on: user 1 reported as signed in\n");
+    return on;
+  }();
+  if (fake && ctx.r3.u32 == 1) {
+    ctx.r3.u64 = 1;  // eXUserSigninState_SignedInLocally
+    return;
+  }
+  __imp__sub_829F3860(ctx, base);
+}

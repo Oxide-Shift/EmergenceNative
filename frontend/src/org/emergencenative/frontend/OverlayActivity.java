@@ -38,6 +38,7 @@ public final class OverlayActivity extends Activity {
     private SessionPanel panel;
     private View side, scrim, omen;
     private boolean leaving, right;
+    private final Intent changes = new Intent();
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
@@ -82,7 +83,16 @@ public final class OverlayActivity extends Activity {
             // Gyro aim tuned here goes back to the game with the result: the game applies it as it resumes.
             @Override public boolean gyroRow() { return !preview; }
             @Override public void gyro(String mode, float gain) {
-                setResult(RESULT_OK, new Intent().putExtra("en.gyro_aim", mode).putExtra("en.gyro_gain", String.valueOf(gain)));
+                changes.putExtra("en.gyro_aim", mode).putExtra("en.gyro_gain", String.valueOf(gain));
+                setResult(RESULT_OK, changes);
+            }
+            @Override public boolean touchRow() { return !preview && org.emergencenative.host.TouchConfig.screen(OverlayActivity.this); }
+            @Override public boolean touchAllowed() { return in.getBooleanExtra("en.touch.allowed", true); }
+            @Override public void touch(boolean edit) {
+                TouchSettings.launchExtras(OverlayActivity.this, changes);
+                changes.putExtra("en.touch.edit", edit);
+                setResult(RESULT_OK, changes);
+                if (edit) leave();
             }
             // The launcher comes forward with the report form for this game; the game keeps running behind it
             // and Return to game picks it up where it was.

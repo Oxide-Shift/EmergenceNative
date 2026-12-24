@@ -24,12 +24,15 @@ import android.widget.TextView;
  * Read from Install and AutoSetup; it never starts anything itself. The time for games still in line is their size
  * over the speed seen so far, so it firms up once the first game has been copying for a little while.
  */
-final class InstallsCard extends LinearLayout {
+final class InstallsCard extends LinearLayout implements Tour.Squeezable {
     private final MainActivity a;
     private final TextView head, summary, addon;
     private final Segments segments;
     private final LinearLayout rows;
     private String drawn = "";
+    /** How much height it has given up on a short screen (Tour.Squeezable): 0 none, 1 less air, 2 its smallest. */
+    private int squeeze;
+    private int shownActive = -1;
     /**
      * A slow average of the copying speed (bytes a second), for the games still in line. The second-by-second speed
      * swings a lot (more on a microSD card), and the time for everything swung with it: 17 minutes, then 50 (owner,
@@ -64,37 +67,89 @@ final class InstallsCard extends LinearLayout {
         tick();
     }
 
-    @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); tick(); }
+    @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); shownActive = -1; tick(); }
+
+    /**
+     * A short screen (the walkthrough on a 16:9 handheld: about 270 dp for this board): first the air goes, then
+     * the covers get smaller and a game's add-ons move up beside its name. No words get smaller.
+     */
+    @Override public void squeeze(int level) {
+        if (level == squeeze) return;
+        squeeze = level;
+        boolean on = level > 0;
+        setPadding(Ui.dp(18), Ui.dp(on ? 10 : 16), Ui.dp(18), Ui.dp(on ? 10 : 14));
+        Tour.top(summary, on ? 2 : 4);
+        Tour.top(segments, on ? 6 : 10);
+        Tour.top(rows, on ? 4 : 8);
+        Tour.top(addon, on ? 4 : 6);
+        drawn = "";   // the rows are made again in the new shape
+        tick();
+    }
+
+    /**
+     * In the walkthrough's scrolling window (the board taller than the room it has): the game installing is brought
+     * into view when its turn comes, so the live row is never the one out of sight.
+     */
+    private void reveal(int index) {
+        if (index < 0 || index >= rows.getChildCount()) return;
+        if (!(getParent() instanceof android.widget.ScrollView)) return;
+        android.widget.ScrollView sv = (android.widget.ScrollView) getParent();
+        View r = rows.getChildAt(index);
+        int top = rows.getTop() + r.getTop(), bottom = top + r.getHeight(), y = sv.getScrollY();
+        if (bottom + Ui.dp(8) > y + sv.getHeight()) y = bottom + Ui.dp(8) - sv.getHeight();
+        if (top - Ui.dp(8) < y) y = Math.max(0, top - Ui.dp(8));
+        if (y != sv.getScrollY()) sv.smoothScrollTo(0, y);
+    }
     @Override protected void onDetachedFromWindow() { removeCallbacks(again); super.onDetachedFromWindow(); }
     private final Runnable again = this::tick;
 
     private enum Kind { ACTIVE, PREPARING, ADDON, READY, NEEDS_TU, QUEUED, WAITING, STOPPED, MISSING }
 
     /**
-     * RAAM's Shadow rides on Gears of War 3's row (owner, 2026-12-06: "+ RAAMS Shadow" under Gears 3, and "the single
-     * loading bar should also just include RAAMs Shadow"): when the player asked for it and it was found, Gears 3
-     * is not ready until it is in, and its one bar covers both.
+     * A game's add-ons ride on its row (owner, 2026-12-06: "+ RAAMS Shadow" under Gears 3, and "the single loading
+     * bar should also just include RAAMs Shadow"; from 2026-12-22 the map packs too): when the player asked for
+     * add-ons and some were found, the game is not ready until they are in, and its one bar covers them all.
      */
-    private boolean withRaam() {
-        Games.Game g3 = Games.byId("gow3");
-        if (!Prefs.get(getContext()).getBoolean(Prefs.RAAM_LOOK, false)) return false;
-        Addons.Job aj = raamJob();
-        if (aj != null && aj.error != null) return false;
-        return !Finder.found(g3, Finder.RAAM).isEmpty() || raamIn();
-    }
-    private boolean raamIn() { return Addons.installed(getContext(), Games.byId("gow3"), "raam"); }
-    private static Addons.Job raamJob() {
-        Addons.Job aj = Addons.job;
-        return aj != null && aj.addon.id.equals("raam") ? aj : null;
-    }
-    private static long raamBytes() {
-        java.util.List<Finder.Found> f = Finder.found(Games.byId("gow3"), Finder.RAAM);
-        return f.isEmpty() ? 2L << 30 : f.get(0).size;
-    }
-    /** How much of Gears 3's bar is the game itself (the rest is RAAM's Shadow). */
-    private static float gameShare(Games.Game g) { long b = bytes(g); return b / (float) (b + raamBytes()); }
-    private boolean raam, raamDone;
+    private final java.util.Map<String, java.util.List<Addons.Addon>> ride = new java.util.HashMap<>();
+    private final java.util.Map<String, Integer> rideIn = new java.util.HashMap<>();
 
+    private java.util.List<Addons.Addon> ride(Games.Game g) {
+        java.util.List<Addons.Addon> l = ride.get(g.id);
+        return l == null ? java.util.Collections.<Addons.Addon>emptyList() : l;
+    }
+    /** How many of the game's riding add-ons are installed. */
+    private int rideIn(Games.Game g) { Integer n = rideIn.get(g.id); return n == null ? 0 : n; }
+    /** Add-ons ride along and at least one is still to go in. */
+    private boolean rideOpen(Games.Game g) { return !ride(g).isEmpty() && rideIn(g) < ride(g).size(); }
+
+    /** The add-on installing for this game right now, or null. */
+    private static Addons.Job addonJob(Games.Game g) {
+        Addons.Job aj = Addons.job;
+        return aj != null && aj.game == g && aj.running() ? aj : null;
+    }
+    /** About how many bytes an add-on is: its found copy's size, or a typical map pack. */
+    private static long addonBytes(Games.Game g, Addons.Addon x) {
+        java.util.List<Finder.Found> f = Finder.found(g, x.id);
+        return f.isEmpty() ? (x.id.equals("raam") ? 2L << 30 : 256L << 20) : Math.max(1, f.get(0).size);
+    }
+    private long rideBytes(Games.Game g) {
+        long n = 0;
+        for (Addons.Addon x : ride(g)) n += addonBytes(g, x);
+        return n;
+    }
+    /** The bytes of riding add-ons still to copy, the one under way counted by what it has left. */
+    private long rideLeft(Games.Game g) {
+        long n = 0;
+        Addons.Job aj = addonJob(g);
+        for (Addons.Addon x : ride(g)) {
+            if (Addons.installed(getContext(), g, x.id)) continue;
+            long b = addonBytes(g, x);
+            n += aj != null && aj.addon.id.equals(x.id) ? Math.round(b * (1f - aj.fraction())) : b;
+        }
+        return n;
+    }
+    /** How much of a game's bar is the game itself (the rest is its add-ons). */
+    private float gameShare(Games.Game g) { long b = bytes(g); return b / (float) (b + rideBytes(g)); }
     private Kind kind(Games.Game g) {
         if (Install.running(g) != null) return Kind.ACTIVE;
         if (AutoSetup.preparing == g) return Kind.PREPARING;
@@ -103,7 +158,7 @@ final class InstallsCard extends LinearLayout {
         Games.Status st = a.games.status(g);
         if (AutoSetup.failed.containsKey(g.id) && st.state == Games.State.NEEDS_SETUP) return Kind.STOPPED;
         if (st.state == Games.State.READY || st.state == Games.State.RUNNING) {
-            if (g.id.equals("gow3") && raam && !raamDone) return Kind.ADDON;
+            if (rideOpen(g)) return Kind.ADDON;
             return st.needsUpdate ? Kind.NEEDS_TU : Kind.READY;
         }
         if (AutoSetup.disc(g) != null) return AutoSetup.running() ? Kind.QUEUED : Kind.WAITING;
@@ -117,23 +172,28 @@ final class InstallsCard extends LinearLayout {
     }
 
     private void tick() {
-        raam = withRaam();
-        raamDone = raam && raamIn();
+        StringBuilder rides = new StringBuilder();
+        for (Games.Game g : Games.ALL) {
+            java.util.List<Addons.Addon> l = AutoSetup.riding(getContext(), g);
+            int in = 0;
+            for (Addons.Addon x : l) { boolean have = Addons.installed(getContext(), g, x.id); if (have) in++; rides.append(x.id).append(have ? '+' : '-'); }
+            ride.put(g.id, l);
+            rideIn.put(g.id, in);
+            rides.append('|');
+        }
         Kind[] k = new Kind[Games.ALL.length];
         int ready = 0, active = -1;
         long queuedBytes = 0;
-        Addons.Job rj = raamJob();
         for (int i = 0; i < k.length; i++) {
             Games.Game g = Games.ALL[i];
             k[i] = kind(g);
             if (k[i] == Kind.READY || k[i] == Kind.NEEDS_TU) ready++;
             if (k[i] == Kind.ACTIVE || k[i] == Kind.PREPARING || (k[i] == Kind.ADDON && active < 0)) active = i;
             if (k[i] == Kind.QUEUED) queuedBytes += bytes(g);
-            if (g.id.equals("gow3") && raam && !raamDone) {
-                if (k[i] == Kind.QUEUED || k[i] == Kind.ACTIVE || k[i] == Kind.PREPARING) queuedBytes += raamBytes();
-                else if (k[i] == Kind.ADDON) queuedBytes += rj != null && rj.total > 0 ? Math.max(0, rj.total - rj.done) : raamBytes();
-            }
+            // A game's add-ons, still to go in after it (or going in now).
+            if (rideOpen(g) && (k[i] == Kind.QUEUED || k[i] == Kind.ACTIVE || k[i] == Kind.PREPARING || k[i] == Kind.ADDON)) queuedBytes += rideLeft(g);
         }
+        Addons.Job rj = active >= 0 ? addonJob(Games.ALL[active]) : null;
         Install.Job job = active >= 0 ? Install.running(Games.ALL[active]) : null;
         Install.Job last = Install.job;
         if (last != null && last.done && last != counted && last.elapsedMs() > 10_000) {
@@ -178,16 +238,17 @@ final class InstallsCard extends LinearLayout {
 
         StringBuilder key = new StringBuilder();
         for (Kind x : k) key.append(x).append('|');
-        key.append(raam).append(raamDone);
+        key.append(rides);
         if (!key.toString().equals(drawn)) {
             drawn = key.toString();
             rows.removeAllViews();
             for (int i = 0; i < k.length; i++) rows.addView(row(Games.ALL[i], k[i]), new LayoutParams(-1, -2));
         }
-        // RAAM's Shadow, when the player asked for it: after Gears of War 3, with its own progress.
+        // What the rows cannot say about add-ons: one that stopped, or none found at all.
         String ad = addonLine();
         addon.setText(ad);
         addon.setVisibility(ad.isEmpty() ? GONE : VISIBLE);
+        if (active != shownActive) { shownActive = active; final int show = active; post(() -> reveal(show)); }
         Addons.Job aj = Addons.job;
         boolean addonBusy = aj != null && aj.running();
         // The live parts of the game installing, every tick.
@@ -196,22 +257,27 @@ final class InstallsCard extends LinearLayout {
         if (isAttachedToWindow()) postDelayed(again, active >= 0 || addonBusy ? 500 : 1500);
     }
 
-    /** How far along one game's bar is: Gears 3's covers RAAM's Shadow too when it rides along. */
+    /** How far along one game's bar is: it covers the game's add-ons too when they ride along. */
     private float share(Games.Game g, Kind k, Install.Job job, Addons.Job rj) {
-        boolean both = g.id.equals("gow3") && raam && !raamDone;
-        float w = both ? gameShare(g) : 1f;
+        float w = rideOpen(g) ? gameShare(g) : 1f;
         if (k == Kind.ACTIVE && job != null && job.game == g) return job.now.fraction() * w;
-        if (k == Kind.ADDON) return w + (1f - w) * (rj != null ? rj.fraction() : 0f);
+        if (k == Kind.ADDON) {
+            long all = Math.max(1, rideBytes(g));
+            return w + (1f - w) * Math.max(0f, Math.min(1f, (all - rideLeft(g)) / (float) all));
+        }
         return 0f;
     }
 
-    /** Only what the row cannot say: RAAM's Shadow stopped, or asked for and not found. */
+    /** Only what the rows cannot say: an add-on that stopped, or add-ons asked for and none found. */
     private String addonLine() {
-        Games.Game g3 = Games.byId("gow3");
-        Addons.Job aj = raamJob();
-        if (aj != null && aj.error != null) return T.t("RAAM's Shadow stopped  ·  add it from Gears of War 3's add-ons");
-        if (!Prefs.get(getContext()).getBoolean(Prefs.RAAM_LOOK, false) || raam) return "";
-        return Finder.found(g3, Finder.RAAM).isEmpty() ? T.t("RAAM's Shadow not found  ·  add it from Gears of War 3's add-ons any time") : "";
+        boolean any = false;
+        for (Games.Game g : Games.ALL) {
+            for (Addons.Addon x : Addons.list(g))
+                if (Addons.stopped(g, x.id) != null) return x.title + T.t(" stopped  ·  add it from the game's Details, under Extra content");
+            if (!ride(g).isEmpty()) any = true;
+        }
+        if (!Prefs.get(getContext()).getBoolean(Prefs.RAAM_LOOK, false) || any || !Finder.looked() || Finder.scanning()) return "";
+        return T.t("No add-ons found  ·  add them any time from a game's Details, under Extra content");
     }
 
     private static String span(float sec) {
@@ -235,11 +301,13 @@ final class InstallsCard extends LinearLayout {
         boolean big = k == Kind.ACTIVE || k == Kind.PREPARING || k == Kind.ADDON;
         LinearLayout r = new LinearLayout(c);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(Ui.dp(big ? 10 : 2), Ui.dp(big ? 10 : 6), Ui.dp(big ? 10 : 2), Ui.dp(big ? 10 : 6));
+        final boolean least = squeeze >= 2;   // the smallest shape: smaller covers, add-ons beside the name
+        int air = big ? (squeeze == 0 ? 10 : squeeze == 1 ? 8 : 6) : (squeeze == 0 ? 6 : squeeze == 1 ? 3 : 2);
+        r.setPadding(Ui.dp(big ? 10 : 2), Ui.dp(air), Ui.dp(big ? 10 : 2), Ui.dp(air));
         if (big) r.setBackgroundColor(0x40000000);
         // the cover, or the game's own emblem colour when there is none yet
-        Cover cover = new Cover(c, GameArt.slot(g), k == Kind.READY || k == Kind.NEEDS_TU, k == Kind.MISSING || k == Kind.STOPPED);   // ADDON: no check until RAAM is in
-        int ch = Ui.dp(big ? 64 : 38);
+        Cover cover = new Cover(c, GameArt.slot(g), k == Kind.READY || k == Kind.NEEDS_TU, k == Kind.MISSING || k == Kind.STOPPED);   // ADDON: no check until its add-ons are in
+        int ch = Ui.dp(big ? (least ? 44 : 64) : (least ? 30 : 38));
         r.addView(cover, new LayoutParams(Math.round(ch * 1.31f), ch));
         LinearLayout col = Kit.column(c);
         LayoutParams cp = new LayoutParams(0, -2, 1);
@@ -249,7 +317,26 @@ final class InstallsCard extends LinearLayout {
         top.setGravity(Gravity.CENTER_VERTICAL);
         TextView n = Ui.medium(c, g.title.replace("Gears of War", "Gears").replace(": ", " "), big ? 16.5f : 15f, Ui.TEXT);
         n.setSingleLine(true);
-        top.addView(n, new LayoutParams(0, -2, 1));
+        java.util.List<Addons.Addon> with = ride(g);
+        // In the smallest shape the add-ons line goes between the name and the badge, not under the name.
+        final boolean beside = least && !with.isEmpty();
+        top.addView(n, beside ? new LayoutParams(-2, -2) : new LayoutParams(0, -2, 1));
+        TextView plus = null;
+        if (!with.isEmpty()) {
+            // One add-on by its name; several as a count, with how many are in.
+            int in = rideIn(g);
+            boolean all = in == with.size();
+            String words = with.size() == 1 ? with.get(0).title + (all ? "  ✓" : "")
+                    : with.size() + T.t(" add-ons") + (all ? "  ✓" : in > 0 ? "  ·  " + in + T.t(" of ") + with.size() + T.t(" added") : "");
+            plus = Ui.text(c, "+ " + words, big ? 14f : 13f, all ? Ui.SECOND : Ui.ACCENT_TEXT);
+            plus.setSingleLine(true);
+            plus.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        }
+        if (beside) {
+            LayoutParams pp = new LayoutParams(0, -2, 1);
+            pp.leftMargin = Ui.dp(10);
+            top.addView(plus, pp);
+        }
         TextView badge = Ui.text(c, word(g, k), 13.5f, k == Kind.READY ? Ui.TEXT : big ? Ui.ACCENT_TEXT : Ui.MUTED);
         badge.setSingleLine(true);
         badge.setMaxWidth(Ui.dp(420));
@@ -257,22 +344,18 @@ final class InstallsCard extends LinearLayout {
         badge.setTag("badge");
         top.addView(badge, new LayoutParams(-2, -2));
         col.addView(top);
-        if (g.id.equals("gow3") && raam) {
-            TextView plus = Ui.text(c, "+ " + T.t("RAAM's Shadow") + (raamDone ? "  ✓" : ""), big ? 14f : 13f, raamDone ? Ui.SECOND : Ui.ACCENT_TEXT);
-            plus.setSingleLine(true);
-            Kit.add(col, plus, -2, -2, 1);
-        }
+        if (plus != null && !beside) Kit.add(col, plus, -2, -2, 1);
         if (big) {
             TextView stage = Ui.text(c, k == Kind.PREPARING ? T.t("Checking your title update") : "", 13.5f, Ui.SECOND);
             stage.setTag("stage");
             Kit.add(col, stage, -1, -2, 2);
             Bar bar = new Bar(c);
             bar.setTag("bar");
-            Kit.add(col, bar, -1, Ui.dp(10), 6);
+            Kit.add(col, bar, -1, Ui.dp(least ? 8 : 10), least ? 4 : 6);
             TextView facts = Ui.text(c, "", 12.5f, Ui.MUTED);
             facts.setTag("facts");
             facts.setSingleLine(true);
-            Kit.add(col, facts, -1, -2, 5);
+            Kit.add(col, facts, -1, -2, least ? 3 : 5);
             TextView file = Ui.text(c, "", 11.5f, 0x88FFFFFF);
             file.setTypeface(Ui.MONO);
             file.setSingleLine(true);
@@ -316,8 +399,8 @@ final class InstallsCard extends LinearLayout {
         if (badge != null) badge.setText(Math.round(fraction * 100) + "%");
         if (bar != null) bar.set(fraction);
         if (j == null) {
-            // RAAM's Shadow, on Gears 3's bar
-            if (stage != null) stage.setText(rj != null && rj.unpacking ? T.t("Unzipping RAAM's Shadow") : T.t("Adding RAAM's Shadow"));
+            // An add-on, on its game's bar
+            if (stage != null) stage.setText(rj == null ? T.t("Adding its add-ons") : (rj.unpacking ? T.t("Unzipping ") : T.t("Adding ")) + rj.addon.title);
             if (facts != null) facts.setText(rj != null && rj.total > 0 ? Games.size(rj.done) + T.t(" of ") + Games.size(rj.total) : T.t("Starting..."));
             if (file != null) file.setText("");
             return;

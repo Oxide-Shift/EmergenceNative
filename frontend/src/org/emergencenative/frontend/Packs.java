@@ -27,6 +27,7 @@ import java.security.PublicKey;
 import java.security.Signature;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -86,6 +87,7 @@ final class Packs {
     }
 
     static final class Index {
+        String generated = "";   // when the list was made (UTC)
         final ArrayList<Pack> packs = new ArrayList<>();
         final ArrayList<Drivers.Offer> drivers = new ArrayList<>();
         String launcherVersion, launcherUrl, launcherSha, launcherNotes = "";
@@ -136,45 +138,60 @@ final class Packs {
         return set != null ? set : own;
     }
 
-    private static String builtIn;
+    /**
+     * Every address to try for the list, in order. A build may carry several (one per line in update-index.txt), so
+     * a server that is down or has moved does not cut players off. An address set for testing stands alone.
+     */
+    private static List<String> indexUrls(Context c) {
+        String first = indexUrl(c);
+        if (Prefs.get(c).getString(Prefs.UPDATE_INDEX, null) != null) return java.util.Collections.singletonList(first);
+        return builtInAll;
+    }
 
-    /** The pack host's index address this build carries, or "" when it carries none. */
+    private static String builtIn;
+    private static volatile List<String> builtInAll = java.util.Collections.emptyList();
+
+    /** The pack host's (first) index address this build carries, or "" when it carries none. */
     private static synchronized String builtIn(Context c) {
         if (builtIn != null) return builtIn;
-        String url = "";
+        ArrayList<String> urls = new ArrayList<>();
         try (InputStream in = c.getAssets().open(INDEX_ASSET)) {
             ByteArrayOutputStream b = new ByteArrayOutputStream();
             byte[] buf = new byte[512];
             for (int n; (n = in.read(buf)) > 0 && b.size() < 4096; ) b.write(buf, 0, n);
-            url = new String(b.toByteArray(), StandardCharsets.UTF_8).trim();
-            if (!url.startsWith("https://")) url = "";
+            for (String line : new String(b.toByteArray(), StandardCharsets.UTF_8).split("\\s+"))
+                if (line.startsWith("https://")) urls.add(line);
         } catch (IOException ignored) {}
-        if (!url.isEmpty()) try (InputStream pem = c.getAssets().open(HOST_CERT_ASSET)) {
+        if (!urls.isEmpty()) try (InputStream pem = c.getAssets().open(HOST_CERT_ASSET)) {
             java.security.KeyStore keys = java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType());
             keys.load(null, null);
-            keys.setCertificateEntry("packs", java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(pem));
+            int n = 0;   // one certificate per server, in one file
+            for (java.security.cert.Certificate one : java.security.cert.CertificateFactory.getInstance("X.509").generateCertificates(pem))
+                keys.setCertificateEntry("packs" + n++, one);
             javax.net.ssl.TrustManagerFactory trust = javax.net.ssl.TrustManagerFactory.getInstance(
                     javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm());
             trust.init(keys);
             javax.net.ssl.SSLContext ctx = javax.net.ssl.SSLContext.getInstance("TLS");
             ctx.init(null, trust.getTrustManagers(), null);
-            URL u = new URL(url);
+            java.util.HashSet<String> hosts = new java.util.HashSet<>();
+            for (String one : urls) hosts.add(hostPort(new URL(one)));
             hostTls = ctx.getSocketFactory();
-            pinnedPort = port(u);
-            pinnedHost = u.getHost();
+            pinned = hosts;
         } catch (IOException | java.security.GeneralSecurityException e) {
             // Without its certificate the host can't be trusted: the check fails and says so, nothing else happens.
             Journal.note("pack host certificate unavailable", String.valueOf(e));
         }
-        return builtIn = url;
+        builtInAll = urls;
+        return builtIn = urls.isEmpty() ? "" : urls.get(0);
     }
 
-    /** The pack host and the only certificate trusted for it (set with the built-in address). */
-    private static volatile String pinnedHost;
-    private static volatile int pinnedPort;
+    /** The pack hosts ("host:port") and the only certificates trusted for them (set with the built-in addresses). */
+    private static volatile java.util.Set<String> pinned = java.util.Collections.emptySet();
     private static volatile javax.net.ssl.SSLSocketFactory hostTls;
 
-    private static int port(URL u) { return u.getPort() >= 0 ? u.getPort() : u.getDefaultPort(); }
+    private static String hostPort(URL u) {
+        return u.getHost().toLowerCase(java.util.Locale.ROOT) + ":" + (u.getPort() >= 0 ? u.getPort() : u.getDefaultPort());
+    }
     static File root(Context c) { return new File(c.getFilesDir(), "packs"); }
     static File home(Context c, String kind, String id) { return new File(root(c), kind + "/" + id); }
 
@@ -286,10 +303,25 @@ final class Packs {
         // download before it even started (owner, 2026-12-05: "I click it and don't see any visual feedback").
         new Thread(() -> {
             try {
-                String url = indexUrl(app);
-                byte[] body = fetch(url, 2 << 20), sig = fetch(url + ".sig", 4096);
-                if (!signed(app, body, sig)) throw new IOException("the update list is not signed by Emergence Native");
-                Index ix = parse(new String(body, StandardCharsets.UTF_8));
+                String url = null;
+                Index ix = null;
+                List<String> urls = indexUrls(app);
+                boolean several = urls.size() > 1;
+                String newest = Prefs.get(app).getString(Prefs.UPDATE_NEWEST, "");
+                for (int i = 0; ix == null; i++) try {
+                    url = urls.get(i);
+                    byte[] body = fetch(url, 2 << 20), sig = fetch(url + ".sig", 4096);
+                    if (!signed(app, body, sig)) throw new IOException("the update list is not signed by Emergence Native");
+                    Index got = parse(new String(body, StandardCharsets.UTF_8));
+                    // A server left behind still has a properly signed, older list, and taking it would offer older
+                    // packs as updates. The dates are all written alike (UTC), so they compare as text.
+                    if (several && got.generated.compareTo(newest) < 0) throw new IOException("this server's list is older than one already seen");
+                    ix = got;
+                } catch (IOException | JSONException | RuntimeException e) {
+                    if (i + 1 >= urls.size()) throw e;
+                    Journal.note("update server " + (i + 1) + " of " + urls.size() + " not usable", e.getClass().getSimpleName());
+                }
+                if (several) Prefs.get(app).edit().putString(Prefs.UPDATE_NEWEST, ix.generated).apply();
                 // Addresses in the list may be bare file names: they sit beside the list itself.
                 URL base = new URL(url);
                 for (Pack p : ix.packs) {
@@ -327,6 +359,7 @@ final class Packs {
     private static Index parse(String text) throws JSONException {
         JSONObject o = new JSONObject(text);
         Index ix = new Index();
+        ix.generated = o.optString("generated", "");
         JSONObject l = o.optJSONObject("launcher");
         if (l != null) {
             ix.launcherVersion = l.optString("version"); ix.launcherCode = l.optInt("versionCode");
@@ -408,6 +441,12 @@ final class Packs {
         if (p.size <= 0 || p.size > PACK_MOST) throw new IOException("the pack's size is not believable");
         File home = home(c, p.kind, p.id), dir = new File(home, String.valueOf(p.build));
         if (!home.isDirectory() && !home.mkdirs()) throw new IOException("no room on this device");
+        // Already in use and whole (asked for twice, from two screens): unpacking again would empty the folder in use
+        // first, and clear away the build to go back to. A damaged one is still fetched again.
+        if (installed(c, p.kind, p.id) == p.build) {
+            try { verify(dir, p); p.installed = p.build; return; }
+            catch (IOException | JSONException | RuntimeException e) { Journal.note("pack damaged", p.key() + " " + p.build + ": fetched again"); }
+        }
         if (new StatFs(c.getFilesDir().getPath()).getAvailableBytes() < Math.max(p.minFree, p.size * 3))
             throw new IOException("not enough free space: " + Games.size(Math.max(p.minFree, p.size * 3)) + " is needed");
         File zip = new File(c.getCacheDir(), "pack-" + p.kind + "-" + p.id + "-" + p.build + ".zip");
@@ -562,10 +601,9 @@ final class Packs {
         boolean local = "http".equals(u.getProtocol()) && (u.getHost().equals("10.0.2.2") || u.getHost().equals("127.0.0.1") || u.getHost().equals("localhost"));
         if (!"https".equals(u.getProtocol()) && !local) throw new IOException("updates only come over a secure connection");
         HttpURLConnection h = (HttpURLConnection) u.openConnection();
-        // The project's pack host presents its own certificate, and only that certificate is trusted for it. Any
+        // The project's pack hosts present their own certificates, and only those are trusted for them. Any
         // other https address (the launcher's download on the public release) goes through the system's trust.
-        if (h instanceof javax.net.ssl.HttpsURLConnection && pinnedHost != null && pinnedHost.equalsIgnoreCase(u.getHost())
-                && port(u) == pinnedPort) {
+        if (h instanceof javax.net.ssl.HttpsURLConnection && pinned.contains(hostPort(u))) {
             ((javax.net.ssl.HttpsURLConnection) h).setSSLSocketFactory(hostTls);
             h.setInstanceFollowRedirects(false);
         }

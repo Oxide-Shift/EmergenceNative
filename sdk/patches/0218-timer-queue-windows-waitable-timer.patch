@@ -1,0 +1,160 @@
+Subject: Timer queue on Windows: sleep on a high-resolution waitable timer, wake on an event
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-23. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: With 0216 and 0217 the PC timer thread still used a whole core in Gears 1's front end
+ (thread times 98% of a core; 94% of samples in RtlSleepConditionVariableSRW). The game arms two
+ 1 ms recurring guest timers and the timer resolution is 1 ms; timed condition-variable waits take
+ whole milliseconds, so the part of each wait under 1 ms cannot sleep and the loop runs through it.
+ On Windows the thread now sleeps on a high-resolution waitable timer (a plain one where Windows
+ lacks it) set to the first due time, and an auto-reset event wakes it when a timer is queued or
+ the thread must stop. The timer never fires before the due time. The destructor joins the thread
+ before closing the handles. A test program driving rexbase.dll the same way (resolution 1 ms, two
+ 1 ms timers) measured process CPU 989 ms/s with 0217 and 10 ms/s with this change, both timers at
+ 1000 calls/s, a one-shot timer on time, Disarm effective, an idle queue woken by a new timer and a
+ clean exit. Other platforms keep the condition variable wait of 0217 (Windows' 0216 +1 ms margin
+ is gone with it).
+diff --git a/src/base/timer_queue.cpp b/src/base/timer_queue.cpp
+index 1f01967..11605f5 100644
+--- a/src/base/timer_queue.cpp
++++ b/src/base/timer_queue.cpp
+@@ -27,6 +27,10 @@
+ 
+ #include "base/timer_queue_state.h"
+ 
++#if REX_PLATFORM_WIN32
++#include "platform_win.h"
++#endif
++
+ namespace rex::platform {
+ 
+ using WaitItem = TimerQueueWaitItem;
+@@ -37,11 +41,35 @@ class TimerQueue {
+   static_assert(clock::is_steady);
+ 
+   TimerQueue() {
++#if REX_PLATFORM_WIN32
++    wake_event_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
++    wait_timer_ = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
++                                         TIMER_ALL_ACCESS);
++    if (!wait_timer_) {
++      wait_timer_ = CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
++    }
++#endif
+     dispatch_thread_ =
+         Spawn("rex::platform::TimerQueue",
+               [this](const std::stop_token& stop_token) { TimerThreadMain(stop_token); });
+   }
+ 
++#if REX_PLATFORM_WIN32
++  ~TimerQueue() {
++    // The thread uses the handles, so it ends before they close.
++    if (dispatch_thread_.joinable()) {
++      dispatch_thread_.request_stop();
++      dispatch_thread_.join();
++    }
++    if (wait_timer_) {
++      CloseHandle(wait_timer_);
++    }
++    if (wake_event_) {
++      CloseHandle(wake_event_);
++    }
++  }
++#endif
++
+   void TimerThreadMain(const std::stop_token& stop_token) {
+     const auto comp = [](const std::shared_ptr<WaitItem>& left,
+                          const std::shared_ptr<WaitItem>& right) {
+@@ -61,9 +89,48 @@ class TimerQueue {
+     std::stop_callback wake_on_stop(stop_token, [this] {
+       std::lock_guard lock(mutex_);
+       wake_.notify_all();
++#if REX_PLATFORM_WIN32
++      SetEvent(wake_event_);
++#endif
+     });
+     while (!stop_token.stop_requested()) {
+       std::vector<std::shared_ptr<WaitItem>> arrived;
++#if REX_PLATFORM_WIN32
++      // EN (SDK 0218): on Windows this thread sleeps on a high-resolution waitable timer and
++      // wakes on an event. Timed condition-variable waits take whole milliseconds, so with a
++      // game's 1 ms periodic guest timers (and the timer resolution at 1 ms) the part of each
++      // wait under 1 ms could not sleep and the thread used a whole core (0216 and 0217 did not
++      // change that in a game). The timer never fires before the due time; a timer queued, or a
++      // stop, sets the event (an event set while the thread is busy only costs one extra pass).
++      {
++        bool sleep = false;
++        {
++          std::lock_guard lock(mutex_);
++          sleep = pending_.empty() && !stop_token.stop_requested();
++        }
++        if (sleep) {
++          if (wait_queue_.empty()) {
++            WaitForSingleObject(wake_event_, INFINITE);
++          } else {
++            const auto left = wait_queue_.front()->due_ - clock::now();
++            if (left > clock::duration::zero()) {
++              const i64 ticks = std::max<i64>(
++                  1, std::chrono::duration_cast<std::chrono::nanoseconds>(left).count() / 100);
++              LARGE_INTEGER due_li;
++              due_li.QuadPart = -ticks;
++              if (wait_timer_ && SetWaitableTimer(wait_timer_, &due_li, 0, nullptr, nullptr, FALSE)) {
++                const HANDLE handles[2] = {wake_event_, wait_timer_};
++                WaitForMultipleObjects(2, handles, FALSE, INFINITE);
++              } else {
++                WaitForSingleObject(wake_event_, static_cast<DWORD>((ticks + 9999) / 10000));
++              }
++            }
++          }
++        }
++        std::lock_guard lock(mutex_);
++        arrived.swap(pending_);
++      }
++#else
+       {
+         std::unique_lock lock(mutex_);
+         const auto has_pending = [this, &stop_token] {
+@@ -72,19 +139,11 @@ class TimerQueue {
+         if (wait_queue_.empty()) {
+           wake_.wait(lock, has_pending);
+         } else {
+-#if REX_PLATFORM_WIN32
+-          // EN (SDK 0216): the Windows condition variable takes whole milliseconds and rounds the
+-          // time left down, so the last part of every wait returned at once and this thread spun
+-          // (98-99% of a core with a game's ~1 ms periodic timer). Waiting up to 1 ms longer is
+-          // allowed for a timer and never returns before it is due.
+-          wake_.wait_until(lock, wait_queue_.front()->due_ + std::chrono::milliseconds(1),
+-                           has_pending);
+-#else
+           wake_.wait_until(lock, wait_queue_.front()->due_, has_pending);
+-#endif
+         }
+         arrived.swap(pending_);
+       }
++#endif
+       if (log_timers) {
+         ++wakes;
+         if (arrived.empty() &&
+@@ -159,6 +218,9 @@ class TimerQueue {
+       pending_.push_back(std::move(wait_item));
+     }
+     wake_.notify_one();
++#if REX_PLATFORM_WIN32
++    SetEvent(wake_event_);
++#endif
+     return wait_item_weak;
+   }
+ 
+@@ -166,7 +228,11 @@ class TimerQueue {
+ 
+  private:
+   std::mutex mutex_;
+-  std::condition_variable wake_;  // std::condition_variable, not _any: llvm-mingw's libc++ condition_variable_any spins a whole core in every timed wait (SDK 0217)
++  std::condition_variable wake_;  // the wait on platforms other than Windows (SDK 0217)
++#if REX_PLATFORM_WIN32
++  HANDLE wake_event_ = nullptr;  // SDK 0218: set when a timer is queued or the thread must stop
++  HANDLE wait_timer_ = nullptr;  // SDK 0218: high-resolution where Windows offers it
++#endif
+   std::vector<std::shared_ptr<WaitItem>> pending_;
+   std::forward_list<std::shared_ptr<WaitItem>> wait_queue_;
+   std::jthread dispatch_thread_;

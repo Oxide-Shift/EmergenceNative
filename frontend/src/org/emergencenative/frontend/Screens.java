@@ -456,11 +456,11 @@ final class Screens {
             if (rTitle == null || rTitle.getParent() == null || rTall != tall || hero.getChildCount() == 0) return false;
             // A progress bar (an install running) changes the rail's shape: build it again then.
             if ((st.state == Games.State.IMPORTING && st.progress >= 0) || rNames.findViewWithTag("rail:bar") != null) return false;
-            if (tall && g != rGame && hero.getChildAt(0) instanceof Tagline) {
+            if (g != rGame && hero.getChildAt(0) instanceof Tagline) {
                 View old = hero.getChildAt(0);
                 ViewGroup.LayoutParams lp = old.getLayoutParams();
                 hero.removeViewAt(0);
-                Tagline line = new Tagline(a.ui, g.tagline, 19);   // comes in as it appears: forged with the name on a change
+                Tagline line = new Tagline(a.ui, g.tagline, tall ? 19 : 14);   // comes in as it appears: forged with the name on a change
                 hero.addView(animate ? line.forged() : line, 0, lp);
             }
             RailSwap.title(rTitle, g.title.replace(":", ""), animate);
@@ -473,12 +473,13 @@ final class Screens {
         }
 
         private void railHero(final Games.Game g, final Games.Status st, boolean animate) {
-            // A phone on its side is short: there the tagline gives its room to the picture.
+            // A short screen (a phone on its side, a 1080p handheld) gets the tagline too, smaller, so the picture keeps
+            // its room (owner, 2026-12-21: "add the cool taglines to single screen devices, even if small").
             boolean tall = a.getResources().getConfiguration().screenHeightDp >= 470;
-            if (tall) {
-                View line = new Tagline(a.ui, g.tagline, 19);
+            {
+                View line = new Tagline(a.ui, g.tagline, tall ? 19 : 14);
                 LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
-                tp.leftMargin = -Ui.dp(8); tp.bottomMargin = Ui.dp(2);
+                tp.leftMargin = -Ui.dp(tall ? 8 : 6); tp.bottomMargin = Ui.dp(tall ? 2 : 8);   // the stamp leans: room under it so it clears the name
                 hero.addView(line, tp);
             }
             LinearLayout id = new LinearLayout(a.ui);
@@ -639,7 +640,7 @@ final class Screens {
 
     /** What the device check found, as a plate: its verdict in colour and the reason under it. */
     static View deviceNote(MainActivity a, Device.Info dev) {
-        int tone = dev.verdict == Device.Verdict.TESTED ? Ui.OK : dev.verdict == Device.Verdict.UNSUPPORTED ? Ui.ERR : Ui.WARN;
+        int tone = dev.verdict == Device.Verdict.TESTED || dev.verdict == Device.Verdict.PLAYED ? Ui.OK : dev.verdict == Device.Verdict.UNSUPPORTED ? Ui.ERR : Ui.WARN;
         LinearLayout box = Kit.column(a.ui);
         box.setBackground(new Plate(Plate.ROW).accent(tone));
         box.setSelected(dev.verdict == Device.Verdict.UNSUPPORTED);
@@ -651,11 +652,28 @@ final class Screens {
         return box;
     }
 
-    /** The games have no touch controls: starting one without a controller leaves the player stuck at its first screen. */
+    /** Touch-capable phones can start straight into the game, including its own menus. */
+    /** The player chose "Play anyway" on a chip the games cannot run on: not asked again until the launcher restarts. */
+    private static boolean chipWarned;
+
     private static void play(final MainActivity a, final Games.Game g, boolean running) {
-        if (running || Ui.pad()) { a.launch(g); return; }
+        // A graphics chip the games cannot run on (a player on a Mali chip tried three starts and only saw the
+        // game stop, 2026-12): say why before the start, in the words the device check already uses.
+        final Device.Info dev = Device.info(a);
+        if (!running && !chipWarned && dev.verdict == Device.Verdict.UNSUPPORTED) {
+            LinearLayout p = panel(a, g.title.replace(":", ""), Device.title(dev), Device.about(dev));
+            LinearLayout row = Kit.column(a.ui);
+            row.setClipChildren(false);
+            View back = Kit.button(a.ui, T.t("Back"), Plate.PRIMARY, v -> a.closeDialog());
+            Kit.add(row, back, -1, -2, 0);
+            Kit.add(row, Kit.button(a.ui, T.t("Play anyway"), Plate.SECONDARY, v -> { chipWarned = true; a.closeDialog(); play(a, g, false); }), -1, -2, 8);
+            Kit.add(p, row, -1, -2, 18);
+            a.dialog(p, back);
+            return;
+        }
+        if (running || Ui.pad() || org.emergencenative.host.TouchConfig.load(a).available(a)) { a.launch(g); return; }
         LinearLayout p = panel(a, g.title.replace(":", ""), T.t("No controller found"),
-                T.t("The games are played with a controller and have no touch controls. Connect one, then play."));
+                T.t("Connect a controller, or turn on touch controls in Settings > In game."));
         LinearLayout row = Kit.column(a.ui);
         row.setClipChildren(false);
         View back = Kit.button(a.ui, T.t("Back"), Plate.PRIMARY, v -> a.closeDialog());
@@ -803,6 +821,12 @@ final class Screens {
             nt.setPadding(0, Ui.dp(4), 0, 0);
             note.addView(nt);
             Kit.add(one, note, -1, -2, 8);
+            // Bot teammates in Horde: on the game's own page, where a player looks first (owner, 2026-12-23:
+            // "make it really easy to find"). Also in Settings > In game.
+            if (has && org.emergencenative.host.GameHostActivity.HORDE_BOTS.containsKey(g.id))
+                Kit.add(one, Kit.toggle(a.ui, T.t("Horde bot teammates"),
+                        T.t("Fills your Horde squad to five with the game's own bots, on your team. They fight, and the wave goes on while any of them lives. Used from the next start"),
+                        Prefs.HORDE_BOTS + g.id, false, null), -1, -2, 8);
 
             group(one, T.t("Your files"), false);
             View saves = Kit.row(a.ui, Art.SAVE, T.t("Saves and backups"), T.t("Bring saves in, take them out, see backup status"), null,
@@ -1305,7 +1329,7 @@ final class Screens {
         String inUse = T.t("In use");
         add.accept(Kit.row(a.ui, null, T.t("Recommended"), T.t("Picks for this device: ") + Drivers.name(a, Drivers.recommended(a)),
                 Drivers.AUTO.equals(now) ? inUse : null, choose.apply(Drivers.AUTO)), Drivers.AUTO.equals(now));
-        add.accept(Kit.row(a.ui, null, "Nexus", T.t("Tuned for these games; some fixes need it"),
+        add.accept(Kit.row(a.ui, null, "Nexus", T.t("by Oxide Shift  \u00b7  for Adreno 6xx and 7xx  \u00b7  tuned for these games; some fixes need it"),
                 Drivers.EMERGENCE.equals(now) ? inUse : null, choose.apply(Drivers.EMERGENCE)), Drivers.EMERGENCE.equals(now));
         add.accept(Kit.row(a.ui, null, T.t("This device's own"), T.t("The device's own; best on Adreno 8xx"),
                 Drivers.DEVICE.equals(now) ? inUse : null, choose.apply(Drivers.DEVICE)), Drivers.DEVICE.equals(now));
@@ -1380,6 +1404,64 @@ final class Screens {
         }
         listInto(a, p, list);
         a.dialog(p, first);
+    }
+
+    /** True while a driver is being downloaded: one at a time, wherever the press came from (they share one file). */
+    static boolean gettingDriver;
+
+    /**
+     * One press on the driver the list recommends for this chip (the Settings banner, the walkthrough): fetch, check
+     * and keep it. {@code percent} hears how far the download is, for the caller's own button; {@code after} runs
+     * when it is over, whichever way it went.
+     */
+    static void getDriver(final MainActivity a, final Drivers.Offer f, final java.util.function.IntConsumer percent, final Runnable after) {
+        if (gettingDriver) return;
+        gettingDriver = true;
+        android.widget.Toast.makeText(a, T.t("Downloading the driver…"), android.widget.Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            final int[] last = {-1};
+            final String err = Drivers.download(a, f, (done, total) -> {
+                final int pct = total > 0 ? (int) Math.min(99, done * 100 / total) : 0;
+                if (pct == last[0]) return;
+                last[0] = pct;
+                if (percent != null) a.runOnUiThread(() -> percent.accept(pct));
+            });
+            a.runOnUiThread(() -> {
+                gettingDriver = false;
+                if (a.isFinishing()) return;
+                driverGot(a, f, err);
+                if (after != null) after.run();
+            });
+        }, "driver-download").start();
+    }
+
+    /**
+     * A driver download is over: says how it went. The recommended driver does not take over from a driver the
+     * player picked themselves (Drivers.add), so with such a choice standing it asks, once, right here.
+     */
+    static void driverGot(final MainActivity a, final Drivers.Offer f, String err) {
+        a.refresh();
+        if (err == null && Drivers.customRecommended(a) && f.id.equals(Drivers.customOffer(a)) && !Drivers.AUTO.equals(Drivers.chosen(a))) {
+            LinearLayout p = panel(a, null, T.t("Use {0} now?").replace("{0}", f.name),
+                    T.t("It is downloaded and ready. Your games still start with the driver you chose: {0}.").replace("{0}", Drivers.name(a, Drivers.chosen(a))));
+            LinearLayout row = new LinearLayout(a.ui);
+            row.setClipChildren(false);
+            row.setGravity(Gravity.END);
+            View keep = Kit.button(a.ui, T.t("Keep my choice"), Plate.SECONDARY, v -> a.closeDialog());
+            View use = Kit.button(a.ui, T.t("Use it"), Plate.PRIMARY, v -> {
+                // Recommended, not the driver by name: that is what it is, and it follows the list from here on.
+                Prefs.get(a).edit().putString(Prefs.DRIVER, Drivers.AUTO).apply();
+                a.closeDialog();
+                a.refresh();
+            });
+            row.addView(keep);
+            row.addView(use);
+            Ui.margins(use, 10, 0, 0, 0);
+            Kit.add(p, row, -1, -2, 20);
+            a.dialog(p, use);
+            return;
+        }
+        android.widget.Toast.makeText(a, err == null ? T.t("Driver downloaded and chosen. It is used from the next game start.") : err, android.widget.Toast.LENGTH_LONG).show();
     }
 
     /** Graphics quality as a list with what each level does, instead of a row that changes on every press. */
@@ -1465,15 +1547,51 @@ final class Screens {
         return f;
     }
 
-    static void listInto(MainActivity a, LinearLayout p, LinearLayout list) {
-        final int reserved = Ui.dp(262);   // the panel's title, a two-line note, Close and the margins round it
+    /**
+     * The height a dialog panel needs beside its scrolling part: its padding, its other children with their margins,
+     * and 8 dp of air above and below the panel. Measured, not guessed, so the scrolling part gets every bit the
+     * screen has (a guess left a line of the report dialog's note cut off on the Thor's lower screen, 2026-12-24).
+     * The children above the scrolling part have been measured by the time it asks; one below has been from the
+     * second pass on, and before that counts with its set height or a button's. Not in a panel yet: the guess.
+     */
+    static int around(LinearLayout p, View scroll, int guess) {
+        if (!(scroll.getParent() instanceof View) || ((View) scroll.getParent()).getParent() != p) return guess;
+        int n = p.getPaddingTop() + p.getPaddingBottom() + Ui.dp(16);
+        for (int i = 0; i < p.getChildCount(); i++) {
+            View k = p.getChildAt(i);
+            if (k.getVisibility() == View.GONE) continue;
+            android.view.ViewGroup.LayoutParams lp = k.getLayoutParams();
+            if (lp instanceof LinearLayout.LayoutParams) n += ((LinearLayout.LayoutParams) lp).topMargin + ((LinearLayout.LayoutParams) lp).bottomMargin;
+            if (k != scroll.getParent()) n += k.getMeasuredHeight() > 0 ? k.getMeasuredHeight() : lp != null && lp.height > 0 ? lp.height : Ui.dp(54);
+        }
+        return n;
+    }
+
+    static void listInto(MainActivity a, final LinearLayout p, final LinearLayout list) {
+        final int guess = Ui.dp(262);   // the panel's title, a two-line note, Close and the margins round it
         ScrollView scroll = new ScrollView(a.ui) {
             @Override protected void onMeasure(int w, int h) {
                 android.graphics.Rect seen = new android.graphics.Rect();
                 getWindowVisibleDisplayFrame(seen);
-                int cap = Math.max(Ui.dp(120), seen.height() - reserved);
+                int cap = Math.max(Ui.dp(120), seen.height() - around(p, this, guess));
                 if (View.MeasureSpec.getMode(h) != View.MeasureSpec.UNSPECIFIED) cap = Math.min(cap, View.MeasureSpec.getSize(h));
                 super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(cap, View.MeasureSpec.AT_MOST));
+                // More rows than fit: the window ends part-way down a row, never in the gap between two. The language
+                // list showed three whole rows of ten and nothing to say there were more (the fade had only the gap
+                // to fade); a row cut in half under the fade says it at a glance.
+                if (list.getMeasuredHeight() <= cap) return;
+                int y = list.getPaddingTop(), best = -1;
+                for (int i = 0; i < list.getChildCount(); i++) {
+                    View k = list.getChildAt(i);
+                    if (k.getVisibility() == View.GONE) continue;
+                    android.view.ViewGroup.LayoutParams lp = k.getLayoutParams();
+                    int top = y + (lp instanceof LinearLayout.LayoutParams ? ((LinearLayout.LayoutParams) lp).topMargin : 0), tall = k.getMeasuredHeight();
+                    if (top + tall * 0.45f > cap) break;
+                    if (top + tall * 0.8f >= cap) { best = -1; break; }   // cut well inside this row already
+                    best = top + Math.round(tall * 0.6f);
+                    y = top + tall + (lp instanceof LinearLayout.LayoutParams ? ((LinearLayout.LayoutParams) lp).bottomMargin : 0);
+                }
+                if (best >= Ui.dp(90) && best < cap) super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(best, View.MeasureSpec.AT_MOST));
             }
         };
         scroll.setVerticalScrollBarEnabled(false);

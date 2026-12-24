@@ -189,9 +189,9 @@ final class AutoSetup {
         Install.Job j = Install.job;
         boolean busy = preparing != null || (j != null && j.running());
         boolean waiting = false;
-        // RAAM's Shadow goes straight after Gears of War 3, before the next game (owner, 2026-12-06: it said "after
-        // Gears 3" and came after Judgment). raam() is true while it installs, which holds the next game back.
-        if (!busy) busy = raam(a);
+        // A game's add-ons go straight after it, before the next game (owner, 2026-12-06: RAAM's Shadow said "after
+        // Gears 3" and came after Judgment). addons() is true while one installs, which holds the next game back.
+        if (!busy) busy = addons(a);
         // What was unpacked from archives for installs that have finished (or stopped) is not needed any more.
         if (!busy) Finder.cleanUnpacked(a, null);
         if (!busy) {
@@ -227,52 +227,68 @@ final class AutoSetup {
     }
 
     private static final HashSet<String> waitNoted = new HashSet<>();
-    private static boolean raamTried;
+    /** Add-ons handed to an install this run ("gow3/raam"): never started twice by this. */
+    private static final HashSet<String> addonTried = new HashSet<>();
 
     /**
-     * After a look at the files (a new start, an update): RAAM's Shadow when the player said yes and it is still
-     * not installed, without starting any game install. Nothing happens while a game installs; that loop picks it up.
+     * After a look at the files once the walkthrough is over (a new start, an update, a pack copied to the card
+     * since): add-ons that were found and are not installed are offered, never installed unasked (the launcher's
+     * prompt, MainActivity.offerAddons). Nothing happens while a game installs.
      */
     static void raamNow(MainActivity a) {
         Install.Job j = Install.job;
         if (on || preparing != null || (j != null && j.running())) return;
         Finder.cleanUnpacked(a, null);   // left over from an install that has ended
-        if (raam(a)) main.postDelayed(() -> raamWatch(a), 3000);
-    }
-
-    private static void raamWatch(MainActivity a) {
-        Addons.Job aj = Addons.job;
-        if (aj != null && aj.running() && !a.isFinishing()) main.postDelayed(() -> raamWatch(a), 3000);
-        else a.refreshSoon();
+        a.offerAddons();
     }
 
     /**
-     * RAAM's Shadow, when the player said yes in the walkthrough and it was found: installed once Gears of War 3 is
-     * ready (it goes into that game's folder), after every game install. True while it is being installed.
+     * The add-ons that ride along with a game's install: the player said yes in the walkthrough, and a copy was
+     * found (or it is installed already). One whose install stopped this run is left out; the board says so.
      */
-    private static boolean raam(MainActivity a) {
+    static List<Addons.Addon> riding(android.content.Context c, Games.Game g) {
+        java.util.ArrayList<Addons.Addon> out = new java.util.ArrayList<>();
+        if (!Prefs.get(c).getBoolean(Prefs.RAAM_LOOK, false)) return out;
+        for (Addons.Addon x : Addons.list(g)) {
+            if (Addons.stopped(g, x.id) != null) continue;
+            if (Addons.installed(c, g, x.id) || !Finder.found(g, x.id).isEmpty()) out.add(x);
+        }
+        return out;
+    }
+
+    /**
+     * Add-ons, when the player said yes in the walkthrough and they were found: each is installed once its game
+     * is ready (it goes into that game's folder), one at a time, in the order the game lists them. True while one
+     * is being installed, or is about to be.
+     */
+    private static boolean addons(MainActivity a) {
         Addons.Job aj = Addons.job;
         if (aj != null && aj.running()) return true;
-        if (raamTried || !Prefs.get(a).getBoolean(Prefs.RAAM_LOOK, false)) return false;
-        Games.Game g3 = Games.byId("gow3");
-        List<Finder.Found> f = Finder.found(g3, Finder.RAAM);
-        if (f.isEmpty()) return false;
-        if (a.games.status(g3).state != Games.State.READY) {
-            // Gears 3 has just finished but its status has not caught up yet: hold the next game for a moment.
-            Install.Job last = Install.job;
-            return last != null && last.game == g3 && last.done && android.os.SystemClock.elapsedRealtime() - last.endedAt() < 15_000;
-        }
-        if (Addons.installed(a, g3, "raam")) { raamTried = true; return false; }
-        for (Addons.Addon x : Addons.list(g3)) if (x.id.equals("raam")) {
-            raamTried = true;
-            Journal.note("auto setup", "installing RAAM's Shadow from " + f.get(0).where);
-            Addons.start(a, g3, x, f.get(0).uri());
-            a.refreshSoon();
-            return true;
+        if (!Prefs.get(a).getBoolean(Prefs.RAAM_LOOK, false)) return false;
+        for (Games.Game g : Games.ALL) {
+            List<Finder.Found> found = Finder.addons(g);
+            if (found.isEmpty()) continue;
+            if (a.games.status(g).state != Games.State.READY) {
+                // The game has just finished but its status has not caught up yet: hold the next game for a moment.
+                Install.Job last = Install.job;
+                if (last != null && last.game == g && last.done && android.os.SystemClock.elapsedRealtime() - last.endedAt() < 15_000) return true;
+                continue;
+            }
+            for (Finder.Found f : found) {
+                String k = g.id + "/" + f.addon;
+                if (addonTried.contains(k)) continue;
+                if (Addons.installed(a, g, f.addon)) { addonTried.add(k); continue; }
+                for (Addons.Addon x : Addons.list(g)) if (x.id.equals(f.addon)) {
+                    addonTried.add(k);
+                    Journal.note("auto setup", "installing " + g.id + " add-on " + x.id + " from " + f.where);
+                    Addons.start(a, g, x, f.uri());
+                    a.refreshSoon();
+                    return true;
+                }
+            }
         }
         return false;
     }
-
 
     /** The title update (when found and right) goes into the game's import folder first, then the install starts. */
     private static void begin(MainActivity a, Games.Game g, Finder.Found disc, Install.Worker w) {

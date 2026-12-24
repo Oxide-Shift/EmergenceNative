@@ -4,7 +4,8 @@
   pc.py launch [settings...]  start build/gow3-host/gow3.exe muted, keyboard-as-gamepad on
   pc.py do <steps>            steps: wait:<s> shot stats burst:<n>[:<press>], and presses "name[+name...][:hold_ms]" with the
                               names start a b x y up down left right (left stick) look_up look_down
-                              look_left look_right (right stick) lt rt lb rb, e.g. up+look_left:1200
+                              look_left look_right (right stick) lt rt lb rb, dpad_up dpad_down
+                              dpad_left dpad_right, e.g. up+look_left:1200
   pc.py stop
 
 Background mode (the default since 2026-11-28, agreed with the owner): the game window is put on
@@ -262,6 +263,9 @@ def main():
                 "--gpu.driver=vulkan", "--hid.mnk_mode=true", "--apu.mute=true",
                 # Tab is Tac-Com (LB) when the owner plays (owner, 2026-12-06); Back keeps Z.
                 "--hid.keybind_left_shoulder=1,Tab", "--hid.keybind_back=Z",
+                # D pad keeps Shift+arrows and adds T G U J for scripted presses (dpad_* in title_main.cpp).
+                "--hid.keybind_dpad_up=Shift+Up,T", "--hid.keybind_dpad_down=Shift+Down,G",
+                "--hid.keybind_dpad_left=Shift+Left,U", "--hid.keybind_dpad_right=Shift+Right,J",
                 # Windowed, not a whole monitor (owner, 2026-11-29). EN_PC_FULLSCREEN=1 for the old way.
                 *([] if __import__("os").environ.get("EN_PC_FULLSCREEN") == "1" else
                   ["--ui.fullscreen=false", "--ui.window_width=960", "--ui.window_height=540"]),
@@ -273,6 +277,10 @@ def main():
             startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
             startup.wShowWindow = 4  # SW_SHOWNOACTIVATE
         child_env = env.tool_env()
+        # OBS and Overwolf Vulkan layers off for this game process only (2026-12-23): with them, Gears 3
+        # lost the device on MP_Aftermath 4 times in 4; without them, none. Nothing system-wide changes.
+        child_env["VK_LOADER_LAYERS_DISABLE"] = "VK_LAYER_OBS_HOOK,VK_LAYER_OW_OBS_HOOK,VK_LAYER_OW_OVERLAY"
+        child_env["DISABLE_VULKAN_OBS_CAPTURE"] = "1"
         # As the Android pack line (EN_GOW3_OCCLUSION_PRIMS=auto since 2026-12-03). Without it the PC build
         # hides objects on late occlusion answers: the owner's PC pop-in of 2026-12-06 (walls and floor
         # missing for a frame at Hanover; from his 19:40 checkpoint 4 -> 1 black flashes with auto, the

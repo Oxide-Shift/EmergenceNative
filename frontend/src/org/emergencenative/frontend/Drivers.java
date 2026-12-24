@@ -19,7 +19,8 @@ import java.util.zip.ZipInputStream;
  * Which graphics driver the games draw through, one setting for every game.
  *
  *   Recommended   Emergence on Adreno up to 7xx, the device's own driver on Adreno 8xx (our Turnip draws static
- *                 there) and on anything else. See recommended().
+ *                 there) and on anything else; or the driver the update list recommends for this chip, once the
+ *                 player has downloaded it. See recommended().
  *   Emergence     The driver pack's Turnip, built and tuned for these games. The fixes that live in the driver
  *                 (the Gears 3 stalk fix, the Gears 1 shadow fix) only work with it.
  *   Device        The phone's own Vulkan driver: no driver pack is handed to the game.
@@ -52,6 +53,9 @@ final class Drivers {
     }
 
     static String recommended(Context c) {
+        // The driver the list recommends for this chip, once it is on the device. Until then the rules below hold,
+        // so games keep starting, and the launcher offers the download (wanted()).
+        if (customRecommended(c)) return CUSTOM;
         Device.Info i = Device.info(c);
         boolean adreno = i.adreno > 0 || i.gpu.toLowerCase(java.util.Locale.ROOT).contains("adreno");
         if (!adreno && !i.gpu.isEmpty()) return DEVICE;
@@ -97,8 +101,78 @@ final class Drivers {
         return AUTO.equals(v) ? T.t("Recommended: ") + name(c, recommended(c)) : name(c, v);
     }
 
-    /** A short sign for reports: emergence, device or custom. */
-    static String sign(Context c) { return effective(c); }
+    /** A short sign for reports: emergence, device, custom, or hollow for our own downloaded build. */
+    static String sign(Context c) {
+        String e = effective(c);
+        return CUSTOM.equals(e) && noted(c, "ours") ? "hollow" : e;
+    }
+
+    /**
+     * What the list said about the offer the custom driver came from, written beside it when it was installed
+     * ("recommended", "ours"). The list is not kept between starts, and a game started before it arrives must get
+     * the same driver as one started after.
+     */
+    private static boolean noted(Context c, String word) {
+        if (!hasCustom(c)) return false;
+        try {
+            String all = new String(java.nio.file.Files.readAllBytes(new File(customDir(c), "flags.txt").toPath()), StandardCharsets.UTF_8);
+            return java.util.Arrays.asList(all.trim().split("\\s+")).contains(word);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** The driver the list recommends for this device's chip, or null (also while the list has not arrived). */
+    static Offer recommendedOffer(Context c) {
+        Packs.Index ix = Packs.index;
+        if (ix != null) for (Offer f : ix.drivers) if (f.recommended && f.fits(c)) return f;
+        return null;
+    }
+
+    /**
+     * The custom driver is one the list recommended for this chip. Once the list is here it has the last word: when
+     * it recommends nothing for this chip any more, Recommended goes back to the rules in recommended().
+     */
+    static boolean customRecommended(Context c) {
+        // A driver downloaded before the list began to recommend it has no note of that: it is the recommended one
+        // all the same when the list names it for this chip.
+        Offer pick = recommendedOffer(c);
+        if (pick != null && hasCustom(c) && pick.id.equals(customOffer(c))) {
+            // Keep a note of it, so the next start without the list (offline, a server away) stays on this driver
+            // instead of dropping to the device's own (seen on an Odin 3, 2026-12-24).
+            if (!noted(c, "recommended")) try {
+                java.nio.file.Files.write(new File(customDir(c), "flags.txt").toPath(), " recommended\n".getBytes(StandardCharsets.UTF_8),
+                        java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+            } catch (java.io.IOException | RuntimeException ignored) {}
+            return true;
+        }
+        if (!noted(c, "recommended")) return false;
+        return Packs.index == null || pick != null;
+    }
+
+    /** The chips a driver is made for, in words: "for Adreno 830", "for Adreno 800 to 899". */
+    static String chips(Offer f) {
+        return T.t("for Adreno {0}").replace("{0}", f.adrenoMin == f.adrenoMax ? String.valueOf(f.adrenoMin)
+                : f.adrenoMin + " \u2013 " + f.adrenoMax);
+    }
+
+    /** The recommended driver for this chip when it is not the one on the device: what the launcher offers in one press. */
+    static Offer wanted(Context c) {
+        Offer f = recommendedOffer(c);
+        return f == null || (hasCustom(c) && f.id.equals(customOffer(c))) ? null : f;
+    }
+
+    /**
+     * Who made an offered driver, for its row. Our own build names the work it is built from, read from its notes
+     * ("from <whose work> recipe"), so that author's name stays on the row.
+     */
+    static String credit(Offer f) {
+        if (f.author.isEmpty()) return f.notes;
+        // Our own build is simply ours on its row (owner, 2026-12-24: "just make it by Oxide Shift"); whose work it
+        // is built from is said in the release's own notes and in the zip.
+        if (f.ours) return T.t("by {0}").replace("{0}", f.author) + "  \u00b7  " + chips(f);
+        return T.t("by {0}, from the author's own release").replace("{0}", f.author);
+    }
 
     /**
      * Takes the driver library out of a zip the player picked and keeps it as the custom driver.
@@ -118,11 +192,14 @@ final class Drivers {
      *    "sha256": "...", "adreno_min": 700, "adreno_max": 799, "notes": "..."}
      *
      * The zip is fetched from its author's own release and used only when its SHA-256 is the one in the list.
+     * Three optional marks: "recommended" (the one to use on the chips it fits; see recommended()), "ours" (our own
+     * build, fetched from our release) and "experimental" (said on its row).
      */
     static final class Offer {
         String id, name, author = "", version = "", url, sha256, notes = "";
         long size;
         int adrenoMin, adrenoMax = 9999;
+        boolean recommended, ours, experimental;
 
         static Offer from(JSONObject j) {
             Offer f = new Offer();
@@ -130,6 +207,7 @@ final class Drivers {
             f.url = j.optString("url"); f.sha256 = j.optString("sha256"); f.size = j.optLong("size");
             f.author = j.optString("author"); f.version = j.optString("version"); f.notes = j.optString("notes");
             f.adrenoMin = j.optInt("adreno_min", 0); f.adrenoMax = j.optInt("adreno_max", 9999);
+            f.recommended = j.optBoolean("recommended"); f.ours = j.optBoolean("ours"); f.experimental = j.optBoolean("experimental");
             boolean ok = f.id.matches("[a-z0-9][a-z0-9._-]{0,40}") && !f.name.isEmpty() && f.url.matches("https?://.+")   // Packs.open refuses plain http except to the test host
                     && f.sha256.matches("[0-9a-fA-F]{64}") && f.size > 0 && f.size <= MAX_ZIP;
             return ok ? f : null;
@@ -191,6 +269,7 @@ final class Drivers {
 
     private static String add(Context c, Source zip, Offer from) {
         File dir = customDir(c), tmp = new File(dir.getParentFile(), "custom.new");
+        final String before = chosen(c);
         deleteTree(tmp);
         if (!tmp.mkdirs()) return T.t("There is no room for the driver.");
         try {
@@ -233,10 +312,15 @@ final class Drivers {
             }
             if (!found) return T.t("No driver was found in that zip. Pick a driver zip made for Android emulators (it holds a meta.json and a .so file).");
             if (!arm64Library(lib)) return T.t("That file is not a driver this device can load.");
+            // Recommended counts only on a chip the offer was made for.
+            boolean recommended = from != null && from.recommended && from.fits(c);
             if (from != null) {
                 title = from.name;
                 try (FileOutputStream out = new FileOutputStream(new File(tmp, "offer.txt"))) {
                     out.write(from.id.getBytes(StandardCharsets.UTF_8));
+                }
+                try (FileOutputStream out = new FileOutputStream(new File(tmp, "flags.txt"))) {
+                    out.write(((recommended ? "recommended " : "") + (from.ours ? "ours" : "")).trim().getBytes(StandardCharsets.UTF_8));
                 }
             }
             title = title.replaceAll("[^A-Za-z0-9 ._+()-]", "").trim();
@@ -246,7 +330,11 @@ final class Drivers {
             }
             deleteTree(dir);
             if (!tmp.renameTo(dir)) return T.t("The driver could not be kept.");
-            Prefs.get(c).edit().putString(Prefs.DRIVER, CUSTOM).apply();
+            // The recommended driver does not take over a choice the player made: Recommended now means it, and a
+            // player who had picked our driver or the device's own keeps that and is asked (Screens.driverGot).
+            // A custom driver they had chosen is the one just replaced, so that goes to Recommended.
+            String now = !recommended ? CUSTOM : CUSTOM.equals(before) ? AUTO : before;
+            Prefs.get(c).edit().putString(Prefs.DRIVER, now).apply();
             Journal.note("custom driver", customName(c));
             return null;
         } catch (IOException | org.json.JSONException | SecurityException e) {

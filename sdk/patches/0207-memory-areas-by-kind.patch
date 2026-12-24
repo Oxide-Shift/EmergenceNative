@@ -1,0 +1,86 @@
+Subject: The host memory line counts memory areas by kind
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-19, from the Gears 2 session's tombstone analysis. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Gears 2 reached vm.max_map_count on the Thor and an Odin 3 although SDK 0203 dropped its
+ write watches: the tombstones showed most areas were Scudo secondary blocks (malloc'd 36-82 KiB
+ objects, each with a guard area), not guest memory. The "host memory" line (a failed map, or every
+ EN_MEM_LIMITS_EVERY seconds) now counts the areas by kind: scudo secondary, other scudo, unnamed
+ no-access (guards), guest memory, the driver pool, GPU device mappings, files, other unnamed and
+ other named; so a log shows what grows without a tombstone. Nothing runs at other times.diff --git a/src/base/memory_posix.cpp b/src/base/memory_posix.cpp
+--- a/src/base/memory_posix.cpp
++++ b/src/base/memory_posix.cpp
+@@ -349,12 +349,53 @@ std::string StatusValue(std::string_view status, std::string_view key) {
+ namespace {
+ 
+ void LogHostMemoryLimitsLine(std::string_view why, bool failed) {
++  // SDK 0207: the areas by kind as well, so a log line shows what grows towards vm.max_map_count
++  // (Gears 2 on the Thor and an Odin 3: most areas were Scudo's secondary blocks, each with a guard
++  // area, not guest memory). Only here, i.e. at a failed map or with EN_MEM_LIMITS_EVERY.
+   size_t areas = 0;
++  size_t scudo_secondary = 0, scudo_other = 0, guard = 0, guest = 0, driver_pool = 0;
++  size_t other_named = 0, anonymous = 0, files = 0, gpu = 0;
+   if (FILE* f = std::fopen("/proc/self/maps", "re")) {
+-    char buffer[16384];
+-    size_t got;
+-    while ((got = std::fread(buffer, 1, sizeof(buffer), f)) > 0) {
+-      areas += static_cast<size_t>(std::count(buffer, buffer + got, '\n'));
++    char line[512];
++    bool continued = false;
++    while (std::fgets(line, sizeof(line), f)) {
++      const size_t length = std::strlen(line);
++      const bool whole = length > 0 && line[length - 1] == '\n';
++      if (continued) {
++        continued = !whole;
++        continue;
++      }
++      continued = !whole;
++      ++areas;
++      // "start-end perms offset dev inode   name": the name starts after the fifth field.
++      const char* p = line;
++      for (int field = 0; field < 5 && *p; ++field) {
++        while (*p && *p != ' ') ++p;
++        while (*p == ' ') ++p;
++      }
++      std::string_view name(p);
++      while (!name.empty() && (name.back() == '\n' || name.back() == ' ')) name.remove_suffix(1);
++      const char* perms = std::strchr(line, ' ');
++      const bool no_access = perms && std::strncmp(perms + 1, "---", 3) == 0;
++      if (name.starts_with("[anon:scudo:secondary")) {
++        ++scudo_secondary;
++      } else if (name.starts_with("[anon:scudo")) {
++        ++scudo_other;
++      } else if (name.find("xenia") != std::string_view::npos ||
++                 name.find("rex_memory") != std::string_view::npos) {
++        ++guest;
++      } else if (name.find("en driver pool") != std::string_view::npos) {
++        ++driver_pool;
++      } else if (name.find("kgsl") != std::string_view::npos ||
++                 name.find("/dev/") != std::string_view::npos) {
++        ++gpu;
++      } else if (name.empty()) {
++        no_access ? ++guard : ++anonymous;
++      } else if (name.front() == '/') {
++        ++files;
++      } else {
++        ++other_named;
++      }
+     }
+     std::fclose(f);
+   }
+@@ -378,9 +419,12 @@ void LogHostMemoryLimitsLine(std::string_view why, bool failed) {
+     return text.empty() ? std::string("?") : text;
+   };
+   const std::string line = std::format(
+-      "memory areas {} of max {}; VmSize {}, VmRSS {}, VmSwap {}, threads {}; overcommit mode {}; "
+-      "cgroup '{}' current {}, max {}, peak {}, events [{}]",
+-      areas, ReadSmallFile("/proc/sys/vm/max_map_count"), StatusValue(status, "VmSize"),
++      "memory areas {} of max {} (scudo secondary {}, scudo other {}, no-access unnamed {}, guest "
++      "{}, driver pool {}, gpu {}, files {}, unnamed {}, other named {}); VmSize {}, VmRSS {}, "
++      "VmSwap {}, threads {}; overcommit mode {}; cgroup '{}' current {}, max {}, peak {}, "
++      "events [{}]",
++      areas, ReadSmallFile("/proc/sys/vm/max_map_count"), scudo_secondary, scudo_other, guard,
++      guest, driver_pool, gpu, files, anonymous, other_named, StatusValue(status, "VmSize"),
+       StatusValue(status, "VmRSS"), StatusValue(status, "VmSwap"),
+       StatusValue(status, "Threads"), ReadSmallFile("/proc/sys/vm/overcommit_memory"),
+       cgroup_path, cgroup_file("memory.current"), cgroup_file("memory.max"),

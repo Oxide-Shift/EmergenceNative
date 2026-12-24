@@ -112,10 +112,27 @@ class Server(http.server.ThreadingHTTPServer):
         return self.ctx.wrap_socket(sock, server_side=True, do_handshake_on_connect=False), addr
 
 
+def by_name(tls, folder):
+    """Clients that ask for this server by name get domain.pem/domain.key from the folder, when both are there.
+    A client that uses the bare address sends no name and keeps getting the certificate it has pinned."""
+    cert, key = os.path.join(folder, "domain.pem"), os.path.join(folder, "domain.key")
+    if not (os.path.isfile(cert) and os.path.isfile(key)):
+        return
+    named = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    named.minimum_version = ssl.TLSVersion.TLSv1_2
+    named.load_cert_chain(cert, key)
+
+    def pick(sock, name, _):
+        if name:
+            sock.context = named
+    tls.sni_callback = pick
+
+
 def main():
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(CERT, KEY)
+    by_name(ctx, os.path.dirname(CERT))
     Server.ctx = ctx
     httpd = Server(("0.0.0.0", PORT), Handler)
     print(f"emergence-packs on {PORT}, root {ROOT}", file=sys.stderr, flush=True)

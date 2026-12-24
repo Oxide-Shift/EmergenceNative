@@ -274,6 +274,10 @@ def main():
             startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
             startup.wShowWindow = 4  # SW_SHOWNOACTIVATE
         child_env = env.tool_env()
+        # Capture and overlay Vulkan layers that some PCs inject into every game (OBS, Overwolf) caused
+        # device losses on the rig (Gears 3, 2026-12-23); keep them out of this process only.
+        child_env["VK_LOADER_LAYERS_DISABLE"] = "VK_LAYER_OBS_HOOK,VK_LAYER_OW_OBS_HOOK,VK_LAYER_OW_OVERLAY"
+        child_env["DISABLE_VULKAN_OBS_CAPTURE"] = "1"
         if not FOREGROUND:
             KEYFILE.write_text("")  # live input: `do` appends lines, the game host reads them
             child_env["EN_GOW2_KEYFILE"] = str(KEYFILE)

@@ -16,15 +16,31 @@ final class QuickKeysCard {
     private QuickKeysCard() {}
 
     static View build(Context c) {
-        LinearLayout col = Kit.column(c);
+        Col col = new Col(c);
         col.setTag("wide");   // the walkthrough's upper screen gives it a wide card's width, the title keeps its half
         // Each line a combination, the way a controls screen reads (owner, 2026-12-09): Select + stick, Select +
         // bumpers, Home. The keys sit in one column of equal width so the words line up.
         col.addView(row(c, new String[]{"SELECT", "+", "RS"}, T.t("To control\nbrightness")));
-        Kit.add(col, row(c, new String[]{"SELECT", "+", "LB", "/", "RB"}, T.t("To control\nvolume")), -1, -2, 40);
+        Kit.add(col, col.second = row(c, new String[]{"SELECT", "+", "LB", "/", "RB"}, T.t("To control\nvolume")), -1, -2, 40);
         // The device's Home button reaches the game as the pad's Mode key and opens the overlay.
-        Kit.add(col, row(c, new String[]{"HOME"}, T.t("To open\nthe overlay")), -1, -2, 48);
+        Kit.add(col, col.third = row(c, new String[]{"HOME"}, T.t("To open\nthe overlay")), -1, -2, 48);
         return col;
+    }
+
+    /**
+     * The card itself. On a short screen (the walkthrough on a 16:9 handheld) its three lines move closer together,
+     * which keeps the walkthrough's card clear of the screen's edges; nothing gets smaller.
+     */
+    private static final class Col extends LinearLayout implements Tour.Squeezable {
+        View second, third;
+        private int level;
+        Col(Context c) { super(c); setOrientation(VERTICAL); }
+        @Override public void squeeze(int l) {
+            if (l == level) return;
+            level = l;
+            Tour.top(second, l == 0 ? 40 : l == 1 ? 26 : 16);
+            Tour.top(third, l == 0 ? 48 : l == 1 ? 30 : 18);
+        }
     }
 
     private static final float KEY_H = 33, SELECT_W = 2.5f, PLUS_W = 0.75f, BUMP_W = 1.45f, SLASH_W = 0.55f, BUMPERS_W = BUMP_W * 2 + SLASH_W;

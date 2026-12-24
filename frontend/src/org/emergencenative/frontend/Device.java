@@ -18,7 +18,8 @@ import android.os.Build;
  * The games draw through the Turnip graphics driver that comes in the driver pack, and Turnip exists only for
  * Qualcomm's Adreno GPUs (Snapdragon chips). On any other GPU the game would fall back to the device's own
  * driver and show a black or broken picture, or stop at start. They also hold several gigabytes of memory.
- * What has really been run is one chip (Adreno 740); the rest is expectation, and the wording says so.
+ * We test on one chip (Adreno 740). Players' reports show others in real play (PLAYED); the rest is expectation,
+ * and the wording says so.
  */
 final class Device {
     private Device() {}
@@ -26,6 +27,8 @@ final class Device {
     enum Verdict {
         /** The chip the games have been run on. */
         TESTED,
+        /** A chip many players run the games on, going by the report inbox (not tested by us). */
+        PLAYED,
         /** Same driver family (Adreno 7xx and 8xx): expected to work, nobody has tried. */
         UNTESTED,
         /** An older or smaller Adreno: may start, expected slow. */
@@ -57,6 +60,14 @@ final class Device {
             650, 660, 663, 680, 690, 702, 704, 710, 720, 722, 725, 730, 735, 740, 750, 753, 810, 829, 830, 840};
     /** Of those, the ones in the class of the chip the games were run on, or above it. A judgement, not a measurement. */
     private static final int[] STRONG = {730, 735, 740, 750, 753, 829, 830, 840};
+    /**
+     * Of the strong ones, those that players' reports show in real play (2026-12-21: Adreno 830 on 81 devices,
+     * 840 on 26, 750 on 25, 735 on 13, 825 on 13). The 825 is not in the pack's Turnip: it plays on the device's
+     * own driver, which is what every Adreno 8xx gets by itself (Drivers.recommended). Owner, 2026-12-21: the old "nobody has tried it" was wrong for these.
+     */
+    private static final int[] PLAYED = {735, 750, 825, 830, 840};
+    /** The chip our own driver, Hollow, is built for (the Odin 3's Adreno 830). It is offered as an experimental choice. */
+    private static final int OWN_DRIVER = 830;
 
     private static boolean in(int[] list, int n) { for (int v : list) if (v == n) return true; return false; }
 
@@ -95,9 +106,10 @@ final class Device {
         if (unnumbered) i.verdict = Verdict.UNTESTED;
         else if (i.adreno == 0 && !i.gpu.isEmpty()) i.verdict = Verdict.UNSUPPORTED;          // a GPU that is not an Adreno
         else if (i.adreno == 0) i.verdict = qualcomm ? Verdict.UNTESTED : Verdict.UNSUPPORTED;   // name unreadable: go by the chip
-        else if (!in(DRIVER_KNOWS, i.adreno)) { i.verdict = Verdict.UNSUPPORTED; i.unknownToDriver = true; }
+        else if (!in(DRIVER_KNOWS, i.adreno) && !in(PLAYED, i.adreno)) { i.verdict = Verdict.UNSUPPORTED; i.unknownToDriver = true; }
         else if (i.shortOfMemory) i.verdict = Verdict.UNSUPPORTED;
         else if (i.adreno == 740) i.verdict = Verdict.TESTED;
+        else if (in(PLAYED, i.adreno)) i.verdict = Verdict.PLAYED;
         else if (in(STRONG, i.adreno)) i.verdict = Verdict.UNTESTED;
         else i.verdict = Verdict.WEAK;
         if (i.verdict != Verdict.UNSUPPORTED && i.shortOfMemory) i.verdict = Verdict.UNSUPPORTED;
@@ -113,6 +125,7 @@ final class Device {
     static String title(Info i) {
         switch (i.verdict) {
             case TESTED: return T.t("This device is tested");
+            case PLAYED: return T.t("Players run the games on this device");
             case UNTESTED: return T.t("This device should work");
             case WEAK: return T.t("This device may be too slow");
             default: return T.t("This device is not supported");
@@ -125,8 +138,11 @@ final class Device {
         switch (i.verdict) {
             case TESTED:
                 return T.t("The games have been run on this graphics chip ({0}).").replace("{0}", gpu);
+            case PLAYED:
+                return T.t("Players are already running the games on {0}. If something goes wrong, tell us.").replace("{0}", gpu)
+                        + (i.adreno == OWN_DRIVER ? " " + T.t("Our own driver for this chip, Hollow, is an experimental choice under Settings > Graphics driver.") : "");
             case UNTESTED:
-                return T.t("{0} is in the family the games are built for, but nobody has tried it yet. If you play, tell us how it runs.").replace("{0}", gpu);
+                return T.t("{0} is in the family the games are built for, but we have few reports from it so far. If you play, tell us how it runs.").replace("{0}", gpu);
             case WEAK:
                 return T.t("{0} is older or smaller than the chips the games were tried on. They may start, and will probably run slowly.").replace("{0}", gpu);
             default:

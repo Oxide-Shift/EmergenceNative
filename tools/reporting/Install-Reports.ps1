@@ -6,7 +6,7 @@ $profileName = (Get-Content (Join-Path $PSScriptRoot '../toolchain.local.json') 
 if (-not $profileName) { throw 'Set vps_ssh (the SSH profile for the VPS) in tools\toolchain.local.json.' }
 $state = '/var/lib/emergence-reports'
 # The inbox's address is not kept in the source: it is the host part of private\frontend-assets\report-inbox.txt.
-$address = ([uri](Get-Content (Join-Path $PSScriptRoot '../../private/frontend-assets/report-inbox.txt') -Raw).Trim()).Host
+$address = ([uri]@(Get-Content (Join-Path $PSScriptRoot '../../private/frontend-assets/report-inbox.txt'))[0].Trim()).Host
 $port = 18444
 $work = [string](& ssh -o BatchMode=yes -o StrictHostKeyChecking=yes $profileName 'mktemp -d /tmp/emergence-reports.XXXXXXXX')
 $work = $work.Trim()

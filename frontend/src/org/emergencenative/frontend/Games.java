@@ -452,12 +452,17 @@ final class Games {
         in.putExtra("en.driver_choice", use);
         in.putExtra(EXTRA_LANGUAGE, language(c, g));
         in.putExtra(Graphics.EXTRA, Graphics.effective(c));
+        int frameRate = FrameRates.chosen(c, g.id);
+        if (frameRate != 30) in.putExtra(org.emergencenative.host.FrameRate.EXTRA, String.valueOf(frameRate));
         // Motion blur in cutscenes, only when the player chose it (off everywhere by default, 2026-12-04).
         if (Prefs.get(c).getBoolean(Prefs.CINEMATIC_BLUR, false)) in.putExtra("en.cinematic_blur", "1");
+        // Bot teammates in Horde, per game, only when the player chose them (Settings > In game).
+        if (Prefs.get(c).getBoolean(Prefs.HORDE_BOTS + g.id, false)) in.putExtra("en.horde_bots", "1");
         // How the 16:9 picture meets a screen of another shape: fit, zoom or stretch (Settings > Picture).
         in.putExtra("en.screen_fit", Prefs.screenFit(c));
         // Every controller plays as player 1, unless the player turned on split-screen (Settings > Playing).
         in.putExtra("en.split_pads", Prefs.get(c).getBoolean(Prefs.SPLIT_PADS, false) ? "1" : "0");
+        TouchSettings.launchExtras(c, in);
         // Gyro aim, only when the player switched it on (off by default) and the device has a gyroscope.
         String gyro = Prefs.gyroAim(c);
         if (!"off".equals(gyro) && org.libsdl.app.GyroAim.available(c))

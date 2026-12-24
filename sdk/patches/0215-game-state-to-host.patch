@@ -1,0 +1,184 @@
+Subject: Game state to the host: GameHostActivity.onGameState(place, cinematic) when either changes
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-23. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: The Android host draws touch controls and could not tell the front-end menus, play and
+ cutscenes apart, so the full set covered the main menu. rex::perf now counts changes of Place()
+ (the hook's text and the level package, as the frame lines print them) and of Cinematic()
+ (GameStateGeneration: bumped only when a setter actually changes the value). On Android the SDL
+ UI driver checks that count at each WaitEvents (one atomic read) and, when the place or the
+ cinematic state differs from what it last sent, calls the host's static
+ GameHostActivity.onGameState(String place, boolean cinematic) ((Ljava/lang/String;Z)V) on SDL's
+ main thread (started by Java: attached, app class loader); the first call comes with the first
+ known place. The method is looked up once on the activity's class; a host without it is never
+ called (one log line). Each report logs "EN game state: "<place>", cinematic 0/1". No change on
+ other platforms.
+diff --git a/include/rex/perf/frame_events.h b/include/rex/perf/frame_events.h
+index 961ed53..7ba4d67 100644
+--- a/include/rex/perf/frame_events.h
++++ b/include/rex/perf/frame_events.h
+@@ -254,6 +254,10 @@ REX_API void ClearPlacePackage();
+ #define REX_PERF_MAP_LOAD_STARTING 1
+ REX_API void MapLoadStarting();
+ REX_API u32 MapGeneration();
++/** SDK 0215: counts changes of Place() and Cinematic(), so a host can be told where the title is
++ * (front-end menus, play, cutscene) when it changes, with one atomic read per check. */
++#define REX_PERF_GAME_STATE_GENERATION 1
++REX_API u32 GameStateGeneration();
+ 
+ REX_API FrameEvents& GetFrameEvents();
+ 
+diff --git a/src/base/frame_events.cpp b/src/base/frame_events.cpp
+index 71ead7b..329a3cc 100644
+--- a/src/base/frame_events.cpp
++++ b/src/base/frame_events.cpp
+@@ -116,10 +116,18 @@ bool EarlyShaderPop(EarlyShaders* shaders_out) {
+ 
+ namespace {
+ std::atomic<bool> cinematic_playing{false};
++// SDK 0215: bumped whenever Place() or Cinematic() changes (GameStateGeneration).
++std::atomic<u32> game_state_generation{0};
+ }  // namespace
+ 
+ void SetCinematic(bool playing) {
+-  cinematic_playing.store(playing, std::memory_order_relaxed);
++  if (cinematic_playing.exchange(playing, std::memory_order_relaxed) != playing) {
++    game_state_generation.fetch_add(1, std::memory_order_release);
++  }
++}
++
++u32 GameStateGeneration() {
++  return game_state_generation.load(std::memory_order_acquire);
+ }
+ 
+ bool Cinematic() {
+@@ -817,7 +825,10 @@ void SetPlace(std::string_view place) {
+     clean += (c >= 0x20 && c != '"' && c != 0x7F) ? c : '_';
+   }
+   std::lock_guard<std::mutex> lock(en_place_mutex);
+-  en_place = std::move(clean);
++  if (en_place != clean) {
++    en_place = std::move(clean);
++    game_state_generation.fetch_add(1, std::memory_order_release);
++  }
+ }
+ 
+ namespace {
+@@ -856,7 +867,10 @@ void SetPlacePackage(std::string_view path) {
+   } else if (level_seen) {
+     return;
+   }
+-  en_place_package = std::move(clean);
++  if (en_place_package != clean) {
++    en_place_package = std::move(clean);
++    game_state_generation.fetch_add(1, std::memory_order_release);
++  }
+ }
+ 
+ void ClearPlacePackage() {
+@@ -864,7 +878,10 @@ void ClearPlacePackage() {
+   // until a level package is opened, so a map that is loaded again without a new file open (one
+   // already loaded earlier in this process) no longer keeps the previous map's name.
+   std::lock_guard<std::mutex> lock(en_place_mutex);
+-  en_place_package.clear();
++  if (!en_place_package.empty()) {
++    en_place_package.clear();
++    game_state_generation.fetch_add(1, std::memory_order_release);
++  }
+ }
+ 
+ namespace {
+diff --git a/src/ui/sdl3/sdl3_ui_driver.cpp b/src/ui/sdl3/sdl3_ui_driver.cpp
+index ae190d6..2fa39ec 100644
+--- a/src/ui/sdl3/sdl3_ui_driver.cpp
++++ b/src/ui/sdl3/sdl3_ui_driver.cpp
+@@ -20,6 +20,10 @@
+ #include <rex/ui/ui_event.h>
+ #include <rex/platform.h>
+ #include <rex/settings_registry.h>
++#include <rex/perf/frame_events.h>
++#if REX_PLATFORM_ANDROID
++#include <jni.h>
++#endif
+ 
+ #include "ui/sdl3/message_box.h"
+ #include "ui/sdl3/sdl_helper.h"
+@@ -739,7 +743,78 @@ Result<NativeWindow> SDL3UIDriver::GetNativeWindow() const {
+   return result;
+ }
+ 
++#if REX_PLATFORM_ANDROID
++namespace {
++// SDK 0215: tells the host's GameHostActivity.onGameState(String place, boolean cinematic) where
++// the title is, when the place (rex::perf::Place, as the frame lines print it) or the cinematic
++// state changes; the host fits its touch controls to menus, play or a cutscene. Runs on SDL's main
++// thread, which Java started (attached, with the app's class loader). One atomic read when nothing
++// changed. A host without the method is told nothing (one log line).
++void ReportGameState() {
++  static u32 seen_generation = ~0u;
++  static int method_state = 0;  // 0 not looked up, 1 found, -1 missing
++  static jmethodID method = nullptr;
++  static std::string sent_place;
++  static bool sent_cinematic = false, sent_any = false;
++  const u32 generation = rex::perf::GameStateGeneration();
++  if (generation == seen_generation || method_state < 0) {
++    return;
++  }
++  std::string place = rex::perf::Place();
++  const bool cinematic = rex::perf::Cinematic();
++  if (place.empty() || (sent_any && place == sent_place && cinematic == sent_cinematic)) {
++    seen_generation = generation;
++    return;
++  }
++  auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
++  if (!env) {
++    return;  // tried again at the next check
++  }
++  auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
++  if (!activity) {
++    return;
++  }
++  seen_generation = generation;
++  jclass activity_class = env->GetObjectClass(activity);
++  if (method_state == 0) {
++    method = env->GetStaticMethodID(activity_class, "onGameState", "(Ljava/lang/String;Z)V");
++    if (env->ExceptionCheck()) {
++      env->ExceptionClear();
++    }
++    method_state = method ? 1 : -1;
++    if (!method) {
++      REXUI_INFO("EN game state: the host has no onGameState(String, boolean); not reported");
++    }
++  }
++  if (method_state > 0) {
++    for (char& c : place) {
++      if (static_cast<unsigned char>(c) >= 0x7F) {
++        c = '_';  // the label is ASCII; keep the string valid modified UTF-8
++      }
++    }
++    jstring text = env->NewStringUTF(place.c_str());
++    if (text) {
++      env->CallStaticVoidMethod(activity_class, method, text, static_cast<jboolean>(cinematic));
++      env->DeleteLocalRef(text);
++    }
++    if (env->ExceptionCheck()) {
++      env->ExceptionClear();
++    }
++    REXUI_INFO("EN game state: \"{}\", cinematic {}", place, cinematic ? 1 : 0);
++    sent_place = std::move(place);
++    sent_cinematic = cinematic;
++    sent_any = true;
++  }
++  env->DeleteLocalRef(activity_class);
++  env->DeleteLocalRef(activity);
++}
++}  // namespace
++#endif
++
+ bool SDL3UIDriver::WaitEvents(IUIEventListener& listener, u32 timeout_ms) {
++#if REX_PLATFORM_ANDROID
++  ReportGameState();
++#endif
+   State& s = *state_;
+   s.listener = &listener;
+   SDL_Event event;

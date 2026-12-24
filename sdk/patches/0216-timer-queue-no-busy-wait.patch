@@ -1,0 +1,106 @@
+Subject: Timer queue: no busy wait on Windows before a due timer; EN_TIMER_LOG=1 summary every 5 s
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-23. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: On the PC the "rex::platform::TimerQueue" thread used 98-99% of a core in Gears 1's front
+ end (thread sampler, run gow1_549), almost all in ntdll. The thread waits on a condition variable
+ until the first timer is due; the Windows condition variable takes whole milliseconds and the
+ time left is rounded down, so every wait's last part (under 1 ms) returned at once and the loop
+ spun until the timer was due: with a game's ~1 ms periodic guest timer that is nearly all the
+ time. On Windows the wait now ends up to 1 ms after the due time (a timer may fire late, never
+ early), so it never returns before the timer is due. Other platforms are unchanged (their timed
+ waits take nanoseconds). Test switch EN_TIMER_LOG=1 (off by default: one test per wake) logs every
+ 5 s from the timer thread: wakes, wakes with nothing due, callbacks run, timers queued, recurring
+ ones and the shortest interval.
+diff --git a/src/base/timer_queue.cpp b/src/base/timer_queue.cpp
+index 3ce72be..28e160d 100644
+--- a/src/base/timer_queue.cpp
++++ b/src/base/timer_queue.cpp
+@@ -10,7 +10,9 @@
+  */
+ 
+ #include <algorithm>
++#include <chrono>
+ #include <condition_variable>
++#include <cstdlib>
+ #include <forward_list>
+ #include <iterator>
+ #include <memory>
+@@ -18,6 +20,7 @@
+ #include <vector>
+ 
+ #include <rex/assert.h>
++#include <rex/logging/log_category.h>
+ #include <rex/platform/thread.h>
+ #include <rex/platform/timer.h>
+ 
+@@ -44,6 +47,15 @@ class TimerQueue {
+       return left->due_ < right->due_;
+     };
+ 
++    // EN (SDK 0216): EN_TIMER_LOG=1 logs, every 5 s, how often this thread woke, how many
++    // callbacks ran and what is queued (count, recurring ones, shortest interval). Off: one test.
++    static const bool log_timers = [] {
++      const char* value = std::getenv("EN_TIMER_LOG");
++      return value && value[0] == '1';
++    }();
++    u64 wakes = 0, fired = 0, early = 0;
++    auto log_at = clock::now() + std::chrono::seconds(5);
++
+     while (!stop_token.stop_requested()) {
+       std::vector<std::shared_ptr<WaitItem>> arrived;
+       {
+@@ -52,10 +64,45 @@ class TimerQueue {
+         if (wait_queue_.empty()) {
+           wake_.wait(lock, stop_token, has_pending);
+         } else {
++#if REX_PLATFORM_WIN32
++          // EN (SDK 0216): the Windows condition variable takes whole milliseconds and rounds the
++          // time left down, so the last part of every wait returned at once and this thread spun
++          // (98-99% of a core with a game's ~1 ms periodic timer). Waiting up to 1 ms longer is
++          // allowed for a timer and never returns before it is due.
++          wake_.wait_until(lock, stop_token,
++                           wait_queue_.front()->due_ + std::chrono::milliseconds(1), has_pending);
++#else
+           wake_.wait_until(lock, stop_token, wait_queue_.front()->due_, has_pending);
++#endif
+         }
+         arrived.swap(pending_);
+       }
++      if (log_timers) {
++        ++wakes;
++        if (arrived.empty() &&
++            (wait_queue_.empty() || wait_queue_.front()->due_ > clock::now())) {
++          ++early;
++        }
++        if (clock::now() >= log_at) {
++          log_at = clock::now() + std::chrono::seconds(5);
++          size_t queued = 0, recurring = 0;
++          auto shortest = clock::duration::max();
++          for (const auto& item : wait_queue_) {
++            ++queued;
++            if (item->interval_ != clock::duration::zero()) {
++              ++recurring;
++              shortest = std::min(shortest, item->interval_);
++            }
++          }
++          REXLOG_INFO(
++              "EN timers 5 s: {} wakes ({} with nothing due), {} callbacks; queued {}, recurring {}, "
++              "shortest interval {} us",
++              wakes, early, fired, queued, recurring,
++              recurring ? std::chrono::duration_cast<std::chrono::microseconds>(shortest).count()
++                        : 0);
++          wakes = fired = early = 0;
++        }
++      }
+ 
+       if (!arrived.empty()) {
+         std::forward_list<std::shared_ptr<WaitItem>> wait_items(
+@@ -74,6 +121,7 @@ class TimerQueue {
+                                                       std::memory_order_acq_rel)) {
+           REX_ASSERT(wait_item->callback_ != nullptr);
+           wait_item->callback_(wait_item->userdata_);
++          fired += log_timers;
+ 
+           if (wait_item->interval_ != clock::duration::zero() &&
+               wait_item->state_.load(std::memory_order_acquire) !=

@@ -19,13 +19,13 @@ final class NeedsCard {
     private NeedsCard() {}
 
     static View build(Context c) {
-        LinearLayout col = Kit.column(c);
+        Col col = new Col(c);
         col.setTag("needs");   // the walkthrough's upper screen gives it a card's width
         col.addView(need(c, T.t("Your game's files"), T.t("from your own disc")));
-        Kit.add(col, need(c, T.t("Its title update"), T.t("the game's final official patch")), -1, -2, 6);
+        Kit.add(col, col.second = need(c, T.t("Its title update"), T.t("the game's final official patch")), -1, -2, 6);
 
         TextView head = Ui.eyebrow(c, T.t("The title update each game wants"), Ui.ACCENT_TEXT);
-        Kit.add(col, head, -1, -2, 16);
+        Kit.add(col, col.head = head, -1, -2, 16);
         String[] tu = {"5", "6", "6", "4"};
         String[] name = {"Gears of War", "Gears of War 2", "Gears of War 3", "Judgment"};
         for (int r = 0; r < 2; r++) {
@@ -35,12 +35,33 @@ final class NeedsCard {
                 int i = r * 2 + k;
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
                 if (k == 1) lp.leftMargin = Ui.dp(8);
-                row.addView(tile(c, Games.ALL[i], name[i], tu[i]), lp);
+                row.addView(col.tiles[i] = tile(c, Games.ALL[i], name[i], tu[i]), lp);
             }
-            Kit.add(col, row, -1, -2, r == 0 ? 8 : 8);
+            Kit.add(col, col.rows[r] = row, -1, -2, 8);
         }
-        Kit.add(col, optional(c), -1, -2, 10);
+        Kit.add(col, col.optional = optional(c), -1, -2, 10);
         return col;
+    }
+
+    /**
+     * The card itself. On a short screen (the walkthrough on a 16:9 handheld) it gives up a little of the air
+     * between its parts, which keeps the walkthrough's card clear of the screen's edges; no words get smaller.
+     */
+    private static final class Col extends LinearLayout implements Tour.Squeezable {
+        View second, head, optional;
+        final View[] rows = new View[2], tiles = new View[4];
+        private boolean tight;
+        Col(Context c) { super(c); setOrientation(VERTICAL); }
+        @Override public void squeeze(int level) {
+            boolean on = level > 0;
+            if (on == tight) return;
+            tight = on;
+            Tour.top(second, on ? 4 : 6);
+            Tour.top(head, on ? 9 : 16);
+            for (View r : rows) Tour.top(r, on ? 6 : 8);
+            Tour.top(optional, on ? 6 : 10);
+            for (View t : tiles) t.setPadding(Ui.dp(8), Ui.dp(on ? 5 : 8), Ui.dp(10), Ui.dp(on ? 5 : 8));
+        }
     }
 
     /**
@@ -68,7 +89,7 @@ final class NeedsCard {
             icon = seal;
         }
         r.addView(icon, new LinearLayout.LayoutParams(Ui.dp(32), Ui.dp(32)));
-        TextView opt = Ui.text(c, T.t("Optional: RAAM's Shadow, the Gears of War 3 add-on."), 13.5f, Ui.MUTED);
+        TextView opt = Ui.text(c, T.t("Optional: your add-ons. RAAM's Shadow for Gears of War 3, and the multiplayer map packs."), 13.5f, Ui.MUTED);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
         lp.leftMargin = Ui.dp(10);
         r.addView(opt, lp);
@@ -81,15 +102,19 @@ final class NeedsCard {
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.addView(new Check(c), new LinearLayout.LayoutParams(Ui.dp(24), Ui.dp(24)));
-        TextView t = Ui.text(c, what, 16f, Ui.TEXT);
-        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        // One text, the thing in bold white and what it is after it in the quiet colour: it runs on to a second line
+        // when a language needs more room (the Russian details were cut with dots, Thor 2026-12-24).
+        String all = what + "  ·  " + detail;
+        android.text.SpannableString s = new android.text.SpannableString(all);
+        int cut = what.length();
+        s.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, cut, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        s.setSpan(new android.text.style.ForegroundColorSpan(Ui.MUTED), cut, all.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        s.setSpan(new android.text.style.RelativeSizeSpan(14.5f / 16f), cut, all.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        TextView t = Ui.text(c, "", 16f, Ui.TEXT);
+        t.setText(s);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
         lp.leftMargin = Ui.dp(12);
         r.addView(t, lp);
-        TextView d = Ui.text(c, "  ·  " + detail, 14.5f, Ui.MUTED);
-        d.setSingleLine(true);
-        d.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        r.addView(d, new LinearLayout.LayoutParams(0, -2, 1));
         return r;
     }
 
@@ -108,14 +133,16 @@ final class NeedsCard {
         LinearLayout words = new LinearLayout(c);
         words.setOrientation(LinearLayout.VERTICAL);
         TextView n = Ui.text(c, name, 14f, Ui.TEXT);
-        fit(n, name);
+        fit(n, null);
         words.addView(n, new LinearLayout.LayoutParams(-1, -2));
         String label = T.t("Title Update") + " " + tu;
         TextView b = Ui.display(c, label, Ui.locust ? 13.5f : 14f, Ui.TEXT);
         b.setGravity(Gravity.CENTER);
         b.setBackground(new Plate(Plate.PRIMARY));
         b.setPadding(Ui.dp(8), Ui.dp(3), Ui.dp(8), Ui.dp(4));
-        fit(b, label);
+        // The number is the point of the badge. A language whose words for it are much longer than the tile (the
+        // Russian badge showed the words and lost the number) gets the short "TU 6", which always fits.
+        fit(b, "TU " + tu);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
         blp.topMargin = Ui.dp(4);
         words.addView(b, blp);
@@ -126,15 +153,24 @@ final class NeedsCard {
     }
 
     /** One line that shrinks to the room it is given rather than breaking or clipping. */
-    private static void fit(TextView v, String s) {
+    private static void fit(TextView v, String shortForm) {
         v.setSingleLine(true);
         // Measured against the parent's width (fixed by the tile), never the view's own wrapped width, which would
-        // shrink it again on every pass.
+        // shrink it again on every pass. Measured as it is drawn (capitals, letter spacing): measured as written,
+        // a heading in capitals came out narrower than it is and was clipped instead of shrunk.
+        final boolean[] shortened = {false};
         v.addOnLayoutChangeListener((x, l, tp, r, b2, ol, ot, or, ob) -> {
             View parent = (View) v.getParent();
             float room = parent.getWidth() - v.getPaddingLeft() - v.getPaddingRight() - Ui.dpf(2);
-            float need = v.getPaint().measureText(s);
-            if (room > 0 && need > room + 0.5f) v.post(() -> v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, v.getTextSize() * room / need * 0.98f));
+            float need = android.text.Layout.getDesiredWidth(v.getText(), v.getPaint());
+            if (room <= 0 || need <= room + 0.5f) return;
+            // Up to a seventh smaller; past that the short form at the full size reads better than tiny letters.
+            if (shortForm != null && !shortened[0] && room / need < 0.86f) {
+                shortened[0] = true;
+                v.post(() -> v.setText(shortForm));
+                return;
+            }
+            v.post(() -> v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, v.getTextSize() * room / need * 0.98f));
         });
     }
 

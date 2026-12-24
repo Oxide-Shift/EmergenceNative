@@ -1,0 +1,439 @@
+Subject: Map release: let go of pipelines and library parts only earlier maps used (gpu.vulkan.map_release)
+Base: rexglue ebac1cf0d04bab0042a5dd6148b34ab3953e9c0d (after the preceding patches in sdk/patches/series)
+Provenance: Original Emergence Native change, 2026-12-23. No third-party source.
+License: edits to the upstream files stay under their BSD-3-Clause terms.
+Reason: Pipelines and pipeline-library parts were kept for the whole process, so a session that
+ loads many maps (Horde, Versus map packs) keeps growing on 8 GB devices. A title's hook calls
+ rex::perf::MapLoadStarting() at each map load (MapGeneration counts them). Draws stamp their
+ pipeline, and lookups stamp their part, with the current generation. With gpu.vulkan.map_release=1,
+ the first submission end after a map load, with no creation, library or bake work queued or
+ running (checked under creation_request_lock_), erases pipelines and parts last used more than
+ gpu.vulkan.map_release_keep (default 1) maps ago and destroys them after that submission
+ completes. Parts that a kept pipeline was linked from are always kept: NVIDIA crashed replaying
+ a command buffer when a linked pipeline's parts were destroyed. With 2, the driver's in-memory
+ pipeline cache is also rebuilt from its own data, under the save lock. Default 0 (off: one int
+ test per submission and per draw). Logs "EN map release: ..." with counts and ms. PC (NVIDIA,
+ mode 2, keep 1): 4 releases in one session, 76-158 ms each, no crash or device loss; Horde drew
+ correctly afterwards. Not yet run on the Odin/Thor.
+diff --git a/include/rex/perf/frame_events.h b/include/rex/perf/frame_events.h
+index eeac773..961ed53 100644
+--- a/include/rex/perf/frame_events.h
++++ b/include/rex/perf/frame_events.h
+@@ -248,6 +248,12 @@ REX_API void SetPlacePackage(std::string_view path);
+  * next level package is opened, Place() gives the hook's text alone. */
+ #define REX_PERF_CLEAR_PLACE_PACKAGE 1
+ REX_API void ClearPlacePackage();
++/** SDK 0211: a title's hook calls MapLoadStarting at the start of every map load (the engine's
++ * LoadMap). MapGeneration counts those calls; the Vulkan pipeline cache uses it to let go of what
++ * only earlier maps used (gpu.vulkan.map_release). */
++#define REX_PERF_MAP_LOAD_STARTING 1
++REX_API void MapLoadStarting();
++REX_API u32 MapGeneration();
+ 
+ REX_API FrameEvents& GetFrameEvents();
+ 
+diff --git a/src/base/frame_events.cpp b/src/base/frame_events.cpp
+index 880be7b..71ead7b 100644
+--- a/src/base/frame_events.cpp
++++ b/src/base/frame_events.cpp
+@@ -867,6 +867,18 @@ void ClearPlacePackage() {
+   en_place_package.clear();
+ }
+ 
++namespace {
++std::atomic<u32> en_map_generation{0};
++}  // namespace
++
++void MapLoadStarting() {
++  en_map_generation.fetch_add(1, std::memory_order_release);
++}
++
++u32 MapGeneration() {
++  return en_map_generation.load(std::memory_order_acquire);
++}
++
+ std::string Place() {
+   std::lock_guard<std::mutex> lock(en_place_mutex);
+   if (en_place.empty() || en_place_package.empty()) {
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_settings.h b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+index 66bd10e..9b7e9e3 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_settings.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+@@ -139,6 +139,16 @@ class VulkanSettings : public SettingOwner {
+               "nothing to do; a game that is killed then keeps what it compiled. 0: only "
+               "after the start-up load and at a clean shutdown",
+               Range{0, 3600});
++  REX_SETTING(i32, map_release, 0,
++              "SDK 0211, with a title that calls rex::perf::MapLoadStarting: after a map load, "
++              "when no pipeline is being made, let go of the pipelines and pipeline-library "
++              "parts last used more than map_release_keep maps ago (they come back from the "
++              "driver's cache when drawn again). 0 off, 1 those, 2 those and the driver's "
++              "in-memory pipeline cache, which is rebuilt from its saved data",
++              Range{0, 2});
++  REX_SETTING(i32, map_release_keep, 1,
++              "With map_release: how many maps before the one being loaded keep what they used",
++              Range{0, 8});
+   REX_SETTING(bool, pipeline_libraries, false,
+               "With VK_EXT_graphics_pipeline_library and dynamic rendering: every vertex and "
+               "pixel shader is compiled once as a pipeline library, and a pipeline is a fast "
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index 3842200..98d449f 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -183,6 +183,17 @@ bool VulkanPipelineCache::Initialize() {
+                 vulkan_device->GetProperties().graphicsPipelineLibraryFastLinking ? "yes" : "no",
+                 pipeline_libraries_optimize_ ? "in the background" : "off");
+   }
++  // SDK 0211, gpu.vulkan.map_release: only with a title that reports its map loads.
++  map_release_ = command_processor_.GetVulkanSettings().map_release.Get();
++  map_release_keep_ =
++      static_cast<u32>(std::max(command_processor_.GetVulkanSettings().map_release_keep.Get(), 0));
++  map_generation_ = rex::perf::MapGeneration();
++  map_released_through_ = map_generation_;
++  if (map_release_) {
++    REXGPU_INFO("VulkanPipelineCache: map release {} (keeping {} earlier map{})",
++                map_release_ == 2 ? "with the driver's cache" : "on", map_release_keep_,
++                map_release_keep_ == 1 ? "" : "s");
++  }
+   // gpu.vulkan.early_shaders: a guess at a shader's library is only right when the draw-time
+   // state leaves nothing of the depth/stencil state in it and the pixel shader's translation
+   // does not depend on the depth format.
+@@ -1033,9 +1044,118 @@ void VulkanPipelineCache::EndSubmission() {
+     }
+   }
+ 
++  if (map_release_) {
++    map_generation_ = rex::perf::MapGeneration();
++    if (map_generation_ != map_released_through_) {
++      ReleaseEarlierMaps();
++    }
++  }
++
+   ProcessDeferredPipelineDestructions(false);
+ }
+ 
++void VulkanPipelineCache::ReleaseEarlierMaps() {
++  const u32 generation = map_generation_;
++  // Nothing may be using a pipeline entry, a part or the driver's cache meanwhile: no creation
++  // work queued or running (library and bake jobs included), and none can start while the lock
++  // is held. This thread's own links happen in its draws, not now. Otherwise the next
++  // submission's end tries again.
++  std::lock_guard<std::mutex> creation_lock(creation_request_lock_);
++  if (startup_loading_ || !creation_queue_.empty() || !library_queue_.empty() ||
++      creation_threads_busy_ != 0 || library_work_busy_ != 0) {
++    return;
++  }
++  map_released_through_ = generation;
++  // Generation g is the map whose load started last; its own draws and parts carry g. Kept:
++  // what was last used in it or in the map_release_keep_ maps before it.
++  const u32 oldest_kept = generation > map_release_keep_ ? generation - map_release_keep_ : 0;
++  if (!oldest_kept) {
++    return;
++  }
++  const auto release_start = std::chrono::steady_clock::now();
++  const gpu::vulkan::VulkanDevice* const vulkan_device = command_processor_.GetVulkanDevice();
++  const gpu::vulkan::VulkanDevice::Functions& dfn = vulkan_device->GetFunctions();
++  const VkDevice device = vulkan_device->GetDevice();
++  // Destroyed once the submission being ended now (the last that can draw with them) completes;
++  // parts the same way, after the pipelines linked from them and only when no kept pipeline was.
++  const u64 submission = command_processor_.GetCurrentSubmission();
++  size_t pipelines_released = 0, pipelines_kept = 0, parts_released = 0, parts_kept = 0;
++  // Parts a kept pipeline was linked from stay, however long ago they were looked up.
++  std::unordered_set<VkPipeline> parts_in_use;
++  {
++    std::lock_guard<std::mutex> destroy_lock(deferred_destroy_lock_);
++    for (auto it = pipelines_.begin(); it != pipelines_.end();) {
++      if (it->second.map_generation >= oldest_kept) {
++        for (VkPipeline part : it->second.library_parts) {
++          if (part != VK_NULL_HANDLE) {
++            parts_in_use.insert(part);
++          }
++        }
++        ++pipelines_kept;
++        ++it;
++        continue;
++      }
++      const VkPipeline pipeline = it->second.pipeline.load(std::memory_order_acquire);
++      if (pipeline != VK_NULL_HANDLE) {
++        deferred_destroy_pipelines_.emplace_back(submission, pipeline);
++      }
++      it = pipelines_.erase(it);
++      ++pipelines_released;
++    }
++    std::lock_guard<std::mutex> parts_lock(library_parts_lock_);
++    for (auto& parts : library_parts_) {
++      for (auto it = parts.begin(); it != parts.end();) {
++        if (it->second.map_generation >= oldest_kept || parts_in_use.count(it->second.pipeline)) {
++          ++parts_kept;
++          ++it;
++          continue;
++        }
++        deferred_destroy_pipelines_.emplace_back(submission, it->second.pipeline);
++        it = parts.erase(it);
++        ++parts_released;
++      }
++    }
++  }
++  last_pipeline_ = nullptr;
++  // 2: the driver's in-memory cache keeps every compiled shader it has seen (Turnip holds a
++  // reference to each), so the pipelines above free little while it lives. A new cache made from
++  // its data holds the same entries as plain bytes until one is looked up again; the old one goes
++  // now and its compiled shaders with the last pipeline using them.
++  size_t cache_bytes = 0;
++  const char* cache_result = "kept";
++  if (map_release_ == 2 && driver_pipeline_cache_ != VK_NULL_HANDLE) {
++    std::lock_guard<std::mutex> save_lock(driver_pipeline_cache_save_lock_);
++    cache_result = "not rebuilt";
++    size_t size = 0;
++    if (dfn.vkGetPipelineCacheData(device, driver_pipeline_cache_, &size, nullptr) == VK_SUCCESS &&
++        size) {
++      std::vector<char> data(size);
++      if (dfn.vkGetPipelineCacheData(device, driver_pipeline_cache_, &size, data.data()) ==
++          VK_SUCCESS) {
++        VkPipelineCacheCreateInfo create_info = {};
++        create_info.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
++        create_info.initialDataSize = size;
++        create_info.pInitialData = data.data();
++        VkPipelineCache rebuilt = VK_NULL_HANDLE;
++        if (dfn.vkCreatePipelineCache(device, &create_info, nullptr, &rebuilt) == VK_SUCCESS) {
++          dfn.vkDestroyPipelineCache(device, driver_pipeline_cache_, nullptr);
++          driver_pipeline_cache_ = rebuilt;
++          cache_bytes = size;
++          cache_result = "rebuilt";
++        }
++      }
++    }
++  }
++  REXGPU_INFO(
++      "EN map release: map {} | pipelines {} released, {} kept | library parts {} released, {} "
++      "kept | driver cache {} ({} bytes) | {} ms",
++      generation, pipelines_released, pipelines_kept, parts_released, parts_kept, cache_result,
++      cache_bytes,
++      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() -
++                                                            release_start)
++          .count());
++}
++
+ void VulkanPipelineCache::Shutdown() {
+   // The early-shader thread first: it hands work to the creation threads.
+   rex::perf::EarlyShadersWanted(false);
+@@ -1494,6 +1614,9 @@ bool VulkanPipelineCache::ConfigurePipeline(
+     const IPipelineLayoutProvider* last_pipeline_layout =
+         last_pipeline_->second.pipeline_layout.load(std::memory_order_acquire);
+     if (last_pipeline != VK_NULL_HANDLE && last_pipeline_layout != nullptr) {
++      if (map_release_) {
++        const_cast<Pipeline&>(last_pipeline_->second).map_generation = map_generation_;
++      }
+       pipeline_out = last_pipeline;
+       pipeline_layout_out = last_pipeline_layout;
+       if (pipeline_handle_out) {
+@@ -1527,6 +1650,9 @@ bool VulkanPipelineCache::ConfigurePipeline(
+ 
+   auto it = pipelines_.find(description);
+   if (it != pipelines_.end()) {
++    if (map_release_) {
++      it->second.map_generation = map_generation_;
++    }
+     VkPipeline found_pipeline = it->second.pipeline.load(std::memory_order_acquire);
+     if (found_pipeline == VK_NULL_HANDLE && skip_draws &&
+         it->second.is_placeholder.load(std::memory_order_acquire)) {
+@@ -1559,6 +1685,7 @@ bool VulkanPipelineCache::ConfigurePipeline(
+   }
+ 
+   auto& pipeline = *pipelines_.emplace(description, Pipeline()).first;
++  pipeline.second.map_generation = map_generation_;
+   PipelineCreationArguments creation_arguments_real;
+   if (!TryGetPipelineCreationArgumentsForDescription(description, &pipeline,
+                                                      creation_arguments_real)) {
+@@ -3954,6 +4081,7 @@ bool VulkanPipelineCache::CreatePipeline(const PipelineCreationArguments& creati
+   VkResult create_result = VK_ERROR_UNKNOWN;
+   bool from_libraries = false;
+   bool library_parts_missing = false;
++  std::array<VkPipeline, 4> linked_parts{};  // SDK 0211
+   // What the shader libraries are kept by: the guest shader and its form, not the module (an
+   // early library is made from a module of its own, see EarlyThread).
+   LibraryShaderIds library_ids;
+@@ -3989,7 +4117,7 @@ bool VulkanPipelineCache::CreatePipeline(const PipelineCreationArguments& creati
+     LibraryLinkResult link_result = LinkPipelineFromLibraries(
+         pipeline_create_info, *creation_arguments.pipeline_layout,
+         library_link_if_ready || (!library_optimizing && !parts_first), library_optimizing,
+-        pipeline, 0, &library_ids);
++        pipeline, 0, &library_ids, linked_parts.data());
+     if (link_result == LibraryLinkResult::kLinked) {
+       create_result = VK_SUCCESS;
+       from_libraries = true;
+@@ -4049,6 +4177,11 @@ bool VulkanPipelineCache::CreatePipeline(const PipelineCreationArguments& creati
+   }
+   bool was_placeholder =
+       creation_arguments.pipeline->second.is_placeholder.load(std::memory_order_acquire);
++  if (pipeline != VK_NULL_HANDLE) {
++    // Before the pipeline is published; read on the command processor's thread at a map release,
++    // which only runs with no creation work going on.
++    creation_arguments.pipeline->second.library_parts = linked_parts;
++  }
+   VkPipeline old_pipeline =
+       creation_arguments.pipeline->second.pipeline.exchange(pipeline, std::memory_order_acq_rel);
+   creation_arguments.pipeline->second.pipeline_layout.store(creation_arguments.pipeline_layout,
+@@ -4092,7 +4225,7 @@ bool VulkanPipelineCache::CreatePipeline(const PipelineCreationArguments& creati
+ VulkanPipelineCache::LibraryLinkResult VulkanPipelineCache::LinkPipelineFromLibraries(
+     const VkGraphicsPipelineCreateInfo& create_info, const IPipelineLayoutProvider& layout_provider,
+     bool only_if_ready, bool optimized, VkPipeline& pipeline_out, u32 parts_only,
+-    const LibraryShaderIds* ids) {
++    const LibraryShaderIds* ids, VkPipeline* parts_out) {
+   pipeline_out = VK_NULL_HANDLE;
+   const VkPipelineLayout pre_raster_layout = layout_provider.GetPreRasterizationLayout();
+   const VkPipelineLayout fragment_layout = layout_provider.GetFragmentLayout();
+@@ -4157,6 +4290,9 @@ VulkanPipelineCache::LibraryLinkResult VulkanPipelineCache::LinkPipelineFromLibr
+     library_links_failed_.fetch_add(1, std::memory_order_relaxed);
+     return LibraryLinkResult::kFailed;
+   }
++  if (parts_out) {
++    std::copy(std::begin(parts), std::end(parts), parts_out);
++  }
+   return LibraryLinkResult::kLinked;
+ }
+ 
+@@ -4271,7 +4407,10 @@ VkPipeline VulkanPipelineCache::GetLibraryPart(u32 part,
+     while (true) {
+       auto it = library_parts_[part].find(key);
+       if (it != library_parts_[part].end()) {
+-        return it->second;
++        if (map_release_) {
++          it->second.map_generation = rex::perf::MapGeneration();
++        }
++        return it->second.pipeline;
+       }
+       if (!create_if_missing) {
+         return VK_NULL_HANDLE;
+@@ -4296,7 +4435,8 @@ VkPipeline VulkanPipelineCache::GetLibraryPart(u32 part,
+       {
+         std::lock_guard<std::mutex> lock(cache.library_parts_lock_);
+         if (made != VK_NULL_HANDLE) {
+-          cache.library_parts_[part].emplace(key, made);
++          cache.library_parts_[part].emplace(
++              key, LibraryPart{made, cache.map_release_ ? rex::perf::MapGeneration() : 0});
+         }
+         cache.library_parts_in_progress_[part].erase(key);
+       }
+@@ -4851,7 +4991,7 @@ void VulkanPipelineCache::DestroyLibraryParts() {
+   std::lock_guard<std::mutex> lock(library_parts_lock_);
+   for (auto& parts : library_parts_) {
+     for (const auto& part_pair : parts) {
+-      dfn.vkDestroyPipeline(vulkan_device->GetDevice(), part_pair.second, nullptr);
++      dfn.vkDestroyPipeline(vulkan_device->GetDevice(), part_pair.second.pipeline, nullptr);
+     }
+     parts.clear();
+   }
+@@ -4957,6 +5097,7 @@ void VulkanPipelineCache::CreationThread(size_t thread_index) {
+         // those created at its load, nearly all created while walking).
+         creation_arguments = library_queue_.back();
+         library_queue_.pop_back();
++        ++library_work_busy_;
+         lock.unlock();
+         if (creation_arguments.library_mode ==
+             PipelineCreationArguments::LibraryMode::kEarlyPart) {
+@@ -4964,6 +5105,8 @@ void VulkanPipelineCache::CreationThread(size_t thread_index) {
+         } else {
+           CreatePipeline(creation_arguments);
+         }
++        lock.lock();
++        --library_work_busy_;
+         continue;
+       }
+       // The bake's jobs: only when no pipeline waits to be drawn and no handed-over shader
+@@ -4972,8 +5115,11 @@ void VulkanPipelineCache::CreationThread(size_t thread_index) {
+           thread_index < creation_threads_shutdown_from_ && thread_index < BakeThreadLimit()) {
+         creation_arguments = bake_queue_.front();
+         bake_queue_.pop_front();
++        ++library_work_busy_;
+         lock.unlock();
+         BuildEarlyPart(creation_arguments);
++        lock.lock();
++        --library_work_busy_;
+         continue;
+       }
+       if (thread_index >= creation_threads_shutdown_from_ || creation_queue_.empty()) {
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.h b/src/gpu/xenos/vulkan/pipeline_cache.h
+index e87fa7b..8d5ad4c 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.h
++++ b/src/gpu/xenos/vulkan/pipeline_cache.h
+@@ -293,13 +293,21 @@ class VulkanPipelineCache {
+     /** Owned by VulkanCommandProcessor, which must keep it alive while the cache is active. */
+     std::atomic<const IPipelineLayoutProvider*> pipeline_layout{nullptr};
+     std::atomic<bool> is_placeholder{false};
++    /** SDK 0211: the map generation of its last draw (command processor's thread only). */
++    u32 map_generation = 0;
++    /** SDK 0211: the library parts it was linked from (none when made whole), written before
++     * the pipeline is published. A part outlives every pipeline linked from it: NVIDIA's linked
++     * pipelines crash at the bind once their parts are destroyed (PC, 2026-12-23). */
++    std::array<VkPipeline, 4> library_parts{};
+     Pipeline() = default;
+     Pipeline(const IPipelineLayoutProvider* pipeline_layout_provider)
+         : pipeline_layout(pipeline_layout_provider) {}
+     Pipeline(const Pipeline& other)
+         : pipeline(other.pipeline.load(std::memory_order_acquire)),
+           pipeline_layout(other.pipeline_layout.load(std::memory_order_acquire)),
+-          is_placeholder(other.is_placeholder.load(std::memory_order_acquire)) {}
++          is_placeholder(other.is_placeholder.load(std::memory_order_acquire)),
++          map_generation(other.map_generation),
++          library_parts(other.library_parts) {}
+     Pipeline& operator=(const Pipeline& other) {
+       if (this == &other) {
+         return *this;
+@@ -309,6 +317,8 @@ class VulkanPipelineCache {
+                             std::memory_order_release);
+       is_placeholder.store(other.is_placeholder.load(std::memory_order_acquire),
+                            std::memory_order_release);
++      map_generation = other.map_generation;
++      library_parts = other.library_parts;
+       return *this;
+     }
+   };
+@@ -460,7 +470,8 @@ class VulkanPipelineCache {
+                                               const IPipelineLayoutProvider& layout_provider,
+                                               bool only_if_ready, bool optimized,
+                                               VkPipeline& pipeline_out, u32 parts_only = 0,
+-                                              const LibraryShaderIds* ids = nullptr);
++                                              const LibraryShaderIds* ids = nullptr,
++                                              VkPipeline* parts_out = nullptr);
+   /** The dynamic states every guest pipeline and library part is created with. */
+   u32 FillPipelineDynamicStates(std::array<VkDynamicState, 14>& dynamic_states,
+                                 bool edram_fragment_shader_interlock) const;
+@@ -523,8 +534,13 @@ class VulkanPipelineCache {
+   bool pipeline_libraries_ = false;
+   bool pipeline_libraries_optimize_ = false;
+   std::mutex library_parts_lock_;
++  /** A held part and the map generation it was last made or looked up in (SDK 0211). */
++  struct LibraryPart {
++    VkPipeline pipeline = VK_NULL_HANDLE;
++    u32 map_generation = 0;
++  };
+   /** Keys are the bytes of the state a part depends on. */
+-  std::unordered_map<std::string, VkPipeline> library_parts_[4];
++  std::unordered_map<std::string, LibraryPart> library_parts_[4];
+   /** Parts a thread is compiling now, so no second thread compiles the same one; under
+    * library_parts_lock_, with library_parts_made_ signalled whenever one leaves. */
+   std::unordered_set<std::string> library_parts_in_progress_[4];
+@@ -548,6 +564,22 @@ class VulkanPipelineCache {
+    * shader library, [2] the pixel shader library, [3] both. */
+   std::atomic<u64> library_not_ready_[4] = {};
+ 
++  // SDK 0211, gpu.vulkan.map_release: after a map load (rex::perf::MapLoadStarting), when no
++  // creation work is queued or running, pipelines and library parts last used more than
++  // map_release_keep_ maps ago are destroyed (after the submission that may still use them);
++  // with 2 the driver's in-memory cache is also rebuilt from its own data. Command processor's
++  // thread, from EndSubmission.
++  void ReleaseEarlierMaps();
++  i32 map_release_ = 0;
++  u32 map_release_keep_ = 1;
++  /** The generation draws are stamped with, read once a submission (command processor's thread). */
++  u32 map_generation_ = 0;
++  /** The last generation whose release is done (command processor's thread). */
++  u32 map_released_through_ = 0;
++  /** Library and bake jobs running on creation threads, which creation_threads_busy_ does not
++   * count; under creation_request_lock_. */
++  size_t library_work_busy_ = 0;
++
+   void CreationThread(size_t thread_index);
+   void CreateQueuedPipelinesOnProcessorThread();
+   void ProcessDeferredPipelineDestructions(bool force_all);

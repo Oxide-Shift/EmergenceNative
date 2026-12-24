@@ -22,11 +22,13 @@ import java.io.File;
 final class EnSurface extends SDLSurface {
     private static final String TAG = "EmergenceHost";
     private final File graphicsLibrary;
+    private final int frameRate;
     private boolean bound, unavailable;
 
-    EnSurface(Context context, File graphicsLibrary) {
+    EnSurface(Context context, File graphicsLibrary, int frameRate) {
         super(context);
         this.graphicsLibrary = graphicsLibrary;
+        this.frameRate = frameRate;
     }
 
     private static native void nativeSurfaceLost();
@@ -124,6 +126,14 @@ final class EnSurface extends SDLSurface {
     @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
         super.surfaceChanged(holder, format, width, height);
+        // Reapply the hint to replacement surfaces. The default keeps Android's existing choice.
+        if (frameRate != 30 && android.os.Build.VERSION.SDK_INT >= 30) {
+            try {
+                holder.getSurface().setFrameRate(frameRate, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+            } catch (IllegalArgumentException | IllegalStateException e) {
+                Log.w(TAG, "frame rate hint unavailable: " + e.getMessage());
+            }
+        }
         if (bind()) {
             try {
                 nativeSurfaceReady(holder.getSurface());

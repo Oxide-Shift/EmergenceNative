@@ -466,7 +466,10 @@ This device may be too slow	На этом устройстве игры могу
 This device is not supported	Это устройство не поддерживается
 an unknown graphics chip	неизвестный графический чип
 The games have been run on this graphics chip ({0}).	Игры запускались на этом графическом чипе ({0}).
-{0} is in the family the games are built for, but nobody has tried it yet. If you play, tell us how it runs.	{0} относится к семейству графических чипов, на которое рассчитаны игры. Эту модель ещё не проверяли. Если попробуешь, расскажи, как идут игры.
+{0} is in the family the games are built for, but we have few reports from it so far. If you play, tell us how it runs.	{0} относится к семейству графических чипов, на которое рассчитаны игры, но отчётов с этой модели пока мало. Если попробуешь, расскажи, как идут игры.
+Players run the games on this device	На этом устройстве уже играют
+Players are already running the games on {0}. If something goes wrong, tell us.	Игроки уже запускают игры на {0}. Если что-то пойдёт не так, сообщи нам.
+A driver made for this chip is on the way.	Драйвер специально для этого чипа уже в работе.
 {0} is older or smaller than the chips the games were tried on. They may start, and will probably run slowly.	{0} старше или слабее чипов, на которых проверялись игры. Они могут запуститься, но, скорее всего, будут работать медленно.
 The games need about 8 GB of memory. This device has {0} GB.	Играм нужно около 8 ГБ памяти. На этом устройстве {0} ГБ.
 The games need a Snapdragon chip with an Adreno graphics chip. This device has {0}; there the picture stays black or the game stops at start.	Играм нужен чип Snapdragon с графикой Adreno. На этом устройстве {0}; на нём экран остаётся чёрным или игра закрывается при запуске.
@@ -706,11 +709,11 @@ On: each save is copied a few seconds after the game writes it	Включено:
 Try it out	Попробовать
 Add to home screen	Добавить на главный экран
 An icon that starts this game straight away	Значок, который сразу запускает эту игру
-This home screen does not take shortcuts from apps. Long-press the Emergence Native icon instead: the installed games are listed there, and most home screens let you drag one out.	Этот главный экран не принимает ярлыки от приложений. Нажмите и удерживайте значок Emergence Native: там есть установленные игры, и на большинстве главных экранов их можно перетащить.
+This home screen does not take shortcuts from apps. Long-press the Emergence Native icon instead: the installed games are listed there, and most home screens let you drag one out.	Этот главный экран не принимает ярлыки от приложений. Нажми и удерживай значок Emergence Native: там есть установленные игры, и на большинстве главных экранов их можно перетащить.
 Start a game from another launcher	Запуск игры из другого лаунчера
 Home-screen icons, and the setting for ES-DE, Daijisho or Beacon	Значки на главном экране и настройка для ES-DE, Daijisho или Beacon
-Home screen: open a game's page and choose Add to home screen, or long-press the Emergence Native icon and drag a game out.	Главный экран: откройте страницу игры и выберите Добавить на главный экран или нажмите и удерживайте значок Emergence Native и перетащите игру.
-Frontends: start org.emergencenative.frontend/.MainActivity with the text extra play set to the game:	Фронтенды: запускайте org.emergencenative.frontend/.MainActivity с текстовым extra play, равным игре:
+Home screen: open a game's page and choose Add to home screen, or long-press the Emergence Native icon and drag a game out.	Главный экран: открой страницу игры и выбери Добавить на главный экран или нажми и удерживай значок Emergence Native и перетащи игру.
+Frontends: start org.emergencenative.frontend/.MainActivity with the text extra play set to the game:	Фронтенды: запускай org.emergencenative.frontend/.MainActivity с текстовым extra play, равным игре:
 The Xbox 360's processor stored numbers with the most significant byte first. This device does the opposite, so the translated code swaps byte order whenever it touches game memory.	Процессор Xbox 360 хранил числа старшим байтом вперёд. Это устройство делает наоборот, поэтому переведённый код меняет порядок байтов при каждом обращении к памяти игры.
 The Xbox 360 had three processor cores with two threads each: six hardware threads the games were written around.	У Xbox 360 было три ядра по два потока: шесть аппаратных потоков, под которые писались игры.
 Xenos, the Xbox 360's graphics chip, was the first console GPU with unified shaders: any of its units could run vertex or pixel work.	Xenos, графический чип Xbox 360, был первым консольным GPU с унифицированными шейдерами: любой его блок мог считать вершины или пиксели.
@@ -753,3 +756,634 @@ Carlos Santiago, Dom's older brother, died at Aspho Fields. Marcus won the Embry
 Major Helena Stroud, Anya's mother, was also killed at Aspho Fields.	Майор Хелена Страуд, мать Ани, тоже погибла на Аспо-Филдс.
 When Marcus left his post during the fall of Ephyra, the position he was meant to hold was lost. Hoffman pushed for his court-martial and held it against him for years.	Когда Маркус покинул пост во время падения Эфиры, позицию, которую он должен был удерживать, потеряли. Хоффман добивался трибунала и годами держал на него зло.
 Marcus went to prison for a father who was still alive: the Onyx Guard had pulled Adam Fenix from the rubble and hidden him on Azura.	Маркус сел в тюрьму из-за отца, который был ещё жив: Ониксовая гвардия вытащила Адама Феникса из-под завалов и спрятала его на Азуре.
+All	Все
+Earned	Получено
+In progress	В процессе
+Stopped.	Остановлено.
+Add all found	Добавить все найденные
+Installing now	Устанавливается
+In line	В очереди
+Found: 	Найдено: 
+Looking...	Поиск...
+Look again on this device	Искать на этом устройстве ещё раз
+Let Emergence Native find them	Пусть Emergence Native найдёт их сам
+Looking through this device and your microSD card...	Поиск на этом устройстве и на карте microSD...
+No new add-ons found for this game.	Новых дополнений для этой игры не найдено.
+Found 1 add-on.	Найдено 1 дополнение.
+Found 	Найдено: 
+ add-ons.	 доп.
+Unzipping 	Распаковка: 
+ more in line	 ещё в очереди
+Choose your own copy of this add-on: one package file, or a zip with it inside. Emergence Native checks that it is the right one and makes its own copy.	Выбери свою копию этого дополнения: один файл пакета или zip-архив с ним внутри. Emergence Native проверит, что файл подходит, и создаст свою копию.
+Found on this device: 	Найдено на этом устройстве: 
+Use this one	Использовать этот
+Choose another file	Выбрать другой файл
+Stopped. Your file is unchanged.	Остановлено. Твой файл не изменён.
+ versions: pick one	 версии: выбери одну
+ version	 (версия)
+This version	Эта версия
+: can't be installed yet	: пока нельзя установить
+Checking your title update	Проверка твоего обновления игры
+Unpacking from the 7z	Распаковка из 7z
+Unzipping	Распаковка
+game folder	папка игры
+disc image	образ диска
+It could not be unpacked: 	Не удалось распаковать: 
+Another install is running. Set this one up when it finishes.	Идёт другая установка. Настрой эту игру, когда она закончится.
+This game's install code is still downloading. Try again in a moment.	Установочный код этой игры ещё скачивается. Попробуй чуть позже.
+Volume	Громкость
+Gyro aim	Прицеливание гироскопом
+ found	 найдено
+Chapter 	Глава 
+Collectibles	Коллекционные предметы
+You are here	Ты здесь
+Act 	Акт 
+Still to find	Осталось найти
+All found	Всё найдено
+Every collectible in this game is found.	Все коллекционные предметы в этой игре найдены.
+Open	Открыть
+next: 	далее: 
+COG Tag 	Жетон КОП 
+Recovered in 	Место находки: 
+COG tag recovered	Жетон КОП найден
+Recovered	Найдено
+ to find	 осталось найти
+Every COG tag and document, where it is, and which you have.	Все жетоны КОП и документы: где они лежат и какие у тебя уже есть.
+ collectibles found	 предметов найдено
+Tracked by the game	Отслеживает игра
+Tick them off	Отмечай сам
+No collectible list for this game yet.	Для этой игры пока нет списка коллекционных предметов.
+Tick them off as you go	Отмечай их по ходу игры
+Collectibles 	Предметы 
+COG tags 	Жетоны КОП 
+All acts	Все акты
+Acts	Акты
+Missing	Не найдено
+Everything	Всё
+What is left here is in the chapter above.	То, что здесь осталось, находится в главе выше.
+Nothing left to find.	Искать больше нечего.
+Nothing left to find in this act.	В этом акте искать больше нечего.
+The game ticks these as you pick them up. Press one to tick it yourself.	Игра отмечает предметы, когда ты их подбираешь. Нажми на предмет, чтобы отметить его самому.
+Press one to tick it off when you pick it up.	Нажми на предмет, чтобы отметить его, когда подберёшь.
+Names and places after: 	Названия и места по материалам: 
+. Hints in our own words.	. Подсказки написаны своими словами.
+Read	Читать
+Tag 	Жетон 
+found	найдено
+missing	не найдено
+press to read it	нажми, чтобы прочитать
+The game recorded this one.	Этот предмет записала игра.
+This device's own	Встроенный в устройство
+Custom	Свой
+That download is not the driver we checked, so it was not used. Try again later.	Скачанный файл не совпал с драйвером, который мы проверили, поэтому он не использован. Попробуй позже.
+The driver could not be downloaded. Check the connection and try again.	Не удалось скачать драйвер. Проверь соединение и попробуй ещё раз.
+There is no room for the driver.	Для драйвера не хватает места.
+That driver is too large to be a driver.	Этот файл слишком большой для драйвера.
+No driver was found in that zip. Pick a driver zip made for Android emulators (it holds a meta.json and a .so file).	В этом zip-архиве драйвер не найден. Выбери zip с драйвером для эмуляторов на Android (в нём есть meta.json и файл .so).
+That file is not a driver this device can load.	Это устройство не может загрузить этот файл как драйвер.
+The driver could not be kept.	Не удалось сохранить драйвер.
+That zip could not be read.	Не удалось прочитать этот zip-архив.
+Internal storage	Внутренняя память
+microSD card	Карта microSD
+ has changed since it was found. Look for files again.	 — файл изменился с момента поиска. Запусти поиск файлов ещё раз.
+Not enough free space to unpack 	Недостаточно свободного места, чтобы распаковать 
+: it needs about 	: нужно около 
+ free. Unpack it yourself on a computer, or free some space.	 свободного места. Распакуй его сам на компьютере или освободи место.
+Could not make room to unpack 	Не удалось освободить место для распаковки 
+Nothing could be unpacked from 	Не удалось ничего распаковать из 
+The disc image in 	Образ диска в файле 
+ is not 	 — это не 
+ (the version this needs).	 (версия, которая здесь нужна).
+title update	обновление игры
+Let Emergence Native find your files	Пусть Emergence Native найдёт твои файлы
+Switch on file access and it looks through this device and your microSD card. It only reads.	Включи доступ к файлам, и приложение проверит это устройство и карту microSD. Оно только читает.
+Looking for your files...	Поиск твоих файлов...
+This device and your microSD card.	Это устройство и карта microSD.
+No game files found yet	Файлы игр пока не найдены
+That's fine: you can choose them yourself on each game.	Ничего страшного: их можно выбрать самому для каждой игры.
+Everything is here.	Всё на месте.
+The rest you can add any time.	Остальное можно добавить в любое время.
+A .rar file was found: unpack it first.	Найден файл .rar: сначала распакуй его.
+Some .rar files were found: unpack them first.	Найдены файлы .rar: сначала распакуй их.
+ Zip and 7z files work as they are.	 Файлы zip и 7z подходят как есть.
+Game	Игра
+Add-ons	Дополнения
+optional	необязательно
+Looking	Поиск
+None found	Не найдено
+No internet connection. Game code downloads by itself once you're connected again.	Нет подключения к интернету. Код игр скачается сам, когда связь появится.
+Game code downloading by itself  ·  	Код игр скачивается сам  ·  
+Checking for game code...	Проверка кода игр...
+Game code for all four games is downloaded	Код всех четырёх игр скачан
+ games downloaded	 игр скачано
+Downloading update	Скачивание обновления
+Needs internet to download	Для скачивания нужен интернет
+Download server not reachable	Сервер загрузок недоступен
+Try again	Повторить
+Ready to play.	Можно играть.
+This game's code downloads once, the first time (about 30 MB). Connect to Wi-Fi or mobile data and it starts by itself.	Код этой игры скачивается один раз, при первом запуске (около 30 МБ). Подключись к Wi-Fi или мобильной сети, и загрузка начнётся сама.
+The download server did not answer. Your connection is fine; try again in a moment.	Сервер загрузок не ответил. С твоим соединением всё в порядке; попробуй чуть позже.
+While aiming	При прицеливании
+Always	Всегда
+Off	Выкл.
+Installing your games	Установка твоих игр
+about 	около 
+ left for everything	 до конца всех установок
+working out the time...	расчёт времени...
+ of 4 ready	 из 4 готово
+All four games are ready	Все четыре игры готовы
+Pick one on the library and play.	Выбери одну в библиотеке и играй.
+ of 4 games ready	 из 4 игр готово
+Set the rest up from their cards whenever you like.	Остальные можно настроить с их карточек в любое время.
+Getting ready...	Подготовка...
+They install as soon as you choose where they live.	Они установятся, как только ты выберешь, где их хранить.
+ stopped  ·  add it from the game's Details, under Extra content	 — остановлено  ·  добавь его в разделе «Подробнее» игры, в пункте «Дополнения»
+No add-ons found  ·  add them any time from a game's Details, under Extra content	Дополнения не найдены  ·  их можно добавить в любое время в разделе «Подробнее» игры, в пункте «Дополнения»
+a minute	минуты
+ add-ons	 доп.
+ added	 добавлено
+Ready	Готово
+Installed  ·  needs title update	Установлено  ·  нужно обновление игры
+Next in line  ·  	Следующая в очереди  ·  
+Found  ·  ready to install	Найдено  ·  можно устанавливать
+Stopped  ·  	Остановлено  ·  
+Stopped  ·  set up from its card	Остановлено  ·  настрой с карточки игры
+Not found  ·  set up from its card	Не найдено  ·  настрой с карточки игры
+  ·  then the install	  ·  затем установка
+Adding its add-ons	Добавление дополнений
+Adding 	Добавление: 
+Starting...	Запуск...
+ files	 файлов
+ elapsed	 прошло
+estimating...	оценка времени...
+, in use	, используется
+Session	Сеанс
+Return or end	Вернуться или завершить
+A secret: earn it to see what it was	Секрет: получи его, чтобы узнать, что это было
+Smoother Gears 2 cutscenes, fewer pop-ins in Judgment, and a fresh look for the lower screen.	Более плавные ролики в Gears 2, меньше внезапно появляющихся объектов в Judgment и новый вид нижнего экрана.
+Exit Emergence Native	Выйти из Emergence Native
+Yes	Да
+No	Нет
+This folder already has a backup from Emergence Native.	В этой папке уже есть резервная копия Emergence Native.
+This folder already has a backup from Emergence Native, last saved 	В этой папке уже есть резервная копия Emergence Native, последнее сохранение: 
+No game saves in it.	Сохранений игр в ней нет.
+Saves for: 	Сохранения для: 
+Your name and settings	Твоё имя и настройки
+, and your achievements	, а также твои достижения
+Install it on this device? Saves go into each game the next time it starts, beside any it already has.	Установить её на это устройство? Сохранения попадут в каждую игру при её следующем запуске, рядом с теми, что там уже есть.
+Backup found	Найдена резервная копия
+Install backup	Установить копию
+Not now, back up this device over it	Не сейчас, записать поверх копию этого устройства
+Installing the backup...	Установка резервной копии...
+Could not read that backup	Не удалось прочитать эту резервную копию
+Nothing on this device was changed. Try again, or choose the folder once more.	На этом устройстве ничего не изменилось. Попробуй ещё раз или выбери папку заново.
+Your name, settings and achievements are back	Твоё имя, настройки и достижения восстановлены
+Your name and settings are back	Твоё имя и настройки восстановлены
+saves for 	сохранения для 
+ game wait	 игры ждут
+ games wait	 игр ждут
+ to go in at each game's next start	 следующего запуска каждой игры
+There was nothing in it to bring back	В ней не было ничего для восстановления
+, and 	, а 
+Backup installed	Резервная копия установлена
+Backups carry on into the same folder from now on.	Теперь резервные копии продолжат сохраняться в ту же папку.
+Add-ons?	Дополнения?
+Welcome to Delta	Добро пожаловать в «Дельту»
+Your Gears games, together in one place. Let's get you set up.\n\nStay connected to the internet for the next few minutes: the game code downloads while you go through this.	Твои игры Gears собраны в одном месте. Давай всё настроим.\n\nНе отключайся от интернета ближайшие несколько минут: код игр скачивается, пока ты проходишь этот обзор.
+Sound Off	Назовись
+What do we call you? Your name goes into every game: its menus, your profile and your achievements. You can change it any time in Settings.	Как тебя называть? Твоё имя появится в каждой игре: в меню, профиле и достижениях. Его можно изменить в любое время в «Настройках».
+The Coalition Needs You	Ты нужен Коалиции
+Emergence Native is a work in progress. Updates arrive as fixes land.\n\nAfter you play, a short performance summary goes to the project: frame rates, slow moments, missing shaders, the map you were on and your device's chip. No account, no saves, no names. It shows us what to fix on devices we don't own.\n\nTurn it off any time in Settings, under Player.	Emergence Native ещё в разработке. Обновления выходят по мере появления исправлений.\n\nПосле игры проекту отправляется краткая сводка о производительности: частота кадров, замедления, недостающие шейдеры, карта, на которой ты был, и чип твоего устройства. Без аккаунта, без сохранений, без имён. Она показывает нам, что исправлять на устройствах, которых у нас нет.\n\nЭто можно отключить в любое время в «Настройках», в разделе «Игрок».
+Baird's Field Modifications	Полевые доработки Бэрда
+Emergence Native is tested on the AYN Thor. Other Snapdragon devices with Adreno graphics should work, some at lower settings.	Emergence Native тестируется на AYN Thor. Другие устройства на Snapdragon с графикой Adreno тоже должны работать, некоторые — на более низких настройках.
+Tac-Com Online	Tac-Com на связи
+The top screen is the stage: the game you've picked and, once you play, the game itself. The lower screen has the controls.\n\nWhile you play, the lower screen dims to the game's emblem. Touch it to see your controls.	Верхний экран — это сцена: выбранная игра, а во время игры — сама игра. На нижнем экране — управление.\n\nПока ты играешь, нижний экран тускнеет и показывает эмблему игры. Коснись его, чтобы увидеть управление.
+The Fenix Archives	Архивы Феникса
+The Allfathers' Orders	Приказы Отцов-основателей
+Each game needs two things you provide yourself:	Каждой игре нужны две вещи, которые ты предоставляешь сам:
+Clearance from Control	Разрешение Центра
+Emergence Native finds your games, title updates and add-ons by itself, on this device and your microSD card, even inside .zip and .7z files. It only reads; your files are never changed.	Emergence Native сам находит твои игры, обновления игр и дополнения на этом устройстве и на карте microSD, даже внутри файлов .zip и .7z. Он только читает; твои файлы никогда не меняются.
+\n\nAndroid asks once: switch on file access for Emergence Native, then come back.	\n\nAndroid спросит один раз: включи доступ к файлам для Emergence Native и вернись.
+Allow file access	Разрешить доступ к файлам
+Supply Depot	Склад снабжения
+Where should your games live? Each takes about 8 GB. This device is fastest; a microSD card is slower to install to and can load more slowly.\n\nAs soon as you choose, every game we found starts installing, one after another, while you carry on.	Где хранить твои игры? Каждая занимает около 8 ГБ. Это устройство — самый быстрый вариант; на карту microSD установка идёт медленнее, и игры могут загружаться дольше.\n\nКак только ты выберешь, все найденные игры начнут устанавливаться одна за другой, а ты можешь продолжать.
+Choose where	Выбрать место
+Coalition Cargo	Груз Коалиции
+Games we found install by themselves. Anything else: press the game's main button on its card and choose your files.\n\nNo title update yet? Install the game now and add it later; the game tells you which one it needs.	Найденные игры устанавливаются сами. В остальных случаях нажми главную кнопку игры на её карточке и выбери свои файлы.\n\nПока нет обновления игры? Установи игру сейчас и добавь его позже; игра подскажет, какое ей нужно.
+Hands on the Lancer	Руки на «Лансер»
+Change volume and brightness without leaving the game: hold Select, then use the right stick or the bumpers.	Меняй громкость и яркость, не выходя из игры: удерживай Select и используй правый стик или бамперы.
+Never Leave a Gear Behind	Своих не бросаем
+Storage holds your saves for every game. Choose or create a backup folder and your saves are copied there by themselves; your profile and achievement progress are kept beside them.\n\nNo backup folder yet? Make a new one in the picker with its new-folder button, then use it.\n\nSaves also move in and out, to and from other Xbox 360 emulators.	В «Хранилище» лежат твои сохранения всех игр. Выбери или создай папку резервных копий, и сохранения будут копироваться туда сами; рядом хранятся твой профиль и прогресс достижений.\n\nПапки для копий ещё нет? Создай новую в окне выбора кнопкой новой папки и выбери её.\n\nСохранения также можно импортировать и экспортировать — из других эмуляторов Xbox 360 и для них.
+Raven Standing By	«Ворон» на связи
+Games, the engine and the graphics driver update inside this app, under Settings > Help > Updates. One button brings everything up to date, and any part can go back to the version before.\n\nEvery download is checked against Emergence Native's own signature first.	Игры, движок и графический драйвер обновляются в этом приложении, в разделе «Настройки» > «Справка» > «Обновления». Одна кнопка обновляет всё сразу, и любую часть можно вернуть к предыдущей версии.\n\nКаждая загрузка сначала проверяется по собственной подписи Emergence Native.
+Azura Clearance	Допуск на Азуру
+Tip of the Spear	На острие копья
+Where should your games live?	Где хранить твои игры?
+Each game takes about 8 GB. Your saves and settings go with them.\n\nThis device is the better choice when there's room: installs are several times faster, and games load faster too. A microSD card works, but writing to it is slow, and a slow card can also load textures late in a game.	Каждая игра занимает около 8 ГБ. Сохранения и настройки хранятся вместе с ними.\n\nЭто устройство — лучший выбор, если на нём есть место: установка идёт в несколько раз быстрее, и игры тоже загружаются быстрее. Карта microSD подойдёт, но запись на неё медленная, а на медленной карте текстуры в игре могут подгружаться с опозданием.
+This device	Это устройство
+ free  ·  recommended: fastest to install and load	 свободно  ·  рекомендуется: самая быстрая установка и загрузка
+ free  ·  slower to install, may load more slowly	 свободно  ·  установка медленнее, загрузка может быть дольше
+Do you have add-ons for your games?	У тебя есть дополнения для твоих игр?
+RAAM's Shadow for Gears of War 3, and the multiplayer map packs for Gears of War, Gears of War 2 and Gears of War 3. All optional; locate and provide your own.\n\nSay yes and Emergence Native looks for them with your games. Each one it finds installs by itself after its game.\n\nDon't have any? That's fine: the games are complete without them.	RAAM's Shadow для Gears of War 3 и наборы карт для сетевой игры для Gears of War, Gears of War 2 и Gears of War 3. Всё это необязательно; укажи свои файлы.\n\nОтветь «да», и Emergence Native поищет их вместе с играми. Каждое найденное дополнение установится само после своей игры.\n\nУ тебя их нет? Ничего страшного: игры полноценны и без них.
+Yes, look for them	Да, поищи их
+Listed with your games, installed after each game	Показаны рядом с играми, устанавливаются после каждой игры
+I don't have any	У меня их нет
+Add them any time from a game's Details, under Extra content	Их можно добавить в любое время в разделе «Подробнее» игры, в пункте «Дополнения»
+Found an add-on you own	Найдено твоё дополнение
+Found add-ons you own	Найдены твои дополнения
+Add it to its game? It needs about 	Добавить его в игру? Потребуется около 
+Add them to their games? They need about 	Добавить их в игры? Потребуется около 
+ and install by themselves. Your files are only read, and any add-on can be removed again.	, установка пройдёт сама. Твои файлы только читаются, а любое дополнение можно потом удалить.
+Add it	Добавить
+Add all 	Добавить все: 
+They stay on each game's Details, under Extra content.	Они остаются в разделе «Подробнее» каждой игры, в пункте «Дополнения».
+Skip whenever you like.	Пропустить можно в любой момент.
+Your game's files	Файлы твоей игры
+from your own disc	с твоего собственного диска
+Its title update	Её обновление игры
+the game's final official patch	последний официальный патч игры
+The title update each game wants	Обновление, которое нужно каждой игре
+Optional: your add-ons. RAAM's Shadow for Gears of War 3, and the multiplayer map packs.	Необязательно: твои дополнения. RAAM's Shadow для Gears of War 3 и наборы карт для сетевой игры.
+Title Update	Обновление игры
+No game code has been published yet.	Код игр ещё не опубликован.
+Sound	Звук
+Slow or stutters	Медленно или рывками
+Crash or freeze	Вылет или зависание
+Something else	Что-то другое
+Report a problem	Сообщить о проблеме
+What went wrong? A sentence or two is plenty: what you were doing and what you saw or heard.	Что пошло не так? Достаточно одного-двух предложений: что ты делал и что увидел или услышал.
+For example: the textures on the bridge in Act 2 flicker when I turn the camera.	Например: текстуры на мосту во 2-м акте мерцают, когда я поворачиваю камеру.
+Sent with your note: this device's details, Emergence Native's settings, sound and graphics details, and the game's recent logs. No saves, no game files, no account; your player name is taken out of the logs.	Вместе с заметкой отправляются: сведения об этом устройстве, настройки Emergence Native, сведения о звуке и графике и последние журналы игры. Без сохранений, без файлов игры, без аккаунта; имя игрока удаляется из журналов.
+Send report	Отправить отчёт
+Gathering the details...	Сбор сведений...
+The report could not be made.	Не удалось создать отчёт.
+Report sent. Thank you, it helps.	Отчёт отправлен. Спасибо, это помогает.
+Saved. It sends by itself when you're online.	Сохранено. Отчёт отправится сам, когда появится связь.
+Main release	Основное издание
+version not known yet	версия пока неизвестна
+media ID 	ID носителя 
+the 	издание «
+ release	»
+this version	эта версия
+This is 	Это 
+, which can't be installed yet: its game code differs from the version this build is made for. Use another copy of the game.	 — пока не устанавливается: код игры отличается от версии, для которой сделана эта сборка. Возьми другую копию игры.
+This folder holds a disc image. Choose Disc image in Set up and pick the .iso file itself.	В этой папке лежит образ диска. Выбери «Образ диска» в настройке игры и укажи сам файл .iso.
+This file is not an Xbox 360 disc image. Choose your game's .iso file, or the folder with the extracted disc.	Этот файл — не образ диска Xbox 360. Выбери файл .iso своей игры или папку с распакованным диском.
+Two more maps for Versus	Ещё две карты для режима Versus
+Four more maps for Versus	Ещё четыре карты для режима Versus
+All 19 add-on maps for Versus and Horde, and a campaign chapter that was cut from the game	Все 19 дополнительных карт для режимов Versus и Horde и глава кампании, вырезанная из игры
+Two more maps for Versus, Horde and Beast	Ещё две карты для режимов Versus, Horde и Beast
+Five more maps for Versus, Horde and Beast	Ещё пять карт для режимов Versus, Horde и Beast
+Three more maps, and new fortifications for Horde	Ещё три карты и новые укрепления для режима Horde
+To control\nbrightness	Управление\nяркостью
+To control\nvolume	Управление\nгромкостью
+To open\nthe overlay	Открыть\nпанель
+No internet connection	Нет подключения к интернету
+Each game's code is downloaded once, the first time (about 30 MB each). Connect to Wi-Fi or mobile data and keep the connection for a few minutes; the download starts by itself. Everything else works offline, and once a game is downloaded it plays without a connection.	Код каждой игры скачивается один раз, при первом запуске (около 30 МБ на игру). Подключись к Wi-Fi или мобильной сети и не отключайся несколько минут; загрузка начнётся сама. Всё остальное работает без сети, и скачанная игра запускается без подключения.
+Your device is online, but the download server did not answer. It may be busy or briefly away. Try again in a moment; nothing is lost.	Устройство в сети, но сервер загрузок не ответил. Возможно, он занят или ненадолго недоступен. Попробуй чуть позже; ничего не потеряно.
+Internet settings	Настройки интернета
+Still offline. It downloads by itself once you're connected.	Сети всё ещё нет. Загрузка начнётся сама, когда появится связь.
+Looking for the game code...	Поиск кода игры...
+The download server did not answer. Try again in a moment.	Сервер загрузок не ответил. Попробуй чуть позже.
+Something wrong in this game? Tell us, and the details we need go with it	Что-то не так в этой игре? Расскажи нам, и нужные сведения отправятся вместе с заметкой
+ closed unexpectedly. You can send these technical details to the Emergence Native project, with the game's recent logs, Android's record of the crash, and this device's sound, graphics and app settings. No saves, no game files, no account; your player name is taken out of the logs. Nothing is sent unless you choose Send.	 — игра неожиданно закрылась. Ты можешь отправить эти технические сведения проекту Emergence Native вместе с последними журналами игры, записью Android о сбое и настройками звука, графики и приложения на этом устройстве. Без сохранений, без файлов игры, без аккаунта; имя игрока удаляется из журналов. Ничего не отправится, пока ты не выберешь «Отправить».
+Graphics driver	Графический драйвер
+Used from the next game start. Picture broken, or a game closes? Try another.	Применяется со следующего запуска игры. Картинка искажена или игра закрывается? Попробуй другой.
+Recommended	Рекомендуемый
+Picks for this device: 	Выбор для этого устройства: 
+Tuned for these games; some fixes need it	Настроен под эти игры; он нужен для некоторых исправлений
+The device's own; best on Adreno 8xx	Встроенный в устройство; лучший вариант для Adreno 8xx
+Your driver	Твой драйвер
+The driver you added	Драйвер, который ты добавил
+The driver you downloaded	Драйвер, который ты скачал
+Download a driver	Скачать драйвер
+Drivers other players use, picked for this device	Драйверы, которыми пользуются другие игроки, подобранные для этого устройства
+Replace your driver	Заменить свой драйвер
+Add your own driver	Добавить свой драйвер
+A zip made for Android emulators	Zip-архив для эмуляторов на Android
+Driver added and chosen. It is used from the next game start.	Драйвер добавлен и выбран. Он применяется со следующего запуска игры.
+Remove your driver	Удалить свой драйвер
+Back to Recommended	Вернуться к рекомендуемому
+Made by others, checked by us before it is used. Your chip: 	Сделаны другими, проверены нами перед использованием. Твой чип: 
+unknown	неизвестен
+For other chips	Для других чипов
+For this device	Для этого устройства
+Downloading the driver…	Скачивание драйвера…
+Driver downloaded and chosen. It is used from the next game start.	Драйвер скачан и выбран. Он применяется со следующего запуска игры.
+One setting for every game. Used from the next game start.	Одна настройка для всех игр. Применяется со следующего запуска игры.
+The full picture, as the games were tested	Полная картинка, как при тестировании игр
+Softer texture filtering, a lighter load	Более мягкая фильтрация текстур, меньше нагрузка
+The lightest load, for older chips	Минимальная нагрузка, для старых чипов
+How smoothly the menus, scenes and embers move.	Насколько плавно движутся меню, сцены и искры.
+Smooth. Right for most screens	Плавно. Подходит для большинства экранов
+For screens that can show 120	Для экранов, которые поддерживают 120
+Easier on the battery	Бережёт заряд батареи
+Easiest on the battery	Больше всего бережёт заряд
+Removing	Удаление:
+The update could not be downloaded.	Не удалось скачать обновление.
+Picture	Изображение
+Look	Оформление
+In game	В игре
+Troubleshoot	Устранение неполадок
+Free up space	Освободить место
+Broken picture	Искажённая картинка
+Game closes	Игра закрывается
+Runs slow	Игра тормозит
+On	Вкл.
+Still	Статичные
+Simple	Простые
+Full	Полные
+Count only	Только счётчик
+Reports only	Только отчёты
+Nothing	Ничего
+Zoom	Увеличение
+Stretch	Растянуть
+Fit	Вписать
+Motion blur 	Размытие: 
+Menu music 	Музыка меню: 
+Menu music off	Музыка меню выключена
+Rumble 	Вибрация: 
+ effects	 эффекты
+Overlay on the left	Панель слева
+Lower screen dims	Нижний экран тускнеет
+Quick keys on Select	Быстрые клавиши на Select
+No name yet	Имя пока не задано
+Sharing: 	Отправка данных: 
+Fix or report	Исправить или сообщить
+Black, or wrong colours:	Чёрный экран или неверные цвета:
+try another driver	попробуй другой драйвер
+At the start, or while you play:	При запуске или во время игры:
+a fix for each	решение для каждого случая
+Lower the quality	Снизить качество
+one step	на один шаг
+Quality	Качество
+recommended	рекомендуется
+Driver	Драйвер
+Screen fit	Вписывание в экран
+Motion blur	Размытие в движении
+Your chip	Твой чип
+Made for your chip	Сделано для твоего чипа
+to download	можно скачать
+Effects	Эффекты
+Overlay	Панель
+Right	Справа
+Left	Слева
+Lower screen	Нижний экран
+Black	Чёрный
+Dims	Тускнеет
+On touch	По касанию
+Quick keys	Быстрые клавиши
+hold	удерживать
+Sharing	Отправка данных
+None	Нет
+up to date	всё актуально
+Version	Версия
+In use: 	Используется: 
+Your chip: 	Твой чип: 
+more for your chip	ещё для твоего чипа
+Broken picture, a game closing, slow play	Искажённая картинка, игра закрывается, игра тормозит
+Lower runs smoother. Auto picks for this device: 	Чем ниже, тем плавнее. «Авто» выбирает для этого устройства: 
+Auto	Авто
+Picture broken, or a game closes? Try another	Картинка искажена или игра закрывается? Попробуй другой
+Cinematic motion blur	Кинематографическое размытие в движении
+The games' own blur in cutscenes, never while you play. Used from the next start	Собственное размытие игр в роликах, никогда во время игры. Применяется со следующего запуска
+For screens wider or taller than the games' 16:9. Fit shows the whole picture with bars, Zoom fills more and trims the edges, Stretch fills the screen. Used from the next start	Для экранов шире или выше, чем 16:9 в играх. «Вписать» показывает всю картинку с полосами, «Увеличение» заполняет больше и обрезает края, «Растянуть» заполняет весь экран. Применяется со следующего запуска
+Gears of War 2: faster picture	Gears of War 2: более быстрая картинка
+Draws at about 70% and scales up: smoother in the heaviest scenes, a softer picture. Used from the next start	Рисует примерно в 70% и масштабирует: плавнее в самых тяжёлых сценах, картинка мягче. Применяется со следующего запуска
+Full: embers, dust and film grain. Simple: fewer of them. Still: no motion at all	Полные: искры, пыль и зерно плёнки. Простые: всего этого меньше. Статичные: никакого движения
+How smoothly the menus move. Lower is easier on the battery	Насколько плавно движутся меню. Чем ниже, тем меньше расход батареи
+Overlay side	Сторона панели
+Where the in-game overlay swings in from	С какой стороны выдвигается панель в игре
+Turn the device to aim, on top of the right stick. While aiming: only while you aim down the sights (left trigger held). Also in the overlay during play	Поворачивай устройство, чтобы целиться, в дополнение к правому стику. При прицеливании: только пока ты целишься (зажат левый курок). Также доступно в панели во время игры
+Gyro sensitivity	Чувствительность гироскопа
+How far the camera turns for each turn of the device	Насколько поворачивается камера при каждом повороте устройства
+Split-screen with a second controller	Разделённый экран со вторым контроллером
+Each controller is its own player. Off: every controller plays as player 1. Used from the next start	Каждый контроллер — отдельный игрок. Выкл.: все контроллеры играют за игрока 1. Применяется со следующего запуска
+What the second screen does during a game	Что делает второй экран во время игры
+Goes black	Становится чёрным
+Hold Select in a game: right stick for brightness, bumpers for volume	Удерживай Select в игре: правый стик — яркость, бамперы — громкость
+In a game, hold Select and push the right stick up or down for brightness, or press the right or left bumper for volume up or down. A short press of Select still goes to the game.	В игре удерживай Select и двигай правый стик вверх или вниз, чтобы менять яркость, или нажимай правый или левый бампер, чтобы прибавить или убавить громкость. Короткое нажатие Select по-прежнему передаётся игре.
+Help improve the ports	Помоги улучшить порты
+Anonymous. Everything: a player count, and after you play frame rates, slow moments and your chip. Count only: the player count. No account, no saves, no names.	Анонимно. Всё: счётчик игроков, а после игры — частота кадров, замедления и твой чип. Только счётчик: один счётчик игроков. Без аккаунта, без сохранений, без имён.
+Broken picture, a game closing, slow play: pick one and get a fix	Искажённая картинка, игра закрывается, игра тормозит: выбери одно и получи решение
+Tell us what went wrong. Your note goes with the logs and device details we need to fix it	Расскажи, что пошло не так. Заметка отправится вместе с журналами и сведениями об устройстве, которые нужны нам для исправления
+Automatic downloads	Автоматические загрузки
+Game code, the engine, drivers and Emergence Native itself update on their own, never during a game. Off: they wait for you here	Код игр, движок, драйверы и сам Emergence Native обновляются сами, но никогда во время игры. Выкл.: они ждут тебя здесь
+Welcome to Delta: a short tour of your library and game setup	Добро пожаловать в «Дельту»: краткий обзор библиотеки и настройки игр
+Hide the rarely needed settings	Скрыть редко нужные настройки
+rarely needed settings	— редко нужные настройки
+Ours. Tuned for these games; some fixes need it	Наш. Настроен под эти игры; он нужен для некоторых исправлений
+The driver built into your device; best on Adreno 8xx	Драйвер, встроенный в твоё устройство; лучший вариант для Adreno 8xx
+Downloaded	Скачан
+Use	Выбрать
+Hide the drivers for other chips	Скрыть драйверы для других чипов
+for other chips	для других чипов
+Replace with a zip of your own	Заменить своим zip-архивом
+Add a zip of your own	Добавить свой zip-архив
+A driver zip made for Android emulators	Zip-архив с драйвером для эмуляторов на Android
+Remove the added driver	Удалить добавленный драйвер
+What is going wrong? Pick one. Nothing changes until you say so.	Что именно не так? Выбери одно. Ничего не изменится без твоего согласия.
+Tell us what went wrong. Your note goes with the logs we need to fix it	Расскажи, что пошло не так. Заметка отправится вместе с журналами, которые нужны нам для исправления
+A black or broken picture is nearly always the driver. Pick another one below, then start the game again.	Чёрная или искажённая картинка почти всегда связана с драйвером. Выбери другой ниже и запусти игру снова.
+When does it close?	Когда она закрывается?
+As it starts: that is often the graphics driver, so try another one.	При запуске: часто дело в графическом драйвере, так что попробуй другой.
+Later, while you play: send us a report. It carries the logs we need to find it.	Позже, во время игры: отправь нам отчёт. В нём есть журналы, которые помогут найти причину.
+Try another driver	Попробовать другой драйвер
+A game that closes as it starts is often the driver. Pick another one below, then start the game again.	Если игра закрывается при запуске, часто дело в драйвере. Выбери другой ниже и запусти игру снова.
+Send a report	Отправить отчёт
+Quality is already at Low	Качество уже низкое
+There is no lower step. Close other apps, let the device cool, and send us a performance report from Help so we can see where it slows.	Ниже шага нет. Закрой другие приложения, дай устройству остыть и отправь нам отчёт о производительности из «Справки», чтобы мы увидели, где игра замедляется.
+Report it	Сообщить
+Lower the quality one step	Снизить качество на один шаг
+Now: 	Сейчас: 
+This sets 	Будет выбрано качество: 
+ for the next game start. Picture > Quality puts it back whenever you like.	 — со следующего запуска игры. Вернуть прежнее можно в любое время в разделе «Изображение» > «Качество».
+Set 	Выбрать: 
+Quality: 	Качество: 
+Used from the next game start.	Применяется со следующего запуска игры.
+ of shader caches	 в кэшах шейдеров
+Nothing to clear right now	Сейчас очищать нечего
+Safe to clear; rebuilt as you play	Можно безопасно очистить; восстановится во время игры
+Caches build up as you play	Кэши накапливаются по мере игры
+Backups are off	Резервное копирование выключено
+Backups are on	Резервное копирование включено
+Bring saves in, take them out	Импорт и экспорт сохранений
+Manage a game	Управление игрой
+Sizes and free space are on the screen above. Pick a crate for a game's files, saves and shader cache.	Размеры и свободное место показаны на экране выше. Выбери ящик, чтобы открыть файлы, сохранения и кэш шейдеров игры.
+Pick a crate for a game's files, saves and shader cache. Clearing a cache never removes saves.	Выбери ящик, чтобы открыть файлы, сохранения и кэш шейдеров игры. Очистка кэша никогда не удаляет сохранения.
+Found it	Найдено
+Is this your game?	Это твоя игра?
+Emergence Native found the 	Emergence Native нашёл: 
+ in:	 — здесь:
+Is this the one you want to use?	Использовать именно это?
+Choose another	Выбрать другое
+Found more than one	Найдено несколько версий
+Which version do you want?	Какая версия тебе нужна?
+Emergence Native found 	Найдено: 
+ versions of 	 версии игры 
+. Choose the one to install; its own title update goes with it.	. Выбери, какую установить; для неё будет использовано её собственное обновление игры.
+can't be installed yet	пока нельзя установить
+Its title update was found too: it will be used.	Её обновление игры тоже найдено: оно будет использовано.
+Its title update was not found. This disc needs 	Её обновление игры не найдено. Этому диску нужно: 
+, file 	, файл 
+Demo	Демо
+Nothing was installed	Ничего не установлено
+OK	ОК
+This version can't be installed yet	Эту версию пока нельзя установить
+Step 1 of 2	Шаг 1 из 2
+Your game disc	Твой диск с игрой
+Nothing for 	Файлы игры 
+ was found on this device or its microSD card. 	 не найдены ни на этом устройстве, ни на его карте microSD. 
+Choose your own disc image of 	Выбери свой образ диска игры 
+ (an .iso file). It is read where it is and never changed.	 (файл .iso). Он читается там, где лежит, и никогда не изменяется.
+Find it for me	Найди за меня
+Switch on file access once and Emergence Native looks for it	Включи доступ к файлам один раз, и Emergence Native поищет сам
+Extracted folder	Распакованная папка
+Choose disc image	Выбрать образ диска
+Found your title update	Найдено твоё обновление игры
+Emergence Native also found 	Emergence Native также нашёл: 
+Use it? It is checked before anything is copied.	Использовать его? Оно проверяется до того, как что-либо копируется.
+No collectibles yet	Предметов пока нет
+Property of the Coalition of Ordered Governments	Собственность Коалиции Объединённых Правительств
+No achievements yet	Достижений пока нет
+Your first unlock hangs here	Здесь появится твоё первое достижение
+Next to find	Следующий для поиска
+Latest unlock	Последнее достижение
+Field recovery	Найдено в бою
+Service record	Послужной список
+collectibles found	предметов найдено
+achievements unlocked	достижений открыто
+to find	осталось найти
+Not played yet	Ещё не запускалась
+Stores	Склад
+Your setup	Твои настройки
+Read more on the top screen.	Подробнее — на верхнем экране.
+Later	Позже
+Not now? Press	Не сейчас? Нажми
+to do it later.	, чтобы сделать это позже.
+THE STAGE	СЦЕНА
+the game you pick	выбранная игра
+then the game itself	а затем сама игра
+CONTROLS	УПРАВЛЕНИЕ
+Reinforcements have arrived	Подкрепление прибыло
+A new Emergence Native is ready	Новая версия Emergence Native готова
+you have 	у тебя 
+Your games, saves and settings stay exactly where they are. Android asks you to confirm once, then Emergence Native reopens by itself.	Твои игры, сохранения и настройки останутся на своих местах. Android один раз попросит подтверждение, затем Emergence Native откроется сам.
+Handing the update to Android	Передача обновления в Android
+Android is finishing the update. The app reopens by itself.	Android завершает обновление. Приложение откроется само.
+ Nothing changed. You can try again from Settings, Updates.	 Ничего не изменилось. Можно попробовать ещё раз в разделе «Настройки», «Обновления».
+Don't ask again	Больше не спрашивать
+You won't be asked again. Updates stay under Settings > Help > Updates.	Больше спрашивать не будем. Обновления остаются в разделе «Настройки» > «Справка» > «Обновления».
+checked just now	проверено только что
+Everything is up to date	Всё актуально
+1 update found	Найдено 1 обновление
+ updates found	 — найдено обновлений
+Downloading...	Скачивание...
+Downloading by itself  ·  	Скачивается само  ·  
+Emergence Native updated	Emergence Native обновлён
+Got it	Понятно
+Not enough free space to unpack the archive: it needs about 	Недостаточно свободного места, чтобы распаковать архив: нужно около 
+ free.	 свободного места.
+That archive could not be read: 	Не удалось прочитать этот архив: 
+This archive has no Xbox 360 content package inside. Unpack it and pick the package itself.	В этом архиве нет пакета контента Xbox 360. Распакуй его и выбери сам пакет.
+Not enough free space to unpack the zip: it needs about 	Недостаточно свободного места, чтобы распаковать zip-архив: нужно около 
+This zip holds other Xbox 360 content, not this add-on. Pick the zip or the package for this one.	В этом zip-архиве другой контент Xbox 360, а не это дополнение. Выбери zip-архив или пакет именно этого дополнения.
+This zip has no Xbox 360 content package inside. Unzip it and pick the package itself.	В этом zip-архиве нет пакета контента Xbox 360. Распакуй его и выбери сам пакет.
+Optional. Each one is installed from your own copy, and can be removed any time.	Необязательно. Каждое дополнение устанавливается из твоей копии, и его можно удалить в любое время.
+Optional	Необязательно
+Add-ons for your games	Дополнения для твоих игр
+RAAM's Shadow and the multiplayer map packs, if you own them: locate and provide your own. Whatever Emergence Native finds installs by itself after its game.\n\nNone? That's fine. The games are complete without them.	RAAM's Shadow и наборы карт для сетевой игры, если они у тебя есть: укажи свои файлы. Всё, что найдёт Emergence Native, установится само после своей игры.\n\nНичего нет? Ничего страшного. Игры полноценны и без них.
+Add it to its game? About 	Добавить его в игру? Около 
+Add them to their games? About 	Добавить их в игры? Около 
+, and your files are only read.	, а твои файлы только читаются.
+Connect a controller, or turn on touch controls in Settings > In game.	Подключи контроллер или включи сенсорное управление в «Настройки > В игре».
+Touch controls	Сенсорное управление
+Play with the screen: layout, opacity and sensitivity	Игра с экрана: раскладка, непрозрачность и чувствительность
+Reset	Сбросить
+Drag a control; use - / + to resize it.	Перетащи кнопку; меняй её размер кнопками - / +.
+To use touch controls, turn off split-screen and restart the game.	Чтобы пользоваться сенсорным управлением, выключи разделённый экран и перезапусти игру.
+Auto hides them on devices with their own controls. A controller hides them; a touch brings them back.	«Авто» скрывает его на устройствах со своими кнопками. Контроллер его скрывает; касание возвращает.
+Touch plays as player 1. For split-screen, turn touch controls off before you start.	Сенсорное управление играет за игрока 1. Для разделённого экрана выключи его перед запуском.
+Touch opacity	Непрозрачность кнопок
+Control size	Размер кнопок
+Look sensitivity	Чувствительность камеры
+Left-handed layout	Раскладка для левшей
+Swap the two sides	Меняет стороны местами
+Aim	Прицеливание
+Tap to turn aim on and off, or hold it	Коснись, чтобы включить или выключить прицел, или удерживай
+Tap	Касание
+Hold	Удержание
+Run	Бег
+Hold to run, or tap twice to keep running	Удерживай, чтобы бежать, или коснись дважды, чтобы бежать дальше
+Double tap	Двойное касание
+Fade when idle	Затухание в простое
+The controls fade after four seconds without a touch	Кнопки бледнеют через четыре секунды без касаний
+Vibrate on press	Вибрация при нажатии
+A short tick when you press a button	Короткая вибрация при нажатии кнопки
+The stick appears under your left thumb. Drag the right side to look. Flick the weapons button to change weapon. Tap the stick twice to click it.	Стик появляется под левым большим пальцем. Веди по правой стороне, чтобы осматриваться. Смахни от кнопки оружия, чтобы сменить оружие. Коснись стика дважды, чтобы нажать его.
+In menus, the stick moves, A chooses and B goes back. The tags on the top edge are the session panel, Pause and Scores.	В меню стик перемещает, A выбирает, B возвращает. Метки у верхнего края — панель, пауза и счёт.
+Edit touch layout	Изменить раскладку
+To move or resize the controls, open the session panel while playing.	Чтобы передвинуть кнопки или изменить их размер, открой панель во время игры.
+Frame rate	Частота кадров
+How solid the controls look over the game	Насколько заметны элементы поверх игры
+Bigger is easier to hit; smaller shows more of the game	Крупнее — легче попасть; мельче — видно больше игры
+How far the view turns as you drag	Насколько поворачивается обзор при перетаскивании
+How it plays	Как играть
+Reset?	Сбросить?
+Your screen is set to 60 Hz in the device's settings. Switch it to 120 Hz there, or 40 will look uneven.	В настройках устройства экран работает на 60 Гц. Переключи его на 120 Гц, иначе 40 будет выглядеть неровно.
+Horde bot teammates	Боты-напарники в Орде
+Fills your Horde squad to five with the game's own bots, on your team. They fight, and the wave goes on while any of them lives. Used from the next start	Дополняет твой отряд в Орде до пяти ботами самой игры, в твоей команде. Они сражаются, и волна продолжается, пока жив хотя бы один из них. Действует со следующего запуска
+Fill the Squad	Собери отряд
+Turn on Horde bot teammates	Включить ботов-напарников в Орде
+New, and only in Emergence Native: bot teammates in Horde. The original games never had them. Gears of War 2 and 3 can now fill your squad to five with the games' own bots, fighting on your team.\n\nSwitch it on here, or any time on a game's Details page.	Новое, и только в Emergence Native: боты-напарники в Орде. В оригинальных играх их не было. Теперь Gears of War 2 и 3 могут дополнить твой отряд до пяти ботами самих игр, которые сражаются в твоей команде.\n\nВключи это здесь или в любое время на странице «Подробнее» игры.
+Stick	Стик
+Swipe	Свайп
+Stick: push your right thumb the way you want to turn, and hold to keep turning. Swipe: the view follows your thumb as it moves	Стик: сдвинь правый большой палец в сторону поворота и удерживай, чтобы продолжать поворот. Свайп: обзор следует за движением пальца
+Higher turns faster for the same thumb movement	Чем выше, тем быстрее поворот при том же движении пальца
+A stick appears under each thumb: left to move, right to look. Flick the weapons button to change weapon. Tap the left stick twice to click it.	Под каждым большим пальцем появляется стик: левый для движения, правый для обзора. Смахни кнопку оружия, чтобы сменить оружие. Дважды коснись левого стика, чтобы нажать его.
+In menus only the stick, A, B, X and Y show: the stick moves, A chooses and B goes back. The tags on the top edge are the session panel, Pause and Scores.	В меню видны только стик, A, B, X и Y: стик перемещает, A выбирает, B возвращает. Метки у верхнего края — панель сеанса, Пауза и Счёт.
+40 is the recommended step up: smoother, more battery, and it needs a 120 Hz screen. 60 is experimental and demanding: only the strongest chips hold it, and the device runs hot. Go back to 30 if anything moves at the wrong speed. Used from the next start	40 — рекомендуемый шаг: плавнее, больше расход заряда, нужен экран 120 Гц. 60 — экспериментальный и требовательный режим: его держат только самые мощные чипы, и устройство сильно греется. Вернись к 30, если что-то движется с неправильной скоростью. Действует со следующего запуска
+Touch controls: play without a controller. A stick under each thumb, a smaller set in menus, and they leave the picture in cutscenes. Settings > In game > Touch controls.	Сенсорное управление: играй без контроллера. Стик под каждым большим пальцем, сокращённый набор в меню, а в роликах элементы исчезают с экрана. Настройки > В игре > Сенсорное управление.
+New, and only in Emergence Native: bot teammates in Horde for Gears of War 2 and 3. Switch it on from a game's Details page.	Новое, и только в Emergence Native: боты-напарники в Орде в Gears of War 2 и 3. Включи это на странице «Подробнее» игры.
+New frame rates for Gears of War 2 and 3 in Settings > Picture: 40 is the recommended step up, 60 is experimental and demanding.	Новые значения частоты кадров для Gears of War 2 и 3 в «Настройки > Изображение»: 40 — рекомендуемый шаг, 60 — экспериментальный и требовательный режим.
+Every game uses much less memory at start, which fixes crashes some devices had within minutes of starting.	Все игры используют гораздо меньше памяти при запуске, что устраняет вылеты, возникавшие на некоторых устройствах через несколько минут.
+More shaders are prepared ahead from players' own play, so fewer stutters the first time you see something. Each game prepares them once after this update.	Больше шейдеров готовится заранее на основе игры самих игроков, поэтому меньше подтормаживаний при первом появлении чего-либо. Каждая игра подготовит их один раз после этого обновления.
+Save backups to a memory card no longer stop working on some devices.	Резервные копии сохранений на карте памяти больше не перестают работать на некоторых устройствах.
+Our own driver for this chip, Hollow, is an experimental choice under Settings > Graphics driver.	Наш собственный драйвер для этого чипа, Hollow, доступен как экспериментальный вариант в разделе «Настройки > Графический драйвер».
+by {0}, built from {1}	автор: {0}, собран на основе {1}
+by {0}, from the author's own release	автор: {0}, из релиза самого автора
+A recommended driver for this chip is ready: {0}, by {1}. It is not ours: it is downloaded from its author's own release and checked by us before it is used.	Для этого чипа готов рекомендуемый драйвер: {0}, автор: {1}. Он не наш: он скачивается из релиза самого автора, и мы проверяем его перед использованием.
+Get {0}	Скачать {0}
+Use {0} now?	Использовать {0} сейчас?
+It is downloaded and ready. Your games still start with the driver you chose: {0}.	Он скачан и готов. Игры по-прежнему запускаются с драйвером, который выбрал ты: {0}.
+Keep my choice	Оставить мой выбор
+Use it	Использовать
+Recommended for your chip, by {0}	Рекомендуется для твоего чипа, автор: {0}
+All drivers	Все драйверы
+Every driver for your chip, and this device's own	Все драйверы для твоего чипа и собственный драйвер устройства
+Experimental	Экспериментальный
+The driver built into your device	Драйвер, встроенный в твоё устройство
+Other drivers for your chip	Другие драйверы для твоего чипа
+Bot	Бот
+Your Horde squad: you and four bot teammates	Твой отряд в Орде: ты и четыре бота-напарника
+Hold one you ticked yourself to untick it.	Удерживай предмет, отмеченный вручную, чтобы снять отметку.
+Swipe to move  ·  Tap to choose	Смахни для перемещения  ·  Коснись для выбора
+In menus the whole screen is the control: swipe to move, tap to choose. B, X and Y sit on the right edge, the bumpers and triggers along the top. The tags on the top edge are the session panel, Pause and Scores.	В меню управлением служит весь экран: смахни для перемещения, коснись для выбора. B, X и Y расположены у правого края, бамперы и триггеры — сверху. Метки у верхнего края — панель сеанса, Пауза и Счёт.
+Added DLC support: the All Fronts Collection for Gears of War 2, and RAAM's Shadow, Horde Command Pack, Versus Booster, Fenix Rising and Forces of Nature for Gears of War 3.	Добавлена поддержка DLC: All Fronts Collection для Gears of War 2, а также RAAM's Shadow, Horde Command Pack, Versus Booster, Fenix Rising и Forces of Nature для Gears of War 3.
+Your DLC files are found on your storage by themselves and added in one press.	Файлы DLC сами находятся в твоём хранилище и добавляются одним нажатием.
+by {0}	от {0}
+for Adreno {0}	для Adreno {0}
+by Oxide Shift  ·  for Adreno 6xx and 7xx  ·  tuned for these games; some fixes need it	от Oxide Shift  ·  для Adreno 6xx и 7xx  ·  настроен под эти игры; некоторые исправления требуют его
+You are on the recommended driver for this chip: {0}, by {1}.	Ты используешь рекомендуемый драйвер для этого чипа: {0}, от {1}.
+Look style	Способ обзора
+Japan	Япония
+Europe	Европа
+Germany	Германия
+Italy	Италия
+Spain	Испания
+USA	США
+Australia	Австралия
+France	Франция
+World	Весь мир
+Europe, Australia (Rev 1)	Европа, Австралия (Rev 1)
+Europe (English, Russian)	Европа (английский, русский)

@@ -58,6 +58,7 @@ public final class GyroAim implements SensorEventListener {
         if (sm != null) sm.unregisterListener(this);
         sm = null;
         aiming = false;
+        TouchPad.gyro(0, 0);
         restore();
     }
 
@@ -110,11 +111,16 @@ public final class GyroAim implements SensorEventListener {
     private static final float FLOOR = 0.29f, PITCH = 1.6f, REST_LO = 0.015f, REST_HI = 0.05f;
 
     @Override public void onSensorChanged(SensorEvent ev) {
-        if (axisX < 0) {   // no movement seen yet: take the first controller there is
+        boolean touch = TouchPad.active();
+        if (touch) restore();   // a previous physical pad must not retain its last gyro offset
+        if (!touch && axisX < 0) {   // no movement seen yet: take the first controller there is
             for (int id : InputDevice.getDeviceIds()) { find(id); if (axisX >= 0) break; }
             if (axisX < 0) return;
         }
-        if (!always && !aiming) { restore(); return; }
+        if (!always && !(touch ? TouchPad.aiming() : aiming)) {
+            if (touch) TouchPad.gyro(0, 0); else restore();
+            return;
+        }
         // Into the screen's frame (the game's display may be turned from the device's natural way up).
         float vx = ev.values[0], vy = ev.values[1], sx, sy;
         switch (activity.getWindowManager().getDefaultDisplay().getRotation()) {
@@ -141,7 +147,7 @@ public final class GyroAim implements SensorEventListener {
             gx = gx / mag * out; gy = gy / mag * out;
         }
         lastGx = gx; lastGy = gy;
-        send(gx, gy);
+        if (touch) TouchPad.gyro(gx, gy); else send(gx, gy);
     }
 
     private void send(float gx, float gy) {

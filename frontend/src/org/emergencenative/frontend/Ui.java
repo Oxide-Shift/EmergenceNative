@@ -237,7 +237,7 @@ final class Ui {
     }
 
     /** Width of a line drawn with {@link #drawDisplay}. */
-    static float measureDisplay(String s, android.text.TextPaint p) {
+    static float measureDisplay(String s, android.graphics.Paint p) {
         if (p.getTypeface() != DISPLAY) return p.measureText(s);
         if (!locustHas(s)) { p.setTypeface(DISPLAY_PLAIN); float plainWidth = p.measureText(s); p.setTypeface(DISPLAY); return plainWidth; }
         float w = 0;
@@ -253,7 +253,7 @@ final class Ui {
     }
 
     /** Draws one line in the display face, with the punctuation that face lacks taken from the plain one. */
-    static void drawDisplay(android.graphics.Canvas c, String s, float x, float baseline, android.text.TextPaint p) {
+    static void drawDisplay(android.graphics.Canvas c, String s, float x, float baseline, android.graphics.Paint p) {
         if (p.getTypeface() != DISPLAY) { c.drawText(s, x, baseline, p); return; }
         if (!locustHas(s)) { p.setTypeface(DISPLAY_PLAIN); c.drawText(s, x, baseline, p); p.setTypeface(DISPLAY); return; }
         Typeface face = p.getTypeface();

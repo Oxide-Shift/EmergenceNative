@@ -18,6 +18,9 @@ import java.util.List;
  *   static boolean installed(File files, File gameRoot, String id)
  *   static void install(Context, Uri source, File files, File gameRoot, String id, InstallSink)
  *   static long remove(File files, File gameRoot, String id)
+ *   static String[] contentIds()                     each row's content id (40 hex digits), in list() order
+ * (contentIds is how the file finder tells one package from another; a host without it offers its add-ons by
+ * the file picker only.)
  * Found by name, so the launcher builds and runs without it (the game then simply offers nothing extra).
  */
 final class Addons {
@@ -25,7 +28,43 @@ final class Addons {
 
     static final class Addon {
         final String id, title, about, size;
-        Addon(String id, String title, String about, String size) { this.id = id; this.title = title; this.about = about; this.size = size; }
+        /** The content id in the package's header (40 hex digits, upper case), or "" when the game's code does not say. */
+        final String contentId;
+        /** What its tile shows: a number of maps ("5"), "story", "key", or "" for a plain one. */
+        final String tile;
+        Addon(String id, String title, String about, String size, String contentId, String tile) {
+            this.id = id; this.title = title; this.about = about; this.size = size; this.contentId = contentId; this.tile = tile;
+        }
+    }
+
+    /** A package that is one of a game's add-ons. */
+    static final class Hit {
+        final Games.Game game;
+        final Addon addon;
+        Hit(Games.Game g, Addon a) { game = g; addon = a; }
+    }
+
+    private static volatile java.util.Map<String, Hit> byContent;
+
+    /** The content id in a package header (its first 0x340 bytes), as 40 upper-case hex digits; null when it is no package. */
+    static String contentId(byte[] head) {
+        if (head == null || head.length < ZipPackage.HEAD || !ZipPackage.isPackage(head)) return null;
+        StringBuilder s = new StringBuilder(40);
+        for (int i = 0; i < 20; i++) s.append(String.format(java.util.Locale.ROOT, "%02X", head[0x32C + i] & 0xff));
+        return s.toString();
+    }
+
+    /** Which game's add-on a package is, by its header; null when it is none the games list. */
+    static Hit byHeader(byte[] head) {
+        String id = contentId(head);
+        if (id == null) return null;
+        java.util.Map<String, Hit> m = byContent;
+        if (m == null) {
+            m = new java.util.HashMap<>();
+            for (Games.Game g : Games.ALL) for (Addon a : list(g)) if (!a.contentId.isEmpty()) m.put(a.contentId, new Hit(g, a));
+            byContent = m;
+        }
+        return m.get(id);
     }
 
     /** One add-on install: running, or just ended. Survives screen changes, not the process. */
@@ -44,6 +83,57 @@ final class Addons {
 
     static volatile Job job;
 
+    private static String key(Games.Game g, String id) { return g.id + "/" + id; }
+
+    /** Add-ons whose install stopped this run, with the reason: "gow3/raam". Cleared when it is started again. */
+    private static final java.util.concurrent.ConcurrentHashMap<String, String> stopped = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Why this add-on's install stopped this run, or null. */
+    static String stopped(Games.Game g, String id) { return stopped.get(key(g, id)); }
+
+    /** One add-on waiting its turn behind the one installing ("Add all", several found at once). */
+    private static final class Waiting {
+        final Games.Game game; final Addon addon; final Uri source;
+        Waiting(Games.Game g, Addon a, Uri s) { game = g; addon = a; source = s; }
+    }
+    private static final java.util.ArrayDeque<Waiting> line = new java.util.ArrayDeque<>();
+
+    /** Installs this add-on now, or after the ones already under way: they go one at a time. */
+    static void queue(Context c, Games.Game g, Addon a, Uri source) {
+        synchronized (line) {
+            for (Waiting w : line) if (w.game == g && w.addon.id.equals(a.id)) return;
+            Job j = job;
+            if (j != null && j.running() && j.game == g && j.addon.id.equals(a.id)) return;
+            line.add(new Waiting(g, a, source));
+        }
+        next(c.getApplicationContext());
+    }
+
+    /** How many are waiting behind the one installing. */
+    static int waiting() { synchronized (line) { return line.size(); } }
+
+    static boolean waiting(Games.Game g, String id) {
+        synchronized (line) { for (Waiting w : line) if (w.game == g && w.addon.id.equals(id)) return true; }
+        return false;
+    }
+
+    /** Stops the one installing and forgets the ones waiting. Nothing half-installed is kept. */
+    static void stopAll() {
+        synchronized (line) { line.clear(); }
+        Job j = job;
+        if (j != null && j.running()) j.cancel = true;
+    }
+
+    private static void next(Context app) {
+        Waiting w;
+        synchronized (line) {
+            Job j = job;
+            if (j != null && j.running()) return;
+            w = line.poll();
+        }
+        if (w != null) start(app, w.game, w.addon, w.source);
+    }
+
     private static Class<?> host(Games.Game g) {
         try { return Class.forName("org.emergencenative.host." + Character.toUpperCase(g.id.charAt(0)) + g.id.substring(1) + "Addons"); }
         catch (ReflectiveOperationException | LinkageError e) { return null; }
@@ -52,13 +142,23 @@ final class Addons {
     /** What this game offers beyond itself, most important first; empty when it offers nothing. */
     static List<Addon> list(Games.Game g) {
         ArrayList<Addon> out = new ArrayList<>();
+        // Gears of War's two map packs are not offered (owner, 2026-12-23: "forego gears 1 maps - hidden"): its
+        // Versus has no bots, so the maps need a second signed-in player the games here do not have. The host's
+        // installer stays as it is; nothing lists, finds or offers the packs while this holds.
+        if ("gow1".equals(g.id)) return out;
         Class<?> h = host(g);
         if (h == null) return out;
         try {
             String[][] rows = (String[][]) h.getMethod("list").invoke(null);
-            if (rows != null) for (String[] r : rows)
+            String[] ids = null;
+            try { ids = (String[]) h.getMethod("contentIds").invoke(null); } catch (ReflectiveOperationException | RuntimeException ignored) {}   // an older host
+            if (rows != null) for (int i = 0; i < rows.length; i++) {
+                String[] r = rows[i];
                 if (r != null && r.length >= 2 && r[0] != null && r[1] != null)
-                    out.add(new Addon(r[0], r[1], r.length > 2 && r[2] != null ? Problems.about(r[2]) : "", r.length > 3 && r[3] != null ? r[3] : ""));
+                    out.add(new Addon(r[0], r[1], r.length > 2 && r[2] != null ? Problems.about(r[2]) : "", r.length > 3 && r[3] != null ? r[3] : "",
+                            ids != null && i < ids.length && ids[i] != null ? ids[i].toUpperCase(java.util.Locale.ROOT) : "",
+                            r.length > 4 && r[4] != null ? r[4] : ""));
+            }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {}
         return out;
     }
@@ -84,6 +184,7 @@ final class Addons {
         final Job j = new Job(g, a);
         final Context app = c.getApplicationContext();
         job = j;
+        stopped.remove(key(g, a.id));
         Thread t = new Thread(() -> {
             File unpacked = null;
             Uri from = source;
@@ -100,8 +201,11 @@ final class Addons {
                         @Override public void at(long done, long total) { j.done = done; j.total = total; }
                         @Override public boolean cancelled() { return j.cancel; }
                     };
-                    if (archive) ZipPackage.unpack(onPath, unpacked, p);
-                    else ZipPackage.unpack(app, source, unpacked, zipSize, p);
+                    // An archive may hold several packages (all of a game's map packs in one zip): this add-on's own
+                    // is the one taken out, by its content id.
+                    ZipPackage.HeadTest mine = a.contentId.isEmpty() ? null : head -> a.contentId.equals(contentId(head));
+                    if (archive) ZipPackage.unpack(onPath, unpacked, p, mine);
+                    else ZipPackage.unpack(app, source, unpacked, zipSize, p, mine);
                     j.unpacking = false;
                     j.done = 0; j.total = 0;
                     from = Uri.fromFile(unpacked);
@@ -137,7 +241,11 @@ final class Addons {
             }
             if (unpacked != null && unpacked.exists() && !unpacked.delete()) unpacked.deleteOnExit();
             j.unpacking = false;
+            if (j.error != null) stopped.put(key(g, a.id), j.error);
+            else if (j.cancel) stopped.put(key(g, a.id), T.t("Stopped."));   // so nothing waits on it
             j.finished = true;
+            if (j.cancel) synchronized (line) { line.clear(); }
+            next(app);
         }, "addon-" + g.id + "-" + a.id);
         t.setPriority(Thread.NORM_PRIORITY - 1);
         t.start();

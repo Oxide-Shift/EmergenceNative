@@ -2115,9 +2115,11 @@ final class TopScene extends View {
             text.setTextSize(50 * u);
             text.setColor(alpha(Ui.TEXT, ra));
             String value = setup[i][1].toUpperCase(java.util.Locale.ROOT);
-            c.drawText(value, left + shift, y + 58 * u, text);
+            // Through the display helper: the Locust face has no full stop (it leaves a gap), so the version read
+            // "0 7 0" here; the helper takes the punctuation that face lacks from the plain one.
+            Ui.drawDisplay(c, value, left + shift, y + 58 * u, text);
             if (!setup[i][2].isEmpty()) {
-                float vw = text.measureText(value);
+                float vw = Ui.measureDisplay(value, text);
                 text.setTypeface(Ui.MEDIUM);
                 text.setLetterSpacing(0.04f);
                 text.setTextSize(27 * u);
