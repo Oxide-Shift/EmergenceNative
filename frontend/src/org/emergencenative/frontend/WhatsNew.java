@@ -21,7 +21,7 @@ final class WhatsNew {
             "New, and only in Emergence Native: bot teammates in Horde for Gears of War 2 and 3. Switch it on from a game's Details page.",
             "Added DLC support: the All Fronts Collection for Gears of War 2, and RAAM's Shadow, Horde Command Pack, Versus Booster, Fenix Rising and Forces of Nature for Gears of War 3.",
             "Your DLC files are found on your storage by themselves and added in one press.",
-            "New frame rates for Gears of War 2 and 3 in Settings > Picture: 40 is the recommended step up, 60 is experimental and demanding.",
+            "New frame rates for Gears of War 2 and 3 on each game's Details page: 40 is the recommended step up, 60 is experimental and demanding.",
             "Every game uses much less memory at start, which fixes crashes some devices had within minutes of starting.",
             "More shaders are prepared ahead from players' own play, so fewer stutters the first time you see something. Each game prepares them once after this update.",
             "Save backups to a memory card no longer stop working on some devices."},
@@ -90,6 +90,9 @@ final class WhatsNew {
 
     /** Marks the newest note as seen without showing anything (a first start: the walkthrough covers it). */
     static void seen(MainActivity a) { Prefs.get(a).edit().putString(Prefs.NEWS_SEEN, newest()[0]).apply(); }
+
+    /** True while the newest note is still to be shown (a notice from the list waits behind it). */
+    static boolean pending(MainActivity a) { return !newest()[0].equals(Prefs.get(a).getString(Prefs.NEWS_SEEN, "")); }
 
     /** Shows the newest note when the player has not seen it. True when it opened. */
     static boolean offer(MainActivity a) {

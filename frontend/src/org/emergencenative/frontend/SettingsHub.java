@@ -765,17 +765,12 @@ final class SettingsHub {
                             new String[]{T.t("Fit"), T.t("Zoom"), T.t("Stretch")}, fat,
                             i -> { sp.edit().putString(Prefs.SCREEN_FIT, fits[i]).apply(); a.refresh(); }));
                     add(Kit.row(a.ui, null, T.t("Resolution"), T.t("Every game draws at its own 720p, as on the console"), T.t("Native"), null));
-                    // 40 and 60 fps, per game, where the cap has been measured (FrameRate). The console's 30 stays the default;
-                    // 60 is offered as demanding and experimental (owner, 2026-12-23), 40 as the one to pick.
-                    final String frameGame = a.selected == null ? null : a.selected.id;
-                    if (frameGame != null && org.emergencenative.host.FrameRate.requested(frameGame, "40") == 40) {
-                        final String[] rates = {"30", "40", "60"};
-                        add(Kit.choice(a.ui, a.selected.title + " · " + T.t("Frame rate"),
-                                T.t("40 is the recommended step up: smoother, more battery, and it needs a 120 Hz screen. 60 is experimental and demanding: only the strongest chips hold it, and the device runs hot. Go back to 30 if anything moves at the wrong speed. Used from the next start")
-                                        + (FrameRates.screenHeld(a) ? "\n" + T.t("Your screen is set to 60 Hz in the device's settings. Switch it to 120 Hz there, or 40 will look uneven.") : ""),
-                                rates, FrameRates.chosen(a, frameGame) == 60 ? 2 : FrameRates.chosen(a, frameGame) == 40 ? 1 : 0,
-                                i -> { sp.edit().putString(FrameRates.key(frameGame), rates[i]).apply(); a.refresh(); }));
-                    }
+                    // 40 and 60 fps are chosen on each game's own Details page now (owner, 2026-12-24: here it was "really
+                    // out of the way"). This row stays for whoever looks here first, and takes them there.
+                    final Games.Game frameGame = a.selected;
+                    if (frameGame != null && org.emergencenative.host.FrameRate.requested(frameGame.id, "40") == 40)
+                        add(Kit.row(a.ui, null, frameGame.title + " · " + T.t("Frame rate"), T.t("Chosen on each game's Details page, under Game settings"),
+                                FrameRates.chosen(a, frameGame.id) + " fps", v -> a.go(new Screens.GameOptions(a, frameGame))));
                     rare.add(Kit.toggle(a.ui, T.t("Gears of War 2: faster picture"), T.t("Draws at about 70% and scales up: smoother in the heaviest scenes, a softer picture. Used from the next start"), Prefs.GOW2_FAST, false, null));
                     rare.add(Kit.row(a.ui, null, T.t("Clear shader cache"), T.t("For every game: the next start of each prepares its shaders again"), null, v -> Screens.clearShadersDialog(a, null)));
                     break;
@@ -992,7 +987,7 @@ final class SettingsHub {
             View r = Kit.row(a.ui, null, T.t("Recommended"), T.t("Picks for this device: ") + Drivers.name(a, Drivers.recommended(a)), Drivers.AUTO.equals(now) ? inUse : null, v -> choose(Drivers.AUTO));
             Kit.add(col, r, -1, -2, 10);
             first = r;
-            r = Kit.row(a.ui, null, "Nexus", T.t("by Oxide Shift  \u00b7  for Adreno 6xx and 7xx  \u00b7  tuned for these games; some fixes need it"), Drivers.EMERGENCE.equals(now) ? inUse : null, v -> choose(Drivers.EMERGENCE));
+            r = Kit.row(a.ui, null, "Nexus", T.t("by OxideShift  \u00b7  for Adreno 6xx and 7xx  \u00b7  tuned for these games; some fixes need it"), Drivers.EMERGENCE.equals(now) ? inUse : null, v -> choose(Drivers.EMERGENCE));
             Kit.add(col, r, -1, -2, 7);
             if (Drivers.EMERGENCE.equals(now)) first = r;
             // "Best on Adreno 8xx" is not said where the list recommends another driver for this chip.

@@ -95,6 +95,8 @@ final class Packs {
         /** A quiet launcher update (owner, 2026-12-09: "stealth ... no update pop up"): offered under Settings > Updates, never prompted. */
         boolean launcherQuiet;
         long launcherSize, fetched;
+        /** News from the project to show once, or null (Notice). */
+        Notice notice;
         Pack find(String kind, String id) {
             for (Pack p : packs) if (p.kind.equals(kind) && p.id.equals(id)) return p;
             return null;
@@ -393,6 +395,7 @@ final class Packs {
             Drivers.Offer f = j == null ? null : Drivers.Offer.from(j);
             if (f != null) ix.drivers.add(f);
         }
+        ix.notice = Notice.from(o.optJSONObject("notice"));
         return ix;
     }
 

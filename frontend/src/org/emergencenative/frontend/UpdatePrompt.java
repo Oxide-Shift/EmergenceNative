@@ -135,9 +135,9 @@ final class UpdatePrompt {
 
     /**
      * The emblem with the breach behind it: a red glow that breathes, a crack of light under the omen. "Update now"
-     * makes it flare. Reduce motion keeps one still frame.
+     * makes it flare. Reduce motion keeps one still frame. A notice from the project wears it too (Notice).
      */
-    private static final class Breach extends View {
+    static final class Breach extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path crack = new Path();
         private float t, heat;

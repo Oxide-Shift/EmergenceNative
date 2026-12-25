@@ -57,6 +57,8 @@ final class Prefs {
     static final String PERF_NOTICE = "perfNotice";
     /** The launcher version whose "updated" note the player has seen (or that they started on: see WhatsNew). */
     static final String NEWS_SEEN = "newsSeen";
+    /** The id of the last notice from the update list that was shown (Notice). */
+    static final String NOTICE_SEEN = "noticeSeen";
     /** Menu music on or off; on unless the player says otherwise. */
     static final String MENU_MUSIC = "menuMusic";
     /** How loud the menu music is, 0 to 100; MUSIC_DEFAULT unless the player changes it. */

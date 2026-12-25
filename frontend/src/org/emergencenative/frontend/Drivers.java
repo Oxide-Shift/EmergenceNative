@@ -168,7 +168,7 @@ final class Drivers {
      */
     static String credit(Offer f) {
         if (f.author.isEmpty()) return f.notes;
-        // Our own build is simply ours on its row (owner, 2026-12-24: "just make it by Oxide Shift"); whose work it
+        // Our own build is simply ours on its row (owner, 2026-12-24: "just make it by OxideShift"); whose work it
         // is built from is said in the release's own notes and in the zip.
         if (f.ours) return T.t("by {0}").replace("{0}", f.author) + "  \u00b7  " + chips(f);
         return T.t("by {0}, from the author's own release").replace("{0}", f.author);

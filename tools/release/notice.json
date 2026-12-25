@@ -1,0 +1,38 @@
+{
+ "id": "trailer-everybody-comes-home",
+ "url": "https://www.youtube.com/watch?v=t5SqdB1R_k8",
+ "until": "2027-02-28",
+ "eyebrow": {
+  "en": "New trailer",
+  "es": "Nuevo tráiler",
+  "pt": "Novo trailer",
+  "fr": "Nouvelle bande-annonce",
+  "pl": "Nowy zwiastun",
+  "ru": "Новый трейлер",
+  "ko": "새 트레일러",
+  "zh": "全新預告片"
+ },
+ "title": {
+  "en": "Everybody Comes Home"
+ },
+ "text": {
+  "en": "The Emergence Native trailer is out: all four games, and a song written for it. Three and a half minutes. It opens in YouTube.",
+  "es": "Ya está el tráiler de Emergence Native: los cuatro juegos y una canción escrita para él. Tres minutos y medio. Se abre en YouTube.",
+  "pt": "O trailer do Emergence Native já saiu: os quatro jogos e uma música escrita para ele. Três minutos e meio. Abre no YouTube.",
+  "fr": "La bande-annonce d'Emergence Native est sortie : les quatre jeux, et une chanson écrite pour elle. Trois minutes et demie. Elle s'ouvre dans YouTube.",
+  "pl": "Zwiastun Emergence Native już jest: wszystkie cztery gry i piosenka napisana specjalnie do niego. Trzy i pół minuty. Otwiera się w YouTube.",
+  "ru": "Вышел трейлер Emergence Native: все четыре игры и песня, написанная для него. Три с половиной минуты. Откроется в YouTube.",
+  "ko": "Emergence Native 트레일러가 공개되었습니다. 네 게임 모두와 이 영상을 위해 만든 노래가 담겨 있습니다. 3분 30초. YouTube에서 열립니다.",
+  "zh": "Emergence Native 預告片已發布：四款遊戲，以及專為它創作的一首歌。片長三分半。將在 YouTube 中開啟。"
+ },
+ "button": {
+  "en": "Watch the trailer",
+  "es": "Ver el tráiler",
+  "pt": "Ver o trailer",
+  "fr": "Voir la bande-annonce",
+  "pl": "Obejrzyj zwiastun",
+  "ru": "Смотреть трейлер",
+  "ko": "트레일러 보기",
+  "zh": "觀看預告片"
+ }
+}

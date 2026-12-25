@@ -175,6 +175,7 @@ public final class MainActivity extends Activity {
             if (!isFinishing()) AutoPacks.kick(this);   // what is missing or newer comes by itself
             if (!isFinishing() && !dimmed && tour == null && dialogs != null && dialogs.getChildCount() == 0 && Packs.installing == 0) refresh();
             maybePromptUpdate();
+            maybeNotice();
         });
         build();
         UiFeedback.init(this);
@@ -209,6 +210,7 @@ public final class MainActivity extends Activity {
                 opening = null;
                 if (started && !dimmed) music.want(true);   // the menu music waits for the cue to finish
                 root.postDelayed(this::maybePromptUpdate, 900);
+                root.postDelayed(this::maybeNotice, 1500);
             });
         } else breach.intro();
         if ("dim".equals(screen)) root.postDelayed(() -> lightsDown(null), 600);
@@ -217,6 +219,7 @@ public final class MainActivity extends Activity {
                 && !Prefs.get(this).getBoolean(Prefs.TOUR_DONE, false))))
             root.postDelayed(this::startTour, "tour".equals(screen) ? 700 : withOpening ? 5900 : 1900);
         if ("show".equals(in.getStringExtra("news"))) root.postDelayed(() -> { if (!isFinishing()) WhatsNew.show(this); }, 2500);
+        if ("file".equals(in.getStringExtra("notice"))) root.postDelayed(() -> { if (!isFinishing()) Notice.showFile(this); }, 2500);
         play(in);
     }
 
@@ -532,6 +535,21 @@ public final class MainActivity extends Activity {
         // With automatic downloads on, the question waits for the download, so "Update now" is a single press.
         if (LauncherUpdate.auto(this) && !LauncherUpdate.ready(Packs.index)) return;
         UpdatePrompt.show(this, Packs.index);
+    }
+
+    /**
+     * News from the project in the update list (Notice): shown once, at the same kind of quiet moment as the update
+     * prompt, and behind everything that matters more: the walkthrough, the performance note, the update note, a
+     * waiting crash report and a launcher update that is still to be offered.
+     */
+    void maybeNotice() {
+        if (isFinishing() || isDestroyed() || !started || games.demo != null || dimmed || opening != null || tour != null) return;
+        if (dialogs == null || dialogs.getChildCount() > 0 || Packs.installing > 0 || hostedRunning(this)) return;
+        android.content.SharedPreferences p = Prefs.get(this);
+        if (!p.getBoolean(Prefs.TOUR_DONE, false) || !p.getBoolean(Prefs.PERF_NOTICE, false)) return;
+        if (WhatsNew.pending(this) || reports.pending() != null || UpdatePrompt.due(this, Packs.index)) return;
+        Notice n = Notice.due(this);
+        if (n != null) Notice.show(this, n);
     }
 
     String version() {
@@ -1807,7 +1825,7 @@ public final class MainActivity extends Activity {
                 if (!Prefs.get(this).getBoolean(Prefs.PERF_NOTICE, false)) {
                     Prefs.get(this).edit().putBoolean(Prefs.PERF_NOTICE, true).apply();
                     Screens.info(this, T.t("Performance reports"), T.t("After you play, Emergence Native sends a short performance summary to the project: frame rates, slow moments and their causes, which map you were on, shaders that were missing, and your device's chip. No account, no saves, no names. It helps us fix slowdowns in later updates. You can turn it off in Settings, under Privacy."));
-                } else if (!WhatsNew.offer(this)) Screens.offerCrash(this);
+                } else if (!WhatsNew.offer(this)) { Screens.offerCrash(this); maybeNotice(); }
             }
         }, 1800);
     }

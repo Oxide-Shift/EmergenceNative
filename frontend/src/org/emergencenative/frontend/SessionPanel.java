@@ -29,6 +29,8 @@ final class SessionPanel extends FrameLayout {
         default void gyro(String mode, float gain) {}
         /** Whether the panel offers the gyro row (a running game on a device with a gyroscope). */
         default boolean gyroRow() { return false; }
+        /** Whether the panel offers the collectible finder (the overlay over a game: one screen has no lower screen to show it). */
+        default boolean collectiblesRow() { return false; }
         default boolean touchRow() { return false; }
         default boolean touchAllowed() { return true; }
         default void touch(boolean edit) {}
@@ -84,7 +86,13 @@ final class SessionPanel extends FrameLayout {
         // below the panel on a short screen (a handheld's upper screen in landscape). The room left is what the
         // overlay keeps for its own edges, the status line and the hints.
         boolean gyro = host.gyroRow() && org.libsdl.app.GyroAim.available(c);
-        int rows = 5 + (gyro ? 1 : 0) + (host.touchRow() ? 1 : 0) + (TEST_TOOLS ? 1 : 0);
+        // The collectible finder, where this game has a list (owner, 2026-12-24: "add 'collectibles' to the overlay
+        // in-game for single screen devices"; two screens have it on the lower one).
+        final Collectibles.Set finds = host.collectiblesRow() ? Collectibles.load(c, game) : null;
+        boolean finder = finds != null && !finds.items.isEmpty();
+        // The smaller buttons share rows, two to a row: Achievements, Collectibles, Touch controls, Report a problem.
+        int halves = (medals ? 1 : 0) + (finder ? 1 : 0) + (host.touchRow() ? 1 : 0) + 1;
+        int rows = 4 + (halves + 1) / 2 + (gyro ? 1 : 0) + (TEST_TOOLS ? 1 : 0);
         // The height this panel really has once it is laid out (any screen, one or two of them); before that, an
         // estimate from the screen. onSizeChanged builds the rows again when the real height is known.
         float room = builtFor > 0 ? builtFor / getResources().getDisplayMetrics().density
@@ -100,33 +108,40 @@ final class SessionPanel extends FrameLayout {
         Kit.add(p, new BrightnessBar(c, true), -1, Ui.dp(row), gap);
         // Gyro aim, tuned while playing: mode and sensitivity, live on Return (owner, 2026-12-09).
         if (gyro) Kit.add(p, new GyroBar(c, host::gyro), -1, Ui.dp(row), gap);
-        if (host.touchRow()) Kit.add(p, fit(Kit.button(c, T.t("Touch controls"), Plate.SECONDARY, v -> touchSettings()), k), -1, Ui.dp(row), gap);
-        // Achievements and Settings side by side: one row for two.
-        LinearLayout pair = new LinearLayout(c);
-        pair.setClipChildren(false);
+        java.util.ArrayList<TextView> half = new java.util.ArrayList<>();
         // Report a problem takes the place of Settings (still a placeholder) where the host can open it: the player
         // is in the middle of the problem right now, which is when the report says most (owner, 2026-12-06).
         final Runnable report = host.report();
         TextView settings = report != null ? fit(Kit.button(c, T.t("Report a problem"), Plate.SECONDARY, v -> report.run()), k)
                 : fit(Kit.button(c, T.t("Settings"), Plate.SECONDARY,
                 v -> note(T.t("Controls, display and audio for this game open here in a coming version."))), k);
-        if (report != null) shrinkToFit(settings);
         if (medals) {
             // One line in a half-width button; the count is on the list it opens.
             // Read again at the press: this panel can stay built through a whole session (the lower screen's), and
             // an unlock earned since then must be on the list ("it currently says 0 achievements", 2026-12-02).
-            TextView ach = fit(Kit.button(c, T.t("Achievements"), Plate.SECONDARY, v -> {
+            half.add(fit(Kit.button(c, T.t("Achievements"), Plate.SECONDARY, v -> {
                 Achievements.Set now = Achievements.load(c, game);
                 achievements(now != null && !now.items.isEmpty() ? now : won);
-            }), k);
-            shrinkToFit(ach);
-            // Equal halves: "Report a problem" is the longer label (it was cut to "REPORT A PRC" at 1.25 : 1, 2026-12-07).
-            pair.addView(ach, new LinearLayout.LayoutParams(0, -1, 1f));
-            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, -1, 1f);
-            sp.leftMargin = Ui.dp(10);
-            pair.addView(settings, sp);
-        } else pair.addView(settings, new LinearLayout.LayoutParams(0, -1, 1f));
-        Kit.add(p, pair, -1, Ui.dp(row), gap);
+            }), k));
+        }
+        if (finder) half.add(fit(Kit.button(c, T.t("Collectibles"), Plate.SECONDARY, v -> collectibles()), k));
+        if (host.touchRow()) half.add(fit(Kit.button(c, T.t("Touch controls"), Plate.SECONDARY, v -> touchSettings()), k));
+        half.add(settings);
+        // Two to a row, in equal halves ("Report a problem" was cut to "REPORT A PRC" at 1.25 : 1, 2026-12-07); an
+        // odd one out takes a row to itself. A label too long for its half gets smaller, never cut.
+        for (int i = 0; i < half.size(); i += 2) {
+            LinearLayout pair = new LinearLayout(c);
+            pair.setClipChildren(false);
+            pair.addView(half.get(i), new LinearLayout.LayoutParams(0, -1, 1f));
+            if (i + 1 < half.size()) {
+                shrinkToFit(half.get(i));
+                shrinkToFit(half.get(i + 1));
+                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, -1, 1f);
+                sp.leftMargin = Ui.dp(10);
+                pair.addView(half.get(i + 1), sp);
+            }
+            Kit.add(p, pair, -1, Ui.dp(row), gap);
+        }
         if (TEST_TOOLS)
             Kit.add(p, fit(Kit.button(c, T.t("Test achievement card"), Plate.SECONDARY, v -> host.testUnlock()), k), -1, Ui.dp(row), gap);
         TextView end = fit(Kit.button(c, T.t("End session"), Plate.DANGER, v -> confirm()), k);
@@ -228,6 +243,37 @@ final class SessionPanel extends FrameLayout {
     }
 
     /**
+     * This game's collectible finder, inside the panel: the same dossier the lower screen of a two-screen handheld
+     * shows beside the game, opened on the chapter being played when the game says where that is. Back returns to
+     * the controls.
+     */
+    private void collectibles() {
+        Context c = getContext();
+        LinearLayout p = Kit.column(c);   // clips its children: the list must stay inside its own window
+        p.addView(Ui.eyebrow(c, game.title.replace(":", ""), Ui.ACCENT_TEXT));
+        Kit.add(p, Ui.display(c, T.t("Collectibles"), 20, Ui.TEXT), -2, -2, 6);
+        final CollectiblesView list = new CollectiblesView(c, game, true);
+        LinearLayout col = Kit.column(c);
+        col.setPadding(0, Ui.dp(2), 0, Ui.dp(20));
+        col.setClipChildren(false); col.setClipToPadding(false);
+        col.addView(list);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(c);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setVerticalFadingEdgeEnabled(true);
+        scroll.setFadingEdgeLength(Ui.dp(28));
+        scroll.setClipToPadding(false);
+        scroll.addView(col, new android.widget.ScrollView.LayoutParams(-1, -2));
+        Kit.add(p, scroll, -1, 0, 10);
+        ((LinearLayout.LayoutParams) scroll.getLayoutParams()).weight = 1;
+        swap(p, true);
+        list.play(Ui.still() ? 0 : 300);
+        // The cursor starts in the chapter being played (its first item), so the page opens at its top with the count
+        // in view; without one, on the first thing the list offers.
+        final View at = list.here != null ? list.here : list.first;
+        if (at != null) at.post(() -> { if (at.isAttachedToWindow() && !at.requestFocus() && list.first != null) list.first.requestFocus(); });
+    }
+
+    /**
      * The panel that holds this has finished arriving: the rows rise into place one after another. Run only
      * after the panel stops moving, so the two never animate at once.
      */
@@ -242,6 +288,9 @@ final class SessionPanel extends FrameLayout {
 
     /** True if Back was used up by leaving the confirmation or the achievements. */
     boolean back() {
+        // A collectible's text over the finder closes first.
+        View page = getRootView() == null ? null : getRootView().findViewWithTag(CollectiblePage.OVER);
+        if (page != null) { page.performClick(); return true; }
         if (current != null && current.findViewWithTag("foot") == null) { main(true); return true; }
         return false;
     }

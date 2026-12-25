@@ -750,8 +750,10 @@ final class Screens {
 
     static final class GameOptions extends Screen {
         final Games.Game g;
+        /** A frame rate was just picked here: the page drawn in its place keeps the cursor on that row. */
+        private boolean onRate;
         GameOptions(MainActivity a, Games.Game g) { super(a); this.g = g; a.selected = g; }
-        @Override Screen fresh() { return new GameOptions(a, g); }
+        @Override Screen fresh() { GameOptions n = new GameOptions(a, g); n.onRate = onRate; return n; }
         @Override void scene(BreachView b) {
             // The page is rows now: the emergence glows low on the right, under them, instead of breaking through on the left.
             if (a.wide) b.scene(0.9f, 1.12f, 110, 0.55f, 0f, g.kind, g.tint);
@@ -820,13 +822,28 @@ final class Screens {
             TextView nt = Ui.text(a.ui, T.t("Use the game's own Options menu for controls and graphics in this build. They will appear here once the game shares them."), 13.5f, Ui.SECOND);
             nt.setPadding(0, Ui.dp(4), 0, 0);
             note.addView(nt);
-            Kit.add(one, note, -1, -2, 8);
+            // The note goes under the settings that are here: on a short screen (an Odin 3) it filled the first view and
+            // pushed the frame rate out of sight.
+            // 40 and 60 fps, per game, where the cap has been measured (FrameRate). On the game's own page (owner,
+            // 2026-12-24: under Settings > Picture it was "really out of the way"). The console's 30 stays the default;
+            // 60 is offered as demanding and experimental, 40 as the one to pick.
+            View rate = null;
+            if (has && org.emergencenative.host.FrameRate.requested(g.id, "40") == 40) {
+                final String[] rates = {"30", "40", "60"};
+                rate = Kit.choice(a.ui, T.t("Frame rate"),
+                        T.t("40 is the recommended step up: smoother, more battery, and it needs a 120 Hz screen. 60 is experimental and demanding: only the strongest chips hold it, and the device runs hot. Go back to 30 if anything moves at the wrong speed. Used from the next start")
+                                + (FrameRates.screenHeld(a) ? "\n" + T.t("Your screen is set to 60 Hz in the device's settings. Switch it to 120 Hz there, or 40 will look uneven.") : ""),
+                        rates, FrameRates.chosen(a, g.id) == 60 ? 2 : FrameRates.chosen(a, g.id) == 40 ? 1 : 0,
+                        i -> { Prefs.get(a).edit().putString(FrameRates.key(g.id), rates[i]).apply(); onRate = true; a.refresh(); });
+                Kit.add(one, rate, -1, -2, 8);
+            }
             // Bot teammates in Horde: on the game's own page, where a player looks first (owner, 2026-12-23:
             // "make it really easy to find"). Also in Settings > In game.
             if (has && org.emergencenative.host.GameHostActivity.HORDE_BOTS.containsKey(g.id))
                 Kit.add(one, Kit.toggle(a.ui, T.t("Horde bot teammates"),
                         T.t("Fills your Horde squad to five with the game's own bots, on your team. They fight, and the wave goes on while any of them lives. Used from the next start"),
                         Prefs.HORDE_BOTS + g.id, false, null), -1, -2, 8);
+            Kit.add(one, note, -1, -2, 8);
 
             group(one, T.t("Your files"), false);
             View saves = Kit.row(a.ui, Art.SAVE, T.t("Saves and backups"), T.t("Bring saves in, take them out, see backup status"), null,
@@ -866,7 +883,8 @@ final class Screens {
 
             Kit.add(col, Kit.split(a.ui, a.columns, one, 1f, two, 1f, 28), -1, -2, 4);
             // The cursor starts on the first thing to manage: Play now is one press away on Start or the band.
-            focus = saves;
+            // After a frame rate was picked the page is drawn again: the cursor stays on the rate now in use.
+            focus = onRate && rate != null && rate.getTag() instanceof View ? (View) rate.getTag() : saves;
             return s[0];
         }
 
@@ -1329,7 +1347,7 @@ final class Screens {
         String inUse = T.t("In use");
         add.accept(Kit.row(a.ui, null, T.t("Recommended"), T.t("Picks for this device: ") + Drivers.name(a, Drivers.recommended(a)),
                 Drivers.AUTO.equals(now) ? inUse : null, choose.apply(Drivers.AUTO)), Drivers.AUTO.equals(now));
-        add.accept(Kit.row(a.ui, null, "Nexus", T.t("by Oxide Shift  \u00b7  for Adreno 6xx and 7xx  \u00b7  tuned for these games; some fixes need it"),
+        add.accept(Kit.row(a.ui, null, "Nexus", T.t("by OxideShift  \u00b7  for Adreno 6xx and 7xx  \u00b7  tuned for these games; some fixes need it"),
                 Drivers.EMERGENCE.equals(now) ? inUse : null, choose.apply(Drivers.EMERGENCE)), Drivers.EMERGENCE.equals(now));
         add.accept(Kit.row(a.ui, null, T.t("This device's own"), T.t("The device's own; best on Adreno 8xx"),
                 Drivers.DEVICE.equals(now) ? inUse : null, choose.apply(Drivers.DEVICE)), Drivers.DEVICE.equals(now));

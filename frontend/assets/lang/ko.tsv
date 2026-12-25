@@ -1345,7 +1345,7 @@ In menus only the stick, A, B, X and Y show: the stick moves, A chooses and B go
 40 is the recommended step up: smoother, more battery, and it needs a 120 Hz screen. 60 is experimental and demanding: only the strongest chips hold it, and the device runs hot. Go back to 30 if anything moves at the wrong speed. Used from the next start	40이 권장 단계입니다. 더 부드럽고 배터리를 더 쓰며 120Hz 화면이 필요합니다. 60은 실험적이고 부담이 큽니다. 가장 강력한 칩만 유지할 수 있고 기기가 뜨거워집니다. 움직임 속도가 이상하면 30으로 되돌리세요. 다음 시작부터 적용됩니다
 Touch controls: play without a controller. A stick under each thumb, a smaller set in menus, and they leave the picture in cutscenes. Settings > In game > Touch controls.	터치 컨트롤: 컨트롤러 없이 플레이하세요. 각 엄지 아래에 스틱이 나타나고, 메뉴에서는 간소한 구성이 되며, 컷신에서는 화면에서 사라집니다. 설정 > 게임 중 > 터치 컨트롤.
 New, and only in Emergence Native: bot teammates in Horde for Gears of War 2 and 3. Switch it on from a game's Details page.	Emergence Native에만 있는 새 기능: Gears of War 2와 3의 호드 봇 팀원. 게임의 세부 정보 페이지에서 켜세요.
-New frame rates for Gears of War 2 and 3 in Settings > Picture: 40 is the recommended step up, 60 is experimental and demanding.	설정 > 화면에 Gears of War 2와 3의 새 프레임 속도가 추가되었습니다. 40이 권장 단계이고, 60은 실험적이며 부담이 큽니다.
+New frame rates for Gears of War 2 and 3 on each game's Details page: 40 is the recommended step up, 60 is experimental and demanding.	각 게임의 상세 정보 페이지에 Gears of War 2와 3의 새 프레임 속도가 추가되었습니다. 40이 권장 단계이고, 60은 실험적이며 부담이 큽니다.
 Every game uses much less memory at start, which fixes crashes some devices had within minutes of starting.	모든 게임이 시작 시 메모리를 훨씬 적게 사용하여, 일부 기기에서 시작 후 몇 분 안에 발생하던 충돌이 해결되었습니다.
 More shaders are prepared ahead from players' own play, so fewer stutters the first time you see something. Each game prepares them once after this update.	플레이어들의 실제 플레이를 바탕으로 더 많은 셰이더를 미리 준비해, 처음 보는 장면에서의 끊김이 줄어듭니다. 이번 업데이트 후 각 게임이 한 번씩 준비합니다.
 Save backups to a memory card no longer stop working on some devices.	일부 기기에서 메모리 카드로의 세이브 백업이 멈추던 문제가 해결되었습니다.
@@ -1373,7 +1373,7 @@ Added DLC support: the All Fronts Collection for Gears of War 2, and RAAM's Shad
 Your DLC files are found on your storage by themselves and added in one press.	DLC 파일을 저장소에서 자동으로 찾아 한 번에 추가합니다.
 by {0}	{0} 제작
 for Adreno {0}	Adreno {0}용
-by Oxide Shift  ·  for Adreno 6xx and 7xx  ·  tuned for these games; some fixes need it	Oxide Shift 제작  ·  Adreno 6xx 및 7xx용  ·  이 게임들에 맞게 조정됨, 일부 수정은 이 드라이버가 필요합니다
+by OxideShift  ·  for Adreno 6xx and 7xx  ·  tuned for these games; some fixes need it	OxideShift 제작  ·  Adreno 6xx 및 7xx용  ·  이 게임들에 맞게 조정됨, 일부 수정은 이 드라이버가 필요합니다
 You are on the recommended driver for this chip: {0}, by {1}.	이 칩에 권장되는 드라이버를 사용 중입니다: {0} ({1} 제작).
 Look style	시점 조작 방식
 Japan	일본
@@ -1387,3 +1387,4 @@ France	프랑스
 World	전 세계
 Europe, Australia (Rev 1)	유럽, 호주 (Rev 1)
 Europe (English, Russian)	유럽 (영어, 러시아어)
+Chosen on each game's Details page, under Game settings	각 게임의 상세 정보 페이지에 있는 게임 설정에서 선택합니다

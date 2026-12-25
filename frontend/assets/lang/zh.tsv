@@ -1345,7 +1345,7 @@ In menus only the stick, A, B, X and Y show: the stick moves, A chooses and B go
 40 is the recommended step up: smoother, more battery, and it needs a 120 Hz screen. 60 is experimental and demanding: only the strongest chips hold it, and the device runs hot. Go back to 30 if anything moves at the wrong speed. Used from the next start	40 是推荐的提升：更流畅、更耗电，并且需要 120 Hz 屏幕。60 为实验性且要求很高：只有最强的芯片能稳住，设备会发热。如果有任何东西速度不对，请改回 30。下次启动时生效
 Touch controls: play without a controller. A stick under each thumb, a smaller set in menus, and they leave the picture in cutscenes. Settings > In game > Touch controls.	触控操作：不用手柄也能玩。每个拇指下各有一个摇杆，菜单中显示精简按钮，过场动画时按钮会从画面上消失。设置 > 游戏中 > 触控操作。
 New, and only in Emergence Native: bot teammates in Horde for Gears of War 2 and 3. Switch it on from a game's Details page.	新功能，只在 Emergence Native 中提供：Gears of War 2 和 3 的持久战机器人队友。在游戏的详情页面开启。
-New frame rates for Gears of War 2 and 3 in Settings > Picture: 40 is the recommended step up, 60 is experimental and demanding.	设置 > 画面 中为 Gears of War 2 和 3 新增帧率：40 是推荐的提升，60 为实验性且要求很高。
+New frame rates for Gears of War 2 and 3 on each game's Details page: 40 is the recommended step up, 60 is experimental and demanding.	Gears of War 2 和 3 新增幀率，可在各遊戲的「詳細資料」頁面選擇：40 是建議的提升，60 為實驗性且要求很高。
 Every game uses much less memory at start, which fixes crashes some devices had within minutes of starting.	所有游戏启动时占用的内存大幅减少，修复了部分设备启动几分钟内崩溃的问题。
 More shaders are prepared ahead from players' own play, so fewer stutters the first time you see something. Each game prepares them once after this update.	根据玩家的实际游玩预先准备了更多着色器，第一次看到新内容时卡顿更少。本次更新后每个游戏会准备一次。
 Save backups to a memory card no longer stop working on some devices.	在部分设备上，存档备份到存储卡不再中途失效。
@@ -1373,7 +1373,7 @@ Added DLC support: the All Fronts Collection for Gears of War 2, and RAAM's Shad
 Your DLC files are found on your storage by themselves and added in one press.	你的 DLC 文件会在存储中自动找到，一键即可添加。
 by {0}	作者：{0}
 for Adreno {0}	适用于 Adreno {0}
-by Oxide Shift  ·  for Adreno 6xx and 7xx  ·  tuned for these games; some fixes need it	作者：Oxide Shift  ·  适用于 Adreno 6xx 和 7xx  ·  为这些游戏调校，部分修复需要它
+by OxideShift  ·  for Adreno 6xx and 7xx  ·  tuned for these games; some fixes need it	作者：OxideShift  ·  适用于 Adreno 6xx 和 7xx  ·  为这些游戏调校，部分修复需要它
 You are on the recommended driver for this chip: {0}, by {1}.	你正在使用此芯片的推荐驱动：{0}，作者：{1}。
 Look style	视角操作方式
 Japan	日本
@@ -1387,3 +1387,4 @@ France	法國
 World	全球
 Europe, Australia (Rev 1)	歐洲、澳洲 (Rev 1)
 Europe (English, Russian)	歐洲（英文、俄文）
+Chosen on each game's Details page, under Game settings	在各遊戲的「詳細資料」頁面的「遊戲設定」中選擇

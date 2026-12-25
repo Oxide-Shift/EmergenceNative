@@ -86,6 +86,8 @@ public final class OverlayActivity extends Activity {
                 changes.putExtra("en.gyro_aim", mode).putExtra("en.gyro_gain", String.valueOf(gain));
                 setResult(RESULT_OK, changes);
             }
+            // One screen only: with two, the finder is on the lower one all the while (LowerScreenView).
+            @Override public boolean collectiblesRow() { return Displays.lower(OverlayActivity.this) == null; }
             @Override public boolean touchRow() { return !preview && org.emergencenative.host.TouchConfig.screen(OverlayActivity.this); }
             @Override public boolean touchAllowed() { return in.getBooleanExtra("en.touch.allowed", true); }
             @Override public void touch(boolean edit) {

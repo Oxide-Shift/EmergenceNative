@@ -387,6 +387,37 @@ def make_pack(apk, kind, pack_id, names, build, extra, key, from_files=None):
     return manifest, archive
 
 
+NOTICE_HOSTS = ("www.youtube.com", "youtube.com", "youtu.be", "oxideshift.com", "www.oxideshift.com", "github.com")
+NOTICE_LANGS = ("en", "es", "pt", "fr", "pl", "ru", "ko", "zh")
+
+
+def check_notice(n):
+    """A notice for the index, or SystemExit saying what the launcher would refuse (the same rules as Notice.from)."""
+    def bad(why):
+        raise SystemExit(f"tools/release/notice.json: {why}")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,40}", str(n.get("id", ""))):
+        bad("id must be lower-case letters, digits, dots, dashes (41 at most)")
+    m = re.fullmatch(r"https://([^/?#:]+)(/.*)?", str(n.get("url", "")))
+    if not m or m.group(1) not in NOTICE_HOSTS:
+        bad(f"url must be https on one of {', '.join(NOTICE_HOSTS)}")
+    if n.get("until") and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", n["until"]):
+        bad("until must be a date, YYYY-MM-DD")
+    for key, most, needed in (("eyebrow", 48, False), ("title", 64, True), ("text", 260, False), ("button", 32, True)):
+        v = n.get(key, "")
+        texts = v if isinstance(v, dict) else {"en": v}
+        if needed and not str(texts.get("en", "")).strip():
+            bad(f"{key} needs English text")
+        for lang, s in texts.items():
+            if lang not in NOTICE_LANGS:
+                bad(f"{key}: {lang} is not a language the launcher has")
+            if not isinstance(s, str) or len(s.strip()) > most:
+                bad(f"{key} ({lang}) is longer than {most} characters")
+    extra = set(n) - {"id", "url", "until", "eyebrow", "title", "text", "button"}
+    if extra:
+        bad(f"unknown field {sorted(extra)[0]}")
+    return n
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--key", default=str(R / "private/keys/pack-dev-private.pem"))
@@ -516,6 +547,13 @@ def main():
     if catalog.is_file():
         index["drivers"] = json.loads(catalog.read_text(encoding="utf-8"))["drivers"]
         print(f"drivers: {len(index['drivers'])} offered, from {catalog.name}")
+    # News from the project, shown once in the launcher (Notice.java): tools/release/notice.json goes into the signed
+    # index whole. No file, no notice. Checked here by the launcher's own rules, so a notice it would drop without a
+    # word stops the build instead.
+    notice = R / "tools/release/notice.json"
+    if notice.is_file():
+        index["notice"] = check_notice(json.loads(notice.read_text(encoding="utf-8")))
+        print(f"notice: {index['notice']['id']} -> {index['notice']['url']}")
     for manifest, archive in made:
         entry = {k: manifest[k] for k in ("kind", "id", "version", "build", "content", "own", "host_api")}
         entry.update(size=archive.stat().st_size, sha256=sha256(archive), url=args.url_base + archive.name,

@@ -356,7 +356,7 @@ final class CollectiblesView extends LinearLayout {
             if (lore != null) {
                 int at = rows.indexOf(row);
                 if (open) { reading = null; if (reader != null) reader.close(); build(at); return; }
-                if (reader == null) { CollectiblePage.over(this, it, lore); return; }
+                if (reader == null) { CollectiblePage.over(row, it, lore); return; }
                 boolean stays = reader.open(it, lore);
                 reading = stays ? it.key : null;
                 if (stays) build(at);

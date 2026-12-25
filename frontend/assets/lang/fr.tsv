@@ -1345,7 +1345,7 @@ In menus only the stick, A, B, X and Y show: the stick moves, A chooses and B go
 40 is the recommended step up: smoother, more battery, and it needs a 120 Hz screen. 60 is experimental and demanding: only the strongest chips hold it, and the device runs hot. Go back to 30 if anything moves at the wrong speed. Used from the next start	40 est l'étape recommandée : plus fluide, plus de batterie, et il faut un écran 120 Hz. 60 est expérimental et exigeant : seules les puces les plus puissantes le tiennent, et l'appareil chauffe. Reviens à 30 si quelque chose bouge à la mauvaise vitesse. Appliqué au prochain démarrage
 Touch controls: play without a controller. A stick under each thumb, a smaller set in menus, and they leave the picture in cutscenes. Settings > In game > Touch controls.	Commandes tactiles : joue sans manette. Un stick sous chaque pouce, un jeu réduit dans les menus, et elles disparaissent pendant les cinématiques. Paramètres > En jeu > Commandes tactiles.
 New, and only in Emergence Native: bot teammates in Horde for Gears of War 2 and 3. Switch it on from a game's Details page.	Nouveau, et seulement dans Emergence Native : des coéquipiers bots en Horde pour Gears of War 2 et 3. Active-le sur la page Détails d'un jeu.
-New frame rates for Gears of War 2 and 3 in Settings > Picture: 40 is the recommended step up, 60 is experimental and demanding.	Nouvelles fréquences d'images pour Gears of War 2 et 3 dans Paramètres > Image : 40 est l'étape recommandée, 60 est expérimental et exigeant.
+New frame rates for Gears of War 2 and 3 on each game's Details page: 40 is the recommended step up, 60 is experimental and demanding.	Nouvelles fréquences d'images pour Gears of War 2 et 3 sur la page Détails de chaque jeu : 40 est l'étape recommandée, 60 est expérimental et exigeant.
 Every game uses much less memory at start, which fixes crashes some devices had within minutes of starting.	Tous les jeux utilisent beaucoup moins de mémoire au démarrage, ce qui corrige des plantages survenant sur certains appareils après quelques minutes.
 More shaders are prepared ahead from players' own play, so fewer stutters the first time you see something. Each game prepares them once after this update.	Davantage de shaders sont préparés à l'avance grâce aux parties des joueurs : moins de saccades la première fois que tu vois quelque chose. Chaque jeu les prépare une fois après cette mise à jour.
 Save backups to a memory card no longer stop working on some devices.	Les sauvegardes de parties sur une carte mémoire ne cessent plus de fonctionner sur certains appareils.
@@ -1373,7 +1373,7 @@ Added DLC support: the All Fronts Collection for Gears of War 2, and RAAM's Shad
 Your DLC files are found on your storage by themselves and added in one press.	Tes fichiers de DLC sont trouvés automatiquement sur ton stockage et ajoutés en une pression.
 by {0}	par {0}
 for Adreno {0}	pour Adreno {0}
-by Oxide Shift  ·  for Adreno 6xx and 7xx  ·  tuned for these games; some fixes need it	par Oxide Shift  ·  pour Adreno 6xx et 7xx  ·  réglé pour ces jeux ; certains correctifs en ont besoin
+by OxideShift  ·  for Adreno 6xx and 7xx  ·  tuned for these games; some fixes need it	par OxideShift  ·  pour Adreno 6xx et 7xx  ·  réglé pour ces jeux ; certains correctifs en ont besoin
 You are on the recommended driver for this chip: {0}, by {1}.	Tu utilises le pilote recommandé pour cette puce : {0}, par {1}.
 Look style	Mode de visée
 Japan	Japon
@@ -1387,3 +1387,4 @@ France	France
 World	Monde
 Europe, Australia (Rev 1)	Europe, Australie (Rev 1)
 Europe (English, Russian)	Europe (anglais, russe)
+Chosen on each game's Details page, under Game settings	Se choisit sur la page Détails de chaque jeu, dans Paramètres du jeu

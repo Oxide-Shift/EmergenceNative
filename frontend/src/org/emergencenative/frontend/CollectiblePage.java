@@ -117,6 +117,9 @@ final class CollectiblePage {
         t.getPaint().setStrokeWidth(t.getTextSize() * 0.038f);
     }
 
+    /** The tag of a page that {@link #over} has put up: whoever handles Back finds it by this and presses it shut. */
+    static final String OVER = "collectible-page";
+
     /** The page for this item. {@code close} is what its Close button does; the button is returned in out[0]. */
     static LinearLayout sheet(Context c, Collectibles.Item it, CollectibleLore.Entry e, int roomDp, final Runnable close, View[] out) {
         // A COG tag is metal, a plaque is engraved, an object is an object: told on an iron panel, not written on paper.
@@ -170,19 +173,38 @@ final class CollectiblePage {
 
     /**
      * Shows the page over everything in the window the anchor is in (the lower screen beside a running game, where
-     * there is no dialog layer): dimmed behind, closed by its button or a touch outside the sheet.
+     * there is no dialog layer): dimmed behind, closed by its button or a touch outside the sheet. In the overlay
+     * over a game it is read with a controller too: the cursor starts on Close, stays on the page while it is up
+     * (up and down move the text), and goes back to the row it came from. Back closes it (SessionPanel.back).
      */
-    static void over(View anchor, Collectibles.Item it, CollectibleLore.Entry e) {
+    static void over(final View anchor, Collectibles.Item it, CollectibleLore.Entry e) {
         if (!(anchor.getRootView() instanceof ViewGroup)) return;
         final ViewGroup root = (ViewGroup) anchor.getRootView();
         Context c = anchor.getContext();
-        final FrameLayout scrim = new FrameLayout(c);
+        final FrameLayout scrim = new FrameLayout(c) {
+            @Override public View focusSearch(View focused, int direction) {
+                View next = android.view.FocusFinder.getInstance().findNextFocus(this, focused, direction);
+                return next != null ? next : focused;
+            }
+        };
+        scrim.setTag(OVER);
         scrim.setBackgroundColor(0xD9000000);
         scrim.setClickable(true);
-        final Runnable close = () -> scrim.animate().alpha(0f).setDuration(Ui.ms(140)).withEndAction(() -> root.removeView(scrim)).start();
+        final boolean[] closing = {false};
+        final Runnable close = () -> {
+            if (closing[0]) return;
+            closing[0] = true;
+            scrim.setTag(null);
+            scrim.animate().alpha(0f).setDuration(Ui.ms(140)).withEndAction(() -> {
+                root.removeView(scrim);
+                if (anchor.isAttachedToWindow() && !anchor.isInTouchMode()) anchor.requestFocus();
+            }).start();
+        };
         scrim.setOnClickListener(v -> close.run());
         int roomDp = Math.round(root.getHeight() / c.getResources().getDisplayMetrics().density) - 250;
-        LinearLayout sheet = sheet(c, it, e, roomDp, close, null);
+        final View[] shut = new View[1];
+        LinearLayout sheet = sheet(c, it, e, roomDp, close, shut);
+        if (shut[0] != null) shut[0].post(() -> { if (!shut[0].isInTouchMode()) shut[0].requestFocus(); });
         sheet.setClickable(true);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Math.min(Ui.dp(560), Math.max(Ui.dp(200), root.getWidth() - Ui.dp(40))), -2, Gravity.CENTER);
         scrim.addView(sheet, lp);
