@@ -1,10 +1,12 @@
 # Emergence Native
 
+### &#9654;&nbsp; [Watch the trailer on YouTube: Emergence Native - Everybody Comes Home](https://www.youtube.com/watch?v=COANx5MQxQs)
+
 > **AI disclosure.** I used AI coding tools to help write the Android ports and the launcher. I tested the games on my AYN Thor and my AYN Odin 3 Portal. The performance figures below say which handheld they come from.
 
 **Play the four Xbox 360 *Gears of War* games natively on Android.** Start at the prison with Marcus and Dom, jump straight into *Gears 3*, take Kilo Squad through *Judgment*, or hold out in Horde with a squad of bots. One app holds whichever games you choose, with or without a controller. On a Thor, the firefight fills the upper screen. The lower one stays dark until you want it.
 
-**[Quick start](#quick-start)** · [What's new](#whats-new-in-07) · [Help us test](#help-us-test) · [Getting started](#getting-started) · [The four campaigns](#the-four-campaigns) · [Why play natively?](#why-play-natively) · [Performance](#performance-on-the-ayn-thor) · [Touch controls](#touch-controls) · [Horde, Versus and DLC](#horde-versus-and-dlc) · [First start, step by step](#first-start-step-by-step) · [One screen or two](#playing-on-one-screen) · [Saves and backups](#your-checkpoints-achievements-and-backups) · [FAQ](#faq) · [Roadmap](#on-the-roadmap)
+**[Trailer](https://www.youtube.com/watch?v=COANx5MQxQs)** · **[Quick start](#quick-start)** · [What's new](#whats-new-in-07) · [Help us test](#help-us-test) · [Getting started](#getting-started) · [The four campaigns](#the-four-campaigns) · [Why play natively?](#why-play-natively) · [Performance](#performance-on-the-ayn-thor) · [Touch controls](#touch-controls) · [Horde, Versus and DLC](#horde-versus-and-dlc) · [First start, step by step](#first-start-step-by-step) · [One screen or two](#playing-on-one-screen) · [Saves and backups](#your-checkpoints-achievements-and-backups) · [FAQ](#faq) · [Roadmap](#on-the-roadmap)
 
 <p align="center"><a href="https://www.youtube.com/watch?v=COANx5MQxQs"><img src="docs/screenshots/trailer.jpg" width="720" alt="Watch the trailer: Emergence Native - Everybody Comes Home"></a></p>
 <p align="center"><sub>&#9654; <a href="https://www.youtube.com/watch?v=COANx5MQxQs"><b>Watch the 0.7 trailer: Emergence Native - Everybody Comes Home</b></a></sub></p>
