@@ -208,7 +208,8 @@ final class Kit {
         t.setPadding(Ui.dp(8), 0, 0, 0);
         // An install's percentage, kept current on both screens by MainActivity's install tick (one install runs at
         // a time, so every such label is that install's).
-        if (label.equals(T.t("Installing")) || label.startsWith(T.t("Installing · "))) t.setTag(INSTALL_PCT);
+        // The same for the game being got ready before its install ("Unzipping · 42%"): one at a time as well.
+        if (label.equals(T.t("Installing")) || label.startsWith(T.t("Installing · ")) || AutoSetup.isPrepLabel(label)) t.setTag(INSTALL_PCT);
         l.addView(t);
         return l;
     }

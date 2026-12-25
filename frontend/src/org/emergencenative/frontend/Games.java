@@ -59,6 +59,15 @@ final class Games {
         boolean fetching, fetchUpdate;
         /** Its code is not on the device and cannot be fetched right now: no connection (offline), or no answer. */
         boolean noCode, offline;
+        /**
+         * Being got ready for its install (AutoSetup.preparing: its title update checked, or the game unpacked from an
+         * archive first, which takes minutes). prepWord is what that is doing ("Unzipping"); prepKnown says the
+         * progress is a real share of it.
+         */
+        boolean preparing, prepKnown;
+        String prepWord;
+        /** Found, and the launcher installs it by itself once the install before it is done (AutoSetup.inLine). */
+        boolean queued;
 
         String label() {
             if (fetching) return fetchUpdate ? T.t("Downloading update") : T.t("Downloading");
@@ -67,8 +76,10 @@ final class Games {
             switch (state) {
                 case READY: return T.t("Ready to open");
                 case RUNNING: return T.t("Running");
-                case NEEDS_SETUP: return needsUpdate ? T.t("Needs its title update") : T.t("Needs your game files");
-                case IMPORTING: return progress >= 0 ? T.t("Installing · ") + Math.round(progress * 100) + "%" : T.t("Installing");
+                case NEEDS_SETUP: return needsUpdate ? T.t("Needs its title update") : queued ? T.t("Next in line") : T.t("Needs your game files");
+                case IMPORTING:
+                    if (preparing) return prepKnown ? prepWord + " · " + Math.round(progress * 100) + "%" : prepWord;
+                    return progress >= 0 ? T.t("Installing · ") + Math.round(progress * 100) + "%" : T.t("Installing");
                 case ERROR: return T.t("Needs attention");
                 case UNKNOWN: return T.t("Available");
                 case DISABLED: return T.t("Turned off in Android");
@@ -165,6 +176,20 @@ final class Games {
             s.note = T.t("Installing. You can look around; keep Emergence Native open.");
             return s;
         }
+        // Being got ready for its install: unpacked from a zip or 7z (minutes for a whole game), or its title update
+        // checked. The card went on saying "Needs your game files" with a Set up button all that time, and setting
+        // it up answered "Another install is running" (a player, 2026-12-25: "yet I'm not to my knowledge"). It
+        // says what is being done and how far along it is.
+        if (AutoSetup.preparing == g) {
+            long d = AutoSetup.prepDone, t = AutoSetup.prepTotal;
+            String stage = AutoSetup.prepStage;
+            s.state = State.IMPORTING; s.preparing = true;
+            s.prepKnown = t > 0;
+            s.progress = t > 0 ? Math.max(0f, Math.min(1f, d / (float) t)) : 0f;
+            s.prepWord = stage == null ? T.t("Starting") : stage.split("  ·  ")[0];
+            s.note = T.t("Emergence Native is getting your copy ready. The install starts by itself when that is done. Keep the app open.");
+            return s;
+        }
         Intent in = launch(g);
         PackageManager pm = app.getPackageManager();
         if (in.getComponent().getPackageName().equals(app.getPackageName())) {
@@ -183,6 +208,10 @@ final class Games {
                 } else if (home != null && new java.io.File(home, "game/default.xex").isFile()) {
                     s.state = State.READY;
                     s.note = "release".equals(s.stage) ? T.t("Ready to play.") : T.t("Ready to play. Campaign performance is still being improved.");
+                } else if (AutoSetup.inLine(g)) {
+                    // Found, and its turn comes by itself: say so, rather than asking for files that are already here.
+                    s.state = State.NEEDS_SETUP; s.queued = true;
+                    s.note = T.t("Found on this device. It installs by itself when the one before it is done.");
                 } else { s.state = State.NEEDS_SETUP; s.note = T.t("Point Emergence Native at your own copy of the game to continue."); }
                 if (s.state != State.NEEDS_SETUP || s.needsUpdate) measured(app, g, s);
                 return s;

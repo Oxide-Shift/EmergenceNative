@@ -71,26 +71,35 @@ public final class MainActivity extends Activity {
         @Override public void run() {
             if (isFinishing() || isDestroyed() || root == null) return;
             Install.Job j = Install.job;
-            if (j != null && j.running() && !j.preview && games != null) {
+            // The game installing, or the one being got ready for its install (unpacked from an archive): its card
+            // says how far along that is, and the figure has to move too.
+            Games.Game busy = j != null && j.running() && !j.preview ? j.game : AutoSetup.preparing;
+            if (busy != null && games != null) {
                 games.forget();
-                String now = games.status(j.game).label();
-                setInstallLabels(root, now);
-                if (deckRoot != null) setInstallLabels(deckRoot, now);
-                if (stageHero != null) setInstallLabels(stageHero, now);
+                Games.Status st = games.status(busy);
+                String now = st.label();
+                setInstallLabels(root, now, st.progress);
+                if (deckRoot != null) setInstallLabels(deckRoot, now, st.progress);
+                if (stageHero != null) setInstallLabels(stageHero, now, st.progress);
             }
             root.removeCallbacks(this);
             root.postDelayed(this, 1000);
         }
     };
 
-    private static void setInstallLabels(View v, String label) {
+    /** The install's (or the unpacking's) figure, and the bar under it, which used to stay where it was first drawn. */
+    private static void setInstallLabels(View v, String label, float progress) {
         if (v instanceof TextView && Kit.INSTALL_PCT.equals(v.getTag())) {
             if (!label.contentEquals(((TextView) v).getText())) ((TextView) v).setText(label);
             return;
         }
+        if (v instanceof Screens.Bar) {
+            if (((Screens.Bar) v).live && progress >= 0) ((Screens.Bar) v).set(progress);
+            return;
+        }
         if (v instanceof android.view.ViewGroup) {
             android.view.ViewGroup g = (android.view.ViewGroup) v;
-            for (int i = 0; i < g.getChildCount(); i++) setInstallLabels(g.getChildAt(i), label);
+            for (int i = 0; i < g.getChildCount(); i++) setInstallLabels(g.getChildAt(i), label, progress);
         }
     }
 
@@ -1910,6 +1919,8 @@ public final class MainActivity extends Activity {
     // ---- The walkthrough ----
 
     private Tour tour;
+    /** The walkthrough is up (its install board shows what is installing; outside it nothing does). */
+    boolean inTour() { return tour != null; }
     /** The walkthrough of a first start: shown at once (no library first), and the opening plays when it ends. */
     private boolean coldTour, withOpeningAfterTour, cardHeld;
 

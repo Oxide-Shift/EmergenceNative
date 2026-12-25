@@ -345,6 +345,16 @@ final class Reports {
                         } catch (IOException ignored) {}
                     }
                 }
+                // The launcher's own Java: the classes and code lines CrashTrail kept as it fell over (no message
+                // text), when its file is from this crash. The first of our own lines is the report's location.
+                String shellAt = "";
+                if (reason == ApplicationExitInfo.REASON_CRASH && game.equals("shell")) {
+                    String trail = CrashTrail.read(app, time);
+                    if (trail != null) {
+                        failure.put("java", clean(trail.replace("\n", " | "), 1200));
+                        shellAt = CrashTrail.where(trail);
+                    }
+                }
                 // Android's own trace of it (native tombstone or ANR dump), read once: kept beside the report, and
                 // its signal and abort message go into the report itself.
                 byte[] trace = null;
@@ -353,7 +363,7 @@ final class Reports {
                 // Where it stopped, the renderer and the engine build: from the game's own log of that session.
                 String[] where = game.equals("shell") ? null : fromGameLog(game, time, failure);
                 String id = record(game, game.equals("shell") ? "shell" : "game", exit.getStatus(),
-                        where != null && !where[0].isEmpty() ? where[0] : "unknown",
+                        where != null && !where[0].isEmpty() ? where[0] : !shellAt.isEmpty() ? shellAt : "unknown",
                         reason == ApplicationExitInfo.REASON_ANR ? "not responding" : "crash",
                         where != null && !where[1].isEmpty() ? where[1] : "none", where != null ? where[2] : "", failure);
                 if (trace != null) PlayerReport.keepTrace(app, id, new java.io.ByteArrayInputStream(trace));

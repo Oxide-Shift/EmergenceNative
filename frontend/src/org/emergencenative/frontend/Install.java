@@ -498,7 +498,12 @@ final class Install {
             r[1] = tu.fileFor(hex.toString());
             return r[1] != null ? null
                     : T.t("The size is right but the contents differ, so the file is damaged or has been changed. Provide a complete, unchanged copy.");
-        } catch (java.io.IOException | SecurityException | java.security.NoSuchAlgorithmException e) {
+        } catch (java.io.IOException | RuntimeException | java.security.NoSuchAlgorithmException e) {
+            // RuntimeException, not only SecurityException: the system's file store refuses a download still under
+            // way or a file in its bin with an IllegalStateException ("Only owner is able to interact with
+            // pending/trashed item"). Uncaught on the checking thread, that closed the launcher (a phone on 0.7.2,
+            // twice on 2026-12-25, from both places that check a picked title update).
+            Journal.note("title update check", "picked file not readable: " + e.getClass().getSimpleName());
             return T.t("The file could not be read.");
         }
     }

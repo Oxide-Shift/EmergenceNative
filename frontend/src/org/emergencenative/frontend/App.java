@@ -13,6 +13,7 @@ public final class App extends Application {
         super.onCreate();
         String process = getProcessName();
         if (process == null || !process.endsWith(":game")) {
+            CrashTrail.keep(this);   // first, so a crash in anything below says where
             Prefs.firstRunAgainIfAsked(this);   // before anything reads a setting (developer reset, adb only)
             T.load(this);
             // What this device is (chip, GPU, memory), found out off the interface thread before a screen asks.

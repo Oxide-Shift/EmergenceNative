@@ -1388,3 +1388,9 @@ World	Весь мир
 Europe, Australia (Rev 1)	Европа, Австралия (Rev 1)
 Europe (English, Russian)	Европа (английский, русский)
 Chosen on each game's Details page, under Game settings	Выбирается на странице «Подробнее» каждой игры, в разделе «Настройки игры»
+Emergence Native is getting your copy ready. The install starts by itself when that is done. Keep the app open.	Emergence Native готовит твою копию. Установка начнётся сама, когда это закончится. Оставь приложение открытым.
+Found on this device. It installs by itself when the one before it is done.	Найдено на этом устройстве. Установка начнётся сама, когда закончится предыдущая.
+{0} was found on this device and is installing by itself.	{0}: найдено на этом устройстве, установка идёт сама.
+{0} is installing. Set this one up when it finishes.	Идёт установка {0}. Настрой эту игру, когда она закончится.
+{0} is installing. This one is next and starts by itself.	Идёт установка {0}. Эта игра следующая и начнёт устанавливаться сама.
+Next in line	Следующая в очереди

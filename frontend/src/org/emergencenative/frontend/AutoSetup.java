@@ -24,6 +24,12 @@ final class AutoSetup {
     /** Games handed to an install this run (done, running or stopped): never started twice by this. */
     private static final HashSet<String> tried = new HashSet<>();
     private static final Handler main = new Handler(Looper.getMainLooper());
+    /**
+     * Where a prepared game is handed to its install. Not `main`: start() and the version question clear `main` to
+     * drop waiting looks, and a hand-over waiting there at that moment was dropped with them. The game then stayed
+     * "being got ready" for good, nothing installed, and every other setup answered "Another install is running".
+     */
+    private static final Handler handOver = new Handler(Looper.getMainLooper());
     /** The game being got ready right now (its title update checked and copied), before its install starts. */
     static volatile Games.Game preparing;
     /** What getting it ready is doing ("Unpacking the disc image"), and how far, for the install board. */
@@ -33,6 +39,26 @@ final class AutoSetup {
     static final java.util.concurrent.ConcurrentHashMap<String, String> failed = new java.util.concurrent.ConcurrentHashMap<>();
 
     static boolean running() { return on; }
+
+    /** A status label that is the one of the game being got ready, so its percentage is kept moving (Kit.status). */
+    static boolean isPrepLabel(String label) {
+        if (preparing == null || label == null) return false;
+        String s = prepStage;
+        return label.startsWith(s == null ? T.t("Starting") : s.split("  ·  ")[0]);
+    }
+
+    /**
+     * Found and waiting its turn: this is looking, the game has not been handed to an install yet, nothing stands in
+     * its way (no version to pick, no stop), and another game is being got ready or installed right now. Its card
+     * says "Next in line" instead of asking for files that are already here.
+     */
+    static boolean inLine(Games.Game g) {
+        if (!on || preparing == g || tried.contains(g.id) || failed.containsKey(g.id)) return false;
+        Install.Job j = Install.job;
+        Addons.Job aj = Addons.job;
+        boolean busy = preparing != null || (j != null && j.running()) || (aj != null && aj.running());
+        return busy && disc(g) != null && !needsChoice(g);
+    }
 
     /** Starts looking (again). Safe to call more than once. */
     static void start(MainActivity a) {
@@ -219,6 +245,12 @@ final class AutoSetup {
                 if (w == null) { if (waitNoted.add(g.id)) Journal.note("auto setup", g.id + " waits for its install code"); waiting = true; continue; }   // its install code arrives with the game's download
                 tried.add(g.id);
                 begin(a, g, f, w);
+                // Outside the walkthrough there is no install board to show that this started by itself: say so once
+                // (owner, 2026-12-25: "if it's located the things and started on its own", the player needs to know).
+                MainActivity now = current(a);
+                if (!now.isFinishing() && !now.inTour())
+                    android.widget.Toast.makeText(now, T.t("{0} was found on this device and is installing by itself.").replace("{0}", g.title.replace(":", "")),
+                            android.widget.Toast.LENGTH_LONG).show();
                 busy = true;
                 break;
             }
@@ -295,6 +327,7 @@ final class AutoSetup {
         preparing = g;
         prepStage = T.t("Checking your title update");
         prepDone = prepTotal = 0;
+        current(a).refreshSoon();   // its card says so from now on (Games.status), not "Needs your game files"
         final android.content.Context app = a.getApplicationContext();
         new Thread(() -> {
             Uri from = disc.uri();
@@ -336,7 +369,7 @@ final class AutoSetup {
             }
             final Uri use = from;
             final String why = problem;
-            main.post(() -> {
+            handOver.post(() -> {
                 preparing = null;
                 prepStage = null;
                 if (why != null) { failed.put(g.id, why); Finder.cleanUnpacked(app, null); a.refreshSoon(); return; }
@@ -353,8 +386,19 @@ final class AutoSetup {
     /** One found game, chosen on its card: unpacked when it is in an archive, then installed. */
     static void installOne(MainActivity a, Games.Game g, Finder.Found f) {
         Install.Job j = Install.job;
-        if (preparing != null || (j != null && j.running())) {
-            android.widget.Toast.makeText(a, T.t("Another install is running. Set this one up when it finishes."), android.widget.Toast.LENGTH_LONG).show();
+        final Games.Game prep = preparing;   // read once: the hand-over clears it from another moment on this thread's queue
+        if (prep != null || (j != null && j.running())) {
+            // The same game picked again while it is unpacked or installed: that is this install, not "another" one
+            // (a player, 2026-12-25: "I keep getting an alert an install is already running yet I'm not").
+            boolean same = prep == g || (j != null && j.running() && j.game == g);
+            // Another game: name it, and say whether this one then starts by itself (it does while this is looking
+            // and the game has not been handed to an install yet) or is the player's to set up again.
+            Games.Game other = prep != null ? prep : j.game;
+            boolean next = on && !tried.contains(g.id);
+            String say = same ? T.t("Installing. You can look around; keep Emergence Native open.")
+                    : (next ? T.t("{0} is installing. This one is next and starts by itself.") : T.t("{0} is installing. Set this one up when it finishes."))
+                            .replace("{0}", other.title.replace(":", ""));
+            android.widget.Toast.makeText(a, say, android.widget.Toast.LENGTH_LONG).show();
             return;
         }
         Install.Worker w = Install.worker(g);

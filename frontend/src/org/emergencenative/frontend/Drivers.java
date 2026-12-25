@@ -179,7 +179,16 @@ final class Drivers {
      * Returns null when done, or what was wrong, for the player.
      */
     static String add(final Context c, final Uri zip) {
-        return add(c, () -> c.getContentResolver().openInputStream(zip), null);
+        // A file store can refuse a picked file with something other than an IOException (a download still under way:
+        // IllegalStateException, "pending/trashed item"); as an IOException it becomes a sentence for the player
+        // instead of ending the launcher (seen in Install.checkInto, 2026-12-25).
+        return add(c, () -> {
+            try {
+                InputStream in = c.getContentResolver().openInputStream(zip);
+                if (in == null) throw new IOException("the file could not be opened");
+                return in;
+            } catch (RuntimeException e) { throw new IOException(e.getClass().getSimpleName()); }
+        }, null);
     }
 
     /** A zip that can be opened more than once. */

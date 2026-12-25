@@ -387,7 +387,7 @@ final class Screens {
                 Ui.margins(chip, 14, 0, 0, 0);
             }
             Kit.add(hero, state, -2, -2, 14);
-            if (st.state == Games.State.IMPORTING && st.progress >= 0) Kit.add(hero, new Bar(a.ui, st.progress), Ui.dp(300), Ui.dp(6), 12);
+            if (st.state == Games.State.IMPORTING && st.progress >= 0) Kit.add(hero, new Bar(a.ui, st.progress).live(), Ui.dp(300), Ui.dp(6), 12);
             if (st.note != null) {
                 TextView note = Ui.text(a.ui, st.note, 15, Ui.SECOND);
                 note.setMaxWidth(Ui.dp(400));
@@ -500,7 +500,7 @@ final class Screens {
             state.setGravity(Gravity.CENTER_VERTICAL);
             railState(state, names, st);
             Kit.add(names, state, -2, -2, 5);
-            if (st.state == Games.State.IMPORTING && st.progress >= 0) { View bar = new Bar(a.ui, st.progress); bar.setTag("rail:bar"); Kit.add(names, bar, Ui.dp(260), Ui.dp(6), 8); }
+            if (st.state == Games.State.IMPORTING && st.progress >= 0) { View bar = new Bar(a.ui, st.progress).live(); bar.setTag("rail:bar"); Kit.add(names, bar, Ui.dp(260), Ui.dp(6), 8); }
             id.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
             // The buttons carry their controller key and work under a finger as well. They act on the game shown now
             // (the rail is updated in place when the game changes, so they must not hold on to the first one).
@@ -697,11 +697,30 @@ final class Screens {
                 break;
             case COMING: coming(a, g); break;
             case IMPORTING:
-                if (Install.running(g) != null) a.go(new InstallScreen(a, g)); else a.go(new Setup(a, g));
+                if (Install.running(g) != null) a.go(new InstallScreen(a, g));
+                else if (st.preparing) preparing(a, g);
+                else a.go(new Setup(a, g));
                 break;
             default:
                 if (st.needsUpdate) TitleUpdateFlow.addLater(a, g); else a.go(new Setup(a, g));
         }
+    }
+
+    /**
+     * "View progress" on a game that is being got ready (unpacked from an archive, its title update checked): what
+     * that is doing and how far it is, and that the install follows by itself. Before 0.7.3 this press opened Set up,
+     * which asked for the files again and then answered "Another install is running".
+     */
+    static void preparing(MainActivity a, Games.Game g) {
+        String stage = AutoSetup.prepStage;
+        long d = AutoSetup.prepDone, t = AutoSetup.prepTotal;
+        if (AutoSetup.preparing != g) {   // it has moved on since the card was drawn: the install is under way, or it stopped
+            if (Install.running(g) != null) a.go(new InstallScreen(a, g)); else a.refreshSoon();
+            return;
+        }
+        info(a, g.title.replace(":", ""), (stage != null ? stage : T.t("Starting"))
+                + (t > 0 ? "  ·  " + Games.size(d) + T.t(" of ") + Games.size(t) : "") + "\n\n"
+                + T.t("Emergence Native is getting your copy ready. The install starts by itself when that is done. Keep the app open."));
     }
 
     /**
@@ -949,7 +968,7 @@ final class Screens {
                     {T.t("Choose game files"), at > 0 ? T.t("Folder accepted") : T.t("Select your extracted game folder")},
                     {T.t("Add title update"), st.needsUpdate && tu != null ? T.t("Choose your ") + tu.name + T.t(" file")
                             : at == 0 && tu != null ? T.t("Then your ") + tu.name + T.t(" file")
-                            : st.state == Games.State.ERROR ? st.problem : st.state == Games.State.IMPORTING
+                            : st.state == Games.State.ERROR ? st.problem : st.preparing ? st.label() : st.state == Games.State.IMPORTING
                             ? T.t("Copying and checking · ") + Math.round(Math.max(0, st.progress) * 100) + "%" : at > 1 ? T.t("Matches this build") : T.t("Waiting for files")},
                     {T.t("Ready to open"), at > 2 ? T.t("Everything is in place") : T.t("After validation")}};
             LinearLayout right = Kit.column(a.ui);
@@ -963,18 +982,19 @@ final class Screens {
                 View step = step(i, steps[i][0], steps[i][1], i < at, i == at, i == at && st.state == Games.State.ERROR);
                 if (i == at) now = step;
                 Kit.add(right, step, -1, -2, i == 0 ? 10 : 8);
-                if (i == 1 && st.state == Games.State.IMPORTING) Kit.add(right, new Bar(a.ui, st.progress), -1, Ui.dp(6), 6);
+                if (i == 1 && st.state == Games.State.IMPORTING) Kit.add(right, new Bar(a.ui, st.progress).live(), -1, Ui.dp(6), 6);
             }
             boolean soon = st.state == Games.State.COMING;
             // The game's install code decides whether there is a folder to choose; without it (a development
             // build whose files were put in place by hand) the only thing to do is open the game.
-            final boolean can = Install.worker(g) != null, busy = Install.running(g) != null;
-            String label = soon ? T.t("Learn more") : busy ? T.t("View progress") : st.needsUpdate && can ? T.t("Add title update") : at >= 3 || !can ? T.t("Play now")
+            final boolean can = Install.worker(g) != null, busy = Install.running(g) != null, prep = st.preparing;
+            String label = soon ? T.t("Learn more") : busy || prep ? T.t("View progress") : st.needsUpdate && can ? T.t("Add title update") : at >= 3 || !can ? T.t("Play now")
                     : unfit ? T.t("Try anyway") : T.t("Set up");
             // On a device that cannot run the games the way in is still there, but it is not the red button.
-            View go = Kit.button(a.ui, label, unfit && can && at < 3 && !soon && !busy ? Plate.SECONDARY : Plate.PRIMARY, v -> {
+            View go = Kit.button(a.ui, label, unfit && can && at < 3 && !soon && !busy && !prep ? Plate.SECONDARY : Plate.PRIMARY, v -> {
                 if (soon) coming(a, g);
                 else if (busy) a.go(new InstallScreen(a, g));
+                else if (prep) preparing(a, g);
                 else if (can && st.needsUpdate) TitleUpdateFlow.addLater(a, g);
                 else if (can && at < 3) TitleUpdateFlow.chooseDisc(a, g);
                 else a.launch(g);
@@ -1761,15 +1781,28 @@ final class Screens {
     /** A heavy progress bar with a hot leading edge. */
     static final class Bar extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final float value;
+        private float value;
         private float shown;
+        private final android.animation.ValueAnimator an;
+        /** Follows a running install or unpacking: MainActivity's install tick moves it with the percentage beside it. */
+        boolean live;
         Bar(Context c, float value) {
             super(c);
             this.value = Math.max(0, Math.min(1, value));
-            android.animation.ValueAnimator an = Ui.animator(0, this.value, 480, Ui.OUT);
+            an = Ui.animator(0, this.value, 480, Ui.OUT);
             an.setStartDelay(Ui.ms(40));
             an.addUpdateListener(v -> { shown = (float) v.getAnimatedValue(); invalidate(); });
             if (Ui.still()) shown = this.value; else an.start();
+        }
+        Bar live() { live = true; return this; }
+        /** The bar used to stay where it was first drawn while the figure beside it went on counting. */
+        void set(float v) {
+            v = Math.max(0, Math.min(1, v));
+            if (Math.abs(v - value) < 0.002f) return;
+            value = v;
+            if (an.isStarted()) an.cancel();
+            shown = v;
+            invalidate();
         }
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight();
