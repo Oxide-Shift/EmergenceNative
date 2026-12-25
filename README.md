@@ -6,6 +6,9 @@
 
 **[Quick start](#quick-start)** · [What's new](#whats-new-in-07) · [Help us test](#help-us-test) · [Getting started](#getting-started) · [The four campaigns](#the-four-campaigns) · [Why play natively?](#why-play-natively) · [Performance](#performance-on-the-ayn-thor) · [Touch controls](#touch-controls) · [Horde, Versus and DLC](#horde-versus-and-dlc) · [First start, step by step](#first-start-step-by-step) · [One screen or two](#playing-on-one-screen) · [Saves and backups](#your-checkpoints-achievements-and-backups) · [FAQ](#faq) · [Roadmap](#on-the-roadmap)
 
+<p align="center"><a href="https://www.youtube.com/watch?v=COANx5MQxQs"><img src="docs/screenshots/trailer.jpg" width="720" alt="Watch the trailer: Emergence Native - Everybody Comes Home"></a></p>
+<p align="center"><sub>&#9654; <a href="https://www.youtube.com/watch?v=COANx5MQxQs"><b>Watch the 0.7 trailer: Emergence Native - Everybody Comes Home</b></a></sub></p>
+
 <p align="center"><img src="docs/screenshots/thor-two-screens-library.jpg" width="560" alt="Emergence Native on both screens of an AYN Thor: the selected game with Play now and Details on the upper screen, and the four campaigns as cards on the lower screen."></p>
 <p align="center"><sub>Emergence Native on an AYN Thor: the game you pick fills the upper screen, and all four campaigns wait on the lower one.</sub></p>
 
