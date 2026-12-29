@@ -896,6 +896,8 @@ working out the time...	시간 계산 중...
  of 4 ready	 / 4 준비 완료
 All four games are ready	네 게임 모두 준비되었습니다
 Pick one on the library and play.	라이브러리에서 하나를 골라 플레이하세요.
+Your games are copied and checked, so you can delete the original disc files (.iso) to free up space. Keep a backup somewhere in case you ever want to reinstall.	게임 복사와 확인이 끝났으니 원본 디스크 파일(.iso)을 삭제해 공간을 확보해도 됩니다. 나중에 다시 설치할 때를 대비해 다른 곳에 백업을 보관하세요.
+This game is copied and checked, so you can delete its original disc file (.iso) to free up space. Keep a backup somewhere in case you ever want to reinstall.	이 게임의 복사와 확인이 끝났으니 원본 디스크 파일(.iso)을 삭제해 공간을 확보해도 됩니다. 나중에 다시 설치할 때를 대비해 다른 곳에 백업을 보관하세요.
  of 4 games ready	 / 4개 게임 준비 완료
 Set the rest up from their cards whenever you like.	나머지는 원할 때 각 게임 카드에서 설정하세요.
 Getting ready...	준비 중...
@@ -1151,8 +1153,6 @@ Picture broken, or a game closes? Try another	화면이 깨지거나 게임이 �
 Cinematic motion blur	시네마틱 모션 블러
 The games' own blur in cutscenes, never while you play. Used from the next start	컷신에서 게임 자체의 블러를 사용하며, 플레이 중에는 사용하지 않습니다. 다음 시작부터 적용됩니다
 For screens wider or taller than the games' 16:9. Fit shows the whole picture with bars, Zoom fills more and trims the edges, Stretch fills the screen. Used from the next start	게임의 16:9보다 넓거나 긴 화면에 사용합니다. 맞춤은 여백을 두고 전체 화면을 보여 주고, 확대는 더 채우면서 가장자리를 잘라 내며, 늘이기는 화면을 가득 채웁니다. 다음 시작부터 적용됩니다
-Gears of War 2: faster picture	Gears of War 2: 더 빠른 화면
-Draws at about 70% and scales up: smoother in the heaviest scenes, a softer picture. Used from the next start	약 70%로 그린 뒤 확대합니다. 가장 무거운 장면에서 더 부드럽지만 화면은 조금 흐려집니다. 다음 시작부터 적용됩니다
 Full: embers, dust and film grain. Simple: fewer of them. Still: no motion at all	전체: 불씨, 먼지, 필름 그레인. 간단: 효과를 줄입니다. 정지: 움직임이 전혀 없습니다
 How smoothly the menus move. Lower is easier on the battery	메뉴가 얼마나 부드럽게 움직이는지 정합니다. 낮출수록 배터리를 덜 씁니다
 Overlay side	패널 위치
@@ -1161,7 +1161,7 @@ Turn the device to aim, on top of the right stick. While aiming: only while you 
 Gyro sensitivity	자이로 감도
 How far the camera turns for each turn of the device	기기를 돌릴 때 카메라가 얼마나 돌아가는지 정합니다
 Split-screen with a second controller	두 번째 컨트롤러로 화면 분할
-Each controller is its own player. Off: every controller plays as player 1. Used from the next start	컨트롤러마다 별도의 플레이어가 됩니다. 꺼짐: 모든 컨트롤러가 플레이어 1로 플레이합니다. 다음 시작부터 적용됩니다
+Co-op and local Versus in Gears of War 1. Connect both controllers, then start the game. Turn it off to play alone	Gears of War 1의 협동 플레이와 로컬 대전용입니다. 컨트롤러 두 개를 연결한 다음 게임을 시작하세요. 혼자 플레이하려면 끄세요
 What the second screen does during a game	게임 중 두 번째 화면의 동작
 Goes black	검게 표시
 Hold Select in a game: right stick for brightness, bumpers for volume	게임 중 Select를 길게 누르기: 오른쪽 스틱으로 밝기, 범퍼로 음량 조절
@@ -1392,6 +1392,7 @@ Japan	일본
 Europe	유럽
 Germany	독일
 Italy	이탈리아
+Americas	아메리카
 Spain	스페인
 USA	미국
 Australia	호주
@@ -1490,3 +1491,86 @@ That is the hold button. Choose another hold button first.	그 버튼은 누르�
 %s was in use, so %s is now %s.	%s: 이미 사용 중이어서 %s 키가 이제 %s(으)로 바뀌었습니다.
 Left paddle	왼쪽 패들
 Right paddle	오른쪽 패들
+Add only the games you want, in any order. The rest can come later.\n\nEach game needs two things you provide yourself:	원하는 게임만 순서와 상관없이 추가하세요. 나머지는 나중에 추가해도 됩니다.\n\n게임마다 직접 준비해야 하는 것이 두 가지 있습니다:
+Games we found install by themselves, one after another, while you carry on. Anything else: press the game's main button on its card and choose your files.\n\nNo title update yet? Install the game now and add it later; the game tells you which one it needs.	찾은 게임은 진행하시는 동안 하나씩 자동으로 설치됩니다. 그 밖의 경우에는 게임 카드의 기본 버튼을 누르고 내 파일을 선택하세요.\n\n아직 타이틀 업데이트가 없나요? 지금 게임을 설치하고 나중에 추가하세요. 어떤 업데이트가 필요한지는 게임에서 알려 줍니다.
+Play right on the screen. A stick appears under each thumb: left to move, right to look. In menus, swipe to move and tap to choose. Connect a controller and it takes over.\n\nThe first tag on the top edge opens the session panel.	화면에서 바로 플레이하세요. 각 엄지 아래에 스틱이 나타납니다. 왼쪽은 이동, 오른쪽은 시점입니다. 메뉴에서는 밀어서 이동하고 탭해서 선택하세요. 컨트롤러를 연결하면 컨트롤러로 조작합니다.\n\n위쪽 가장자리의 첫 번째 탭을 누르면 세션 패널이 열립니다.
+While you play, touch the lower screen to see your controls.	플레이 중에 아래 화면을 터치하면 컨트롤이 나타납니다.
+For brightness, Android asks once: switch it on for Emergence Native, then come back.	밝기 권한은 Android가 한 번만 묻습니다. Emergence Native에 허용한 뒤 돌아오세요.
+Only in Emergence Native: bot teammates in Horde. Gears of War 2 and 3 can fill your squad to five with the games' own bots, fighting on your team.\n\nSwitch it on here, or any time on a game's Details page.	Emergence Native에만 있는 기능: 호드 봇 팀원. Gears of War 2와 3에서 게임 자체의 봇으로 분대를 다섯 명까지 채워 같은 팀으로 싸울 수 있습니다.\n\n여기서 켜거나, 언제든 게임의 세부 정보 페이지에서 켤 수 있습니다.
+Emergence Native is a work in progress. Fixes arrive as updates, and the app offers them by itself.\n\nAfter you play, a short performance summary goes to the project: frame rates, slow moments, missing shaders, the map you were on and your device's chip. No account, no saves, no names. It shows us what to fix on devices we don't own.\n\nTurn it off any time in Settings, under Player.	Emergence Native는 개발 중입니다. 수정 사항은 업데이트로 제공되며, 앱이 자동으로 알려 드립니다.\n\n플레이한 뒤에는 짧은 성능 요약이 프로젝트로 전송됩니다. 프레임률, 느려진 구간, 누락된 셰이더, 플레이한 맵, 기기의 칩이 포함됩니다. 계정, 저장 데이터, 이름은 포함되지 않습니다. 저희에게 없는 기기에서 무엇을 고쳐야 하는지 알려 줍니다.\n\n설정의 플레이어에서 언제든 끌 수 있습니다.
+Squad's ready to move. Choose a game to set up or play. Its Details page has the rest: frame rate, graphics and extra content.\n\nReplay this from Settings > Help > Quick start.	분대, 출동 준비 완료. 설치하거나 플레이할 게임을 고르세요. 프레임 속도, 그래픽, 추가 콘텐츠는 게임의 세부 정보 페이지에 있습니다.\n\n설정 > 도움말 > 빠른 시작에서 다시 볼 수 있습니다.
+Move	이동
+Look around	시점
+Panel	패널
+Touch controls: the left thumb moves, the right thumb looks	터치 컨트롤: 왼쪽 엄지는 이동, 오른쪽 엄지는 시점
+Your games, saves and settings stay exactly where they are. Android may ask you to confirm. Emergence Native closes while it updates; then just open it again.	게임, 저장 데이터, 설정은 그대로 유지됩니다. Android에서 확인을 요청할 수 있습니다. 업데이트하는 동안 Emergence Native가 닫히며, 끝나면 다시 열어 주세요.
+Android is finishing the update. Emergence Native will close; then just open it again.	Android가 업데이트를 마무리하고 있습니다. Emergence Native가 닫히면 다시 열어 주세요.
+Android asks for two permissions, once each. Switch it on and you come straight back here.\n\nFiles: finds your games, title updates and add-ons by itself, on this device and your microSD card. Your files are never changed.\n\nBrightness: lets you change it from inside a game.	Android가 권한 두 가지를 한 번씩만 묻습니다. 권한을 켜면 바로 여기로 돌아옵니다.\n\n파일: 이 기기와 microSD 카드에서 게임, 타이틀 업데이트, 추가 콘텐츠를 자동으로 찾습니다. 파일은 절대 변경되지 않습니다.\n\n밝기: 게임 안에서 밝기를 바꿀 수 있습니다.
+Rather use other keys? Change both sets in Settings > In game > Quick keys.	다른 버튼이 편한가요? 설정 > 게임 중 > 빠른 키에서 두 조합 모두 바꿀 수 있습니다.
+Allow all three	세 가지 모두 허용
+Allow the rest	나머지 허용
+Android keeps three switches, each on its own page. Press once, flip each switch, and the next page opens by itself.\n\nFiles: finds your games, title updates and add-ons. Your files are never changed.\n\nBrightness: lets you change it from inside a game.\n\nUpdates: lets the app install its own new versions.	Android에는 스위치가 세 개 있고, 각각 다른 페이지에 있습니다. 한 번만 누르고 스위치를 하나씩 켜면 다음 페이지가 자동으로 열립니다.\n\n파일: 게임, 타이틀 업데이트, 추가 콘텐츠를 찾습니다. 파일은 절대 변경되지 않습니다.\n\n밝기: 게임 안에서 밝기를 바꿀 수 있습니다.\n\n업데이트: 앱이 자체 새 버전을 설치할 수 있습니다.
+Its achievements appear here once the game is installed	게임을 설치하면 도전 과제가 여기에 표시됩니다
+Its achievement list could not be read from the game's files	게임 파일에서 도전 과제 목록을 읽지 못했습니다
+Reading its achievements from the game's files...	게임 파일에서 도전 과제를 읽는 중...
+Put any of the games' buttons on another button, a trigger or a back paddle	게임의 버튼을 다른 버튼, 트리거 또는 후면 패들로 옮길 수 있습니다
+1 button changed	버튼 1개 변경됨
+%d buttons changed	버튼 %d개 변경됨
+ and 	 및 
+Buttons	버튼
+Each row is one of the games' buttons, with the button that presses it. Choose a row, then press the button you want there. Used from the next start of a game.	각 줄은 게임의 버튼 하나와 그 버튼을 누르는 버튼입니다. 줄을 고른 다음 원하는 버튼을 누르세요. 다음에 게임을 시작할 때부터 적용됩니다.
+Pressed with %s	%s(으)로 누름
+Swap A with B, and X with Y	A와 B, X와 Y 서로 바꾸기
+For a pad whose letters sit the other way round	글자 배치가 반대인 패드용
+Every button presses its own, and added buttons are taken off	모든 버튼이 원래 버튼을 누르고, 추가한 버튼은 해제됩니다
+The sticks and the D-pad stay as they are, and so do these menus. A back paddle is added to the button's own. It works when your device or controller sends it as a button of its own.	스틱과 십자 키는 그대로이며, 이 메뉴도 그대로입니다. 후면 패들은 원래 버튼에 더해집니다. 기기나 컨트롤러가 패들을 별도의 버튼으로 보낼 때 작동합니다.
+Button for %s	%s 버튼 지정
+A button, a trigger or a back paddle.	버튼, 트리거 또는 후면 패들.
+The sticks and the D-pad stay as they are. Press a button, a trigger or a back paddle.	스틱과 십자 키는 그대로입니다. 버튼, 트리거 또는 후면 패들을 누르세요.
+That is one added button too many. Go back to standard first.	추가한 버튼이 너무 많습니다. 먼저 기본값으로 되돌리세요.
+%s now presses %s as well.	이제 %s도 %s을(를) 누릅니다.
+%s now presses %s, and %s presses %s.	이제 %s이(가) %s을(를) 누르고, %s이(가) %s을(를) 누릅니다.
+Performance overlay	성능 표시
+Lite	라이트
+Full view	전체 보기
+The frame rate in the top left corner of the game. Lite adds a trace, the frame time, the graphics chip's load and clock, and the temperature, in one line. Full view is a panel with a small moving graph for each reading, and can cost a little speed. Also in the overlay during play	게임 화면 왼쪽 위에 프레임 속도를 표시합니다. 라이트는 그래프, 프레임 시간, 그래픽 칩의 부하와 클럭, 온도를 한 줄에 더합니다. 전체 보기는 각 수치마다 움직이는 작은 그래프가 있는 패널이며, 속도가 조금 느려질 수 있습니다. 플레이 중 패널에서도 바꿀 수 있습니다
+Five hours in	플레이 5시간
+How are we doing	지금까지 어떠셨나요
+Three quick ratings, and what you would want next.	간단한 평가 세 가지와 다음에 바라는 점을 알려 주세요.
+What got in the way?	무엇이 불편했나요?
+Slowdowns	느려짐
+Crashes	강제 종료
+Emergence Native overall	Emergence Native 전체
+Setup and menus	설정과 메뉴
+How the games run	게임 구동 상태
+What would you want next?	다음에 무엇을 원하시나요?
+Pick two	두 개 선택
+Online with friends	친구와 온라인
+Private lobbies you host	직접 여는 비공개 로비
+Higher frame rates	더 높은 프레임 속도
+A steadier 40 or 60	더 안정적인 40 또는 60
+Sharper picture	더 선명한 화면
+Above the original 720p	원래의 720p보다 높게
+Fewer rough edges	더 매끄러운 완성도
+Glitches and crashes first	그래픽 오류와 강제 종료부터
+Better controls	더 나은 조작
+Controller, touch and gyro	컨트롤러, 터치, 자이로
+Another game series	다른 게임 시리즈
+Tell us which one below	아래에 어떤 것인지 적어 주세요
+Online: which mode first?	온라인: 어떤 모드부터?
+Horde	호드
+Campaign co-op	캠페인 협동
+Versus	대전
+What do you like, what would you change? Any language.	무엇이 좋고, 무엇을 바꾸고 싶나요? 어떤 언어든 좋습니다.
+The ideas are ones we are weighing, not promises. A quote on our site never carries your name. Sent with it: your play time, device, chip and app version.	검토 중인 아이디어이며 약속은 아닙니다. 사이트에 인용할 때 이름은 절대 싣지 않습니다. 함께 전송: 플레이 시간, 기기, 칩, 앱 버전.
+Give a rating, pick an idea or write a line first.	먼저 평가하거나, 아이디어를 고르거나, 한 줄 적어 주세요.
+Send, and you may quote me	보내기 (인용해도 좋아요)
+Send privately	비공개로 보내기
+Thank you	감사합니다
+Emergence Native is a passion project, led by one person. You gave it hours of your time, and then a little more to tell me how it went. I don't take that lightly.	Emergence Native는 한 사람이 이끄는 열정 프로젝트입니다. 여러 시간을 내어 플레이해 주시고, 어땠는지 알려 주려고 시간을 더 내어 주셨습니다. 결코 가볍게 여기지 않겠습니다.
+I read every one of these, and what you told me will help shape where Emergence goes next. Thank you for playing, and for caring enough to say something.	보내 주신 글은 제가 하나하나 모두 읽습니다. 들려주신 이야기는 Emergence의 다음 방향을 정하는 데 도움이 됩니다. 플레이해 주셔서, 그리고 마음을 담아 의견을 남겨 주셔서 감사합니다.
+I hope to keep seeing you on Sera.	앞으로도 세라에서 계속 뵙기를 바랍니다.
+Rate and share ideas	평가와 아이디어 보내기
+Three quick ratings and what you would want next	간단한 평가 세 가지와 다음에 바라는 점
+Not rated yet	아직 평가하지 않음
+A game with only one kind of Spanish uses that one	스페인어가 한 종류뿐인 게임은 그것을 사용합니다

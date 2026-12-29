@@ -42,6 +42,7 @@ public final class TouchInputTest {
 
     public static void main(String[] args) {
         firstTap();
+        swipedOpen();
         TouchLayout l = layout(); Pad p = new Pad(); TouchInput t = new TouchInput(l, p); t.started = true;
         t.fadeIdle = false;
         long now = 1000;
@@ -482,6 +483,20 @@ public final class TouchInputTest {
             check(pa.sent > 2000, "the stream sent enough to mean something: " + pa.sent + ", style " + style);
             check(style == TouchInput.LOOK_STICK ? shown > 300 : shown == 0, "the stick was there to draw in the stick style only");
         }
+    }
+
+    /**
+     * In a cutscene a swipe up opens the full controls. TouchControls keeps the gesture, but passes its lift on: a
+     * finger never lifted here is taken as still down, and the next tap would be lost (Gears 2's menu, 2026-12-27).
+     */
+    private static void swipedOpen() {
+        TouchLayout l = layout(); Pad p = new Pad(); TouchInput t = new TouchInput(l, p); t.started = true;
+        to(l, t, TouchPolicy.CUTSCENE, 1000); t.tick(3000);
+        t.press(0, PX, PY, 4000);
+        to(l, t, TouchPolicy.FULL, 4100);
+        t.lift(0, 4200); p.neutral();
+        press(t, l, 0, TouchLayout.COVER, 7000); check(p.buttons[TouchInput.A], "the first tap after the swipe counts");
+        t.lift(0, 7005); t.tick(7400); p.neutral();
     }
 
     // ---- the sets: the game, a menu, a cutscene ----

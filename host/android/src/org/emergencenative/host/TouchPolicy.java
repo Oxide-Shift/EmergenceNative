@@ -38,7 +38,7 @@ public final class TouchPolicy {
      * From what the engine reports (GameHostActivity.onGameState): its place, "Package / Level" or a package
      * alone, and whether a cutscene is playing. The place is the package loaded last, so it wanders (Core,
      * GuidCache, Art_DLC4, a weapon's package), and only two kinds of it say anything: the game's front end
-     * (in any letter case: a lobby reports it in lower case) is MENU, and a map (SP_ or MP_) is the game, or
+     * (in any letter case: a lobby reports it in lower case) is MENU, and a map (SP_, MP_ or the campaign's GearGame_P) is the game, or
      * CUTSCENE while a cutscene plays in it. Anything else, a null or empty place among it, leaves the set as
      * it was, and so does the cutscene flag outside a map: Gears 2's menu background counts as a cutscene.
      * previous: what this answered last time; FULL before the first report.
@@ -51,7 +51,10 @@ public final class TouchPolicy {
         String second = cut < 0 ? "" : place.substring(cut + 3).trim();
         // A map in either half is the game: Gears 3 reports a running match as "gearstart / MP_Academy", its
         // front end's name still in the first half (seen on a Thor, 2026-12-23: the menu set stood over a match).
-        if (map(first) || map(second)) return cinematic ? CUTSCENE : FULL;
+        // "GearGame_P chapter=0" is the campaign's own map (Gears 2, 3 and Judgment). A level loaded again after the
+        // main menu names no SP_ package any more, and the menu's set stood over it (Gears 3's log, 2026-12-27).
+        boolean campaign = "GearStart".equals(menus) && first.regionMatches(true, 0, "GearGame_P", 0, 10);
+        if (campaign || map(first) || map(second)) return cinematic ? CUTSCENE : FULL;
         if (menus != null && menus.equalsIgnoreCase(first)) return MENU;
         return previous;
     }

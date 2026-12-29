@@ -329,7 +329,23 @@ final class Install {
      */
     static void fillAchievementLists(Context c) {
         final Context app = c.getApplicationContext();
+        synchronized (Install.class) {
+            if (filling) { fillAgain = true; return; }   // a game installed meanwhile gets its turn right after
+            filling = true;
+        }
         new Thread(() -> {
+            try { do { fillAgain = false; fillLists(app); } while (fillAgain); }
+            finally { synchronized (Install.class) { filling = false; } }
+        }, "achievement-lists").start();
+    }
+
+    private static volatile boolean filling, fillAgain;
+    /** Games whose list could not be read in this run of the app: said on their pages, not tried again and again. */
+    private static final java.util.Set<String> UNREAD = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    static boolean listUnread(Games.Game g) { return UNREAD.contains(g.id); }
+
+    private static void fillLists(Context app) {
+        {
             int filled = 0;
             for (Games.Game g : Games.ALL) {
                 java.io.File root = Games.home(app, g);
@@ -337,16 +353,18 @@ final class Install {
                 if (xex == null || !xex.isFile()) continue;
                 try {
                     int n = org.emergencenative.host.AchievementCatalog.write(xex, Saves.titleId(g), new java.io.File(root, "achievements"), 1);
-                    if (n > 0) { filled++; Journal.note("achievements", g.id + ": " + n + " read from the game's files"); }
-                } catch (Exception | LinkageError e) {
-                    Journal.note("achievements", g.id + ": list not read: " + e.getClass().getSimpleName());
+                    if (n > 0) { filled++; UNREAD.remove(g.id); Journal.note("achievements", g.id + ": " + n + " read from the game's files"); }
+                    else if (Achievements.load(app, g) == null && UNREAD.add(g.id)) { filled++; Journal.note("achievements", g.id + ": no list found in the game's files"); }
+                } catch (Exception | LinkageError | OutOfMemoryError e) {
+                    if (UNREAD.add(g.id)) filled++;   // the page says so instead of waiting
+                    Journal.note("achievements", g.id + ": list not read: " + e.getClass().getSimpleName() + (e instanceof java.io.FileNotFoundException || e.getMessage() == null ? "" : ", " + e.getMessage()));
                 }
             }
             if (filled > 0) new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
                 MainActivity a = MainActivity.live;
                 if (a != null && !a.isFinishing()) a.refreshSoon();
             });
-        }, "achievement-lists").start();
+        }
     }
 
     // ---- After the process was killed mid-install ----
@@ -466,7 +484,8 @@ final class Install {
             new String[]{"TU_16L625B_000000O000000.00000000001G6", "1DA8BA248E9153500C56313312D55C68C6D22E924460CC8FB912D53B1CECEFAD"},
             new String[]{"TU_16L625B_000000K000000.00000000001G5", "38D4F03FC08555C890D6F351112D2674978BC1A968E7A051B58A48990B200C26"},
             new String[]{"TU_16L625B_0000018000000.00000000001GA", "DB73FCA5EF0CF7DCAFE01E25D40466F26CC23FBBCE60BC888FF86985EF3BB044"},
-            new String[]{"TU_16L625B_0000014000000.00000000001G9", "197283841B23C9A0515253917C7D34176EACDECA091A036DA307091A3D01899C"});
+            new String[]{"TU_16L625B_0000014000000.00000000001G9", "197283841B23C9A0515253917C7D34176EACDECA091A036DA307091A3D01899C"},
+            new String[]{"TU_16L625B_000000S000000.00000000001G7", "4EE44EC628071D0778C6F470419548DEDBCD474B1AC70D7C2F12B42E462D1CE7"});
 
     /** The update this version needs for a game, or null when it needs none (or the game is not here yet). */
     static TitleUpdate titleUpdate(Games.Game g) {

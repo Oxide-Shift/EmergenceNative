@@ -198,6 +198,33 @@ def main():
             expect("common: a stretch across midnight is split", [got.get(inbox._day(night - 1)), got.get(inbox._day(night))], [120, 180])
         with closing(inbox.sqlite3.connect(db)) as c:
             expect("stats: no ids in the kept counts", [r[1] for r in c.execute("PRAGMA table_info(days)") if r[1] == "id"], [])
+        # The feedback form.
+        form = dict(id=str(uuid.uuid4()), version="0.7.5", at=1798400000, public=True, overall=5, setup=4, run=3, trouble=["slowdowns"],
+                    next=["online", "series"], modes=["horde"], note="Gr\u00f6\u00dfe\nzwei Zeilen", minutes=dict(gow2=310), facts=dict(maker="AYN", android=33, driver=None))
+        expect("feedback: accepted", call("POST", "/v1/feedback", form)[0], 201)
+        expect("feedback: a retry is fine", call("POST", "/v1/feedback", form)[0], 201)
+        expect("feedback: skipped ratings", call("POST", "/v1/feedback", dict(form, id=str(uuid.uuid4()), overall=None, setup=None, run=None, public=False))[0], 201)
+        bad = [dict(form, overall=6), dict(form, overall=True), dict(form, public=1), dict(form, next=["online", "fps", "series"]), dict(form, next=["online", "online"]),
+               dict(form, trouble=["nonsense"]), dict(form, modes="horde"), dict(form, note="x" * 2001), dict(form, note="\x07"), dict(form, minutes=dict(gow9=1)),
+               dict(form, minutes=dict(gow1=-1)), dict(form, extra=1), {k: v for k, v in form.items() if k != "public"}, dict(form, trouble=[["x"]]),
+               dict(form, overall=None, setup=None, run=None, next=[], note="  ")]
+        for i, r in enumerate(bad):
+            try:
+                inbox.validate_feedback(dict(r, id=str(uuid.uuid4()))); got = "accepted"
+            except (ValueError, KeyError, TypeError):
+                got = "refused"
+            expect(f"feedback: bad form {i}", got, "refused")
+        expect("feedback: private without the key", call("GET", "/v1/feedback")[0], 401)
+        rows = call("GET", "/v1/feedback", key=server.reader)[1]
+        expect("feedback: read back once each", [len(rows), sorted(r["public"] for r in rows), any(r["note"] == form["note"] for r in rows)], [2, [False, True], True])
+        expect("feedback: times in ISO", [rows[0]["at"], len(rows[0]["received_utc"]), rows[0]["received_utc"][-1]], ["2026-12-27T19:33:20Z", 20, "Z"])
+        expect("feedback: since a later time", call("GET", "/v1/feedback?since=2099-01-01T00:00:00Z", key=server.reader)[1], [])
+        expect("feedback: since includes its own second", len(call("GET", "/v1/feedback?since=" + rows[-1]["received_utc"], key=server.reader)[1]), 2)
+        with closing(inbox.sqlite3.connect(db)) as c, c:
+            c.execute("INSERT INTO feedback_tests VALUES (?)", (form["id"],))
+        expect("feedback: our own tests are marked", {r["id"] == form["id"]: r["test"] for r in call("GET", "/v1/feedback", key=server.reader)[1]}, {True: True, False: False})
+        expect("feedback: limit", len(call("GET", "/v1/feedback?limit=1", key=server.reader)[1]), 1)
+        expect("feedback: bad filters", [call("GET", "/v1/feedback?" + q, key=server.reader)[0] for q in ("limit=0", "limit=x", "since=yesterday", "since=2026-13-45T00:00:00Z", "id=1")], [400] * 5)
         old = inbox.time.time() - 91 * 86400
         inbox.accept(db, dict(crash, id=str(uuid.uuid4())), now=int(old))
         inbox.checkin(db, device(), now=int(inbox.time.time() - 181 * 86400))

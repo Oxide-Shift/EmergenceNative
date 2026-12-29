@@ -896,6 +896,8 @@ working out the time...	расчёт времени...
  of 4 ready	 из 4 готово
 All four games are ready	Все четыре игры готовы
 Pick one on the library and play.	Выбери одну в библиотеке и играй.
+Your games are copied and checked, so you can delete the original disc files (.iso) to free up space. Keep a backup somewhere in case you ever want to reinstall.	Твои игры скопированы и проверены, поэтому исходные файлы дисков (.iso) можно удалить, чтобы освободить место. Сохрани где-нибудь копию на случай повторной установки.
+This game is copied and checked, so you can delete its original disc file (.iso) to free up space. Keep a backup somewhere in case you ever want to reinstall.	Игра скопирована и проверена, поэтому её исходный файл диска (.iso) можно удалить, чтобы освободить место. Сохрани где-нибудь копию на случай повторной установки.
  of 4 games ready	 из 4 игр готово
 Set the rest up from their cards whenever you like.	Остальные можно настроить с их карточек в любое время.
 Getting ready...	Подготовка...
@@ -1151,8 +1153,6 @@ Picture broken, or a game closes? Try another	Картинка искажена 
 Cinematic motion blur	Кинематографическое размытие в движении
 The games' own blur in cutscenes, never while you play. Used from the next start	Собственное размытие игр в роликах, никогда во время игры. Применяется со следующего запуска
 For screens wider or taller than the games' 16:9. Fit shows the whole picture with bars, Zoom fills more and trims the edges, Stretch fills the screen. Used from the next start	Для экранов шире или выше, чем 16:9 в играх. «Вписать» показывает всю картинку с полосами, «Увеличение» заполняет больше и обрезает края, «Растянуть» заполняет весь экран. Применяется со следующего запуска
-Gears of War 2: faster picture	Gears of War 2: более быстрая картинка
-Draws at about 70% and scales up: smoother in the heaviest scenes, a softer picture. Used from the next start	Рисует примерно в 70% и масштабирует: плавнее в самых тяжёлых сценах, картинка мягче. Применяется со следующего запуска
 Full: embers, dust and film grain. Simple: fewer of them. Still: no motion at all	Полные: искры, пыль и зерно плёнки. Простые: всего этого меньше. Статичные: никакого движения
 How smoothly the menus move. Lower is easier on the battery	Насколько плавно движутся меню. Чем ниже, тем меньше расход батареи
 Overlay side	Сторона панели
@@ -1161,7 +1161,7 @@ Turn the device to aim, on top of the right stick. While aiming: only while you 
 Gyro sensitivity	Чувствительность гироскопа
 How far the camera turns for each turn of the device	Насколько поворачивается камера при каждом повороте устройства
 Split-screen with a second controller	Разделённый экран со вторым контроллером
-Each controller is its own player. Off: every controller plays as player 1. Used from the next start	Каждый контроллер — отдельный игрок. Выкл.: все контроллеры играют за игрока 1. Применяется со следующего запуска
+Co-op and local Versus in Gears of War 1. Connect both controllers, then start the game. Turn it off to play alone	Совместная игра и локальный режим Versus в Gears of War 1. Подключите оба контроллера, затем запустите игру. Выключите, чтобы играть одному
 What the second screen does during a game	Что делает второй экран во время игры
 Goes black	Становится чёрным
 Hold Select in a game: right stick for brightness, bumpers for volume	Удерживай Select в игре: правый стик — яркость, бамперы — громкость
@@ -1392,6 +1392,7 @@ Japan	Япония
 Europe	Европа
 Germany	Германия
 Italy	Италия
+Americas	Америка
 Spain	Испания
 USA	США
 Australia	Австралия
@@ -1490,3 +1491,86 @@ That is the hold button. Choose another hold button first.	Это кнопка �
 %s was in use, so %s is now %s.	%s уже использовалась, поэтому «%s» теперь на %s.
 Left paddle	Левый лепесток
 Right paddle	Правый лепесток
+Add only the games you want, in any order. The rest can come later.\n\nEach game needs two things you provide yourself:	Добавь только те игры, что хочешь, в любом порядке. Остальные подождут.\n\nКаждой игре нужны две вещи, которые ты предоставляешь сам:
+Games we found install by themselves, one after another, while you carry on. Anything else: press the game's main button on its card and choose your files.\n\nNo title update yet? Install the game now and add it later; the game tells you which one it needs.	Найденные игры устанавливаются сами, одна за другой, пока ты продолжаешь. В остальных случаях нажми главную кнопку игры на её карточке и выбери свои файлы.\n\nПока нет обновления игры? Установи игру сейчас и добавь его позже; игра подскажет, какое ей нужно.
+Play right on the screen. A stick appears under each thumb: left to move, right to look. In menus, swipe to move and tap to choose. Connect a controller and it takes over.\n\nThe first tag on the top edge opens the session panel.	Играй прямо на экране. Под каждым большим пальцем появляется стик: левый для движения, правый для обзора. В меню смахивай для перемещения и касайся для выбора. Если подключить контроллер, управление перейдёт к нему.\n\nПервая метка у верхнего края открывает панель сеанса.
+While you play, touch the lower screen to see your controls.	Во время игры коснись нижнего экрана, чтобы увидеть управление.
+For brightness, Android asks once: switch it on for Emergence Native, then come back.	Для яркости Android спросит один раз: включи разрешение для Emergence Native и вернись сюда.
+Only in Emergence Native: bot teammates in Horde. Gears of War 2 and 3 can fill your squad to five with the games' own bots, fighting on your team.\n\nSwitch it on here, or any time on a game's Details page.	Только в Emergence Native: боты-напарники в Орде. Gears of War 2 и 3 могут дополнить твой отряд до пяти ботами самих игр, которые сражаются в твоей команде.\n\nВключи это здесь или в любое время на странице «Подробнее» игры.
+Emergence Native is a work in progress. Fixes arrive as updates, and the app offers them by itself.\n\nAfter you play, a short performance summary goes to the project: frame rates, slow moments, missing shaders, the map you were on and your device's chip. No account, no saves, no names. It shows us what to fix on devices we don't own.\n\nTurn it off any time in Settings, under Player.	Emergence Native ещё в разработке. Исправления приходят с обновлениями, и приложение само их предлагает.\n\nПосле игры проекту отправляется краткая сводка о производительности: частота кадров, замедления, недостающие шейдеры, карта, на которой ты был, и чип твоего устройства. Без аккаунта, без сохранений, без имён. Она показывает нам, что исправлять на устройствах, которых у нас нет.\n\nЭто можно отключить в любое время в «Настройках», в разделе «Игрок».
+Squad's ready to move. Choose a game to set up or play. Its Details page has the rest: frame rate, graphics and extra content.\n\nReplay this from Settings > Help > Quick start.	Отряд готов. Выбери игру, чтобы установить или запустить её. Остальное — на её странице «Подробнее»: частота кадров, графика и дополнения.\n\nПройти обзор ещё раз можно в разделе «Настройки > Справка > Быстрый старт».
+Move	Движение
+Look around	Обзор
+Panel	Панель
+Touch controls: the left thumb moves, the right thumb looks	Сенсорное управление: левый палец отвечает за движение, правый за обзор
+Your games, saves and settings stay exactly where they are. Android may ask you to confirm. Emergence Native closes while it updates; then just open it again.	Твои игры, сохранения и настройки останутся на своих местах. Android может попросить подтверждение. На время обновления Emergence Native закроется; потом просто открой его снова.
+Android is finishing the update. Emergence Native will close; then just open it again.	Android завершает обновление. Emergence Native закроется; потом просто открой его снова.
+Android asks for two permissions, once each. Switch it on and you come straight back here.\n\nFiles: finds your games, title updates and add-ons by itself, on this device and your microSD card. Your files are never changed.\n\nBrightness: lets you change it from inside a game.	Android просит два разрешения, каждое один раз. Включи его — и сразу вернёшься сюда.\n\nФайлы: приложение само находит твои игры, обновления и дополнения на этом устройстве и карте microSD. Твои файлы никогда не изменяются.\n\nЯркость: её можно менять прямо в игре.
+Rather use other keys? Change both sets in Settings > In game > Quick keys.	Удобнее другие кнопки? Оба набора меняются в разделе «Настройки > В игре > Быстрые клавиши».
+Allow all three	Разрешить все три
+Allow the rest	Разрешить остальное
+Android keeps three switches, each on its own page. Press once, flip each switch, and the next page opens by itself.\n\nFiles: finds your games, title updates and add-ons. Your files are never changed.\n\nBrightness: lets you change it from inside a game.\n\nUpdates: lets the app install its own new versions.	В Android три переключателя, каждый на своей странице. Нажми один раз, включи каждый — и следующая страница откроется сама.\n\nФайлы: приложение находит твои игры, обновления и дополнения. Твои файлы никогда не изменяются.\n\nЯркость: её можно менять прямо в игре.\n\nОбновления: приложение сможет само устанавливать свои новые версии.
+Its achievements appear here once the game is installed	Достижения появятся здесь, когда игра будет установлена
+Its achievement list could not be read from the game's files	Не удалось прочитать список достижений из файлов игры
+Reading its achievements from the game's files...	Чтение достижений из файлов игры...
+Put any of the games' buttons on another button, a trigger or a back paddle	Перенеси любую кнопку игр на другую кнопку, курок или задний лепесток
+1 button changed	Изменена 1 кнопка
+%d buttons changed	Изменено кнопок: %d
+ and 	 и 
+Buttons	Кнопки
+Each row is one of the games' buttons, with the button that presses it. Choose a row, then press the button you want there. Used from the next start of a game.	В каждой строке одна кнопка игр и кнопка, которая её нажимает. Выбери строку, затем нажми нужную кнопку. Действует со следующего запуска игры.
+Pressed with %s	Нажимается: %s
+Swap A with B, and X with Y	Поменять местами A и B, X и Y
+For a pad whose letters sit the other way round	Для геймпада с обратным расположением букв
+Every button presses its own, and added buttons are taken off	Каждая кнопка нажимает свою, добавленные кнопки убираются
+The sticks and the D-pad stay as they are, and so do these menus. A back paddle is added to the button's own. It works when your device or controller sends it as a button of its own.	Стики и крестовина остаются как есть, эти меню тоже. Задний лепесток добавляется к родной кнопке. Он работает, если устройство или геймпад передаёт его как отдельную кнопку.
+Button for %s	Кнопка для %s
+A button, a trigger or a back paddle.	Кнопка, курок или задний лепесток.
+The sticks and the D-pad stay as they are. Press a button, a trigger or a back paddle.	Стики и крестовина остаются как есть. Нажми кнопку, курок или задний лепесток.
+That is one added button too many. Go back to standard first.	Слишком много добавленных кнопок. Сначала верни стандартные.
+%s now presses %s as well.	%s теперь тоже нажимает %s.
+%s now presses %s, and %s presses %s.	%s теперь нажимает %s, а %s нажимает %s.
+Performance overlay	Индикатор производительности
+Lite	Лёгкий
+Full view	Полный вид
+The frame rate in the top left corner of the game. Lite adds a trace, the frame time, the graphics chip's load and clock, and the temperature, in one line. Full view is a panel with a small moving graph for each reading, and can cost a little speed. Also in the overlay during play	Частота кадров в левом верхнем углу игры. «Лёгкий» добавляет в одну строку график, время кадра, загрузку и частоту графического чипа и температуру. «Полный вид» — панель с небольшим подвижным графиком для каждого показателя, может стоить немного скорости. Также доступно в панели во время игры
+Five hours in	Пять часов игры
+How are we doing	Как у нас дела
+Three quick ratings, and what you would want next.	Три быстрые оценки и то, чего хочется дальше.
+What got in the way?	Что мешало?
+Slowdowns	Замедления
+Crashes	Вылеты
+Emergence Native overall	Emergence Native в целом
+Setup and menus	Установка и меню
+How the games run	Как идут игры
+What would you want next?	Чего хочется дальше?
+Pick two	Выбери два
+Online with friends	Онлайн с друзьями
+Private lobbies you host	Закрытые лобби, которые создаёшь ты
+Higher frame rates	Выше частота кадров
+A steadier 40 or 60	Более ровные 40 или 60
+Sharper picture	Чётче картинка
+Above the original 720p	Выше исходных 720p
+Fewer rough edges	Меньше шероховатостей
+Glitches and crashes first	Сначала сбои картинки и вылеты
+Better controls	Лучше управление
+Controller, touch and gyro	Геймпад, касания и гироскоп
+Another game series	Другая серия игр
+Tell us which one below	Напиши ниже, какая
+Online: which mode first?	Онлайн: какой режим первым?
+Horde	Орда
+Campaign co-op	Кампания в кооперативе
+Versus	Противостояние
+What do you like, what would you change? Any language.	Что нравится, что стоит изменить? На любом языке.
+The ideas are ones we are weighing, not promises. A quote on our site never carries your name. Sent with it: your play time, device, chip and app version.	Это идеи, которые мы обдумываем, а не обещания. Цитата на нашем сайте никогда не содержит твоего имени. Вместе с этим отправляются: время игры, устройство, чип и версия приложения.
+Give a rating, pick an idea or write a line first.	Сначала поставь оценку, выбери идею или напиши строчку.
+Send, and you may quote me	Отправить, можно цитировать
+Send privately	Отправить лично
+Thank you	Спасибо
+Emergence Native is a passion project, led by one person. You gave it hours of your time, and then a little more to tell me how it went. I don't take that lightly.	Emergence Native — проект, сделанный с душой, и ведёт его один человек. Он получил часы твоего времени, а потом ещё немного, чтобы рассказать мне, как всё прошло. Я очень это ценю.
+I read every one of these, and what you told me will help shape where Emergence goes next. Thank you for playing, and for caring enough to say something.	Я читаю каждое такое сообщение, и твои слова помогут решить, куда Emergence двинется дальше. Спасибо за игру и за то, что тебе не всё равно.
+I hope to keep seeing you on Sera.	Надеюсь и дальше видеть тебя на Сере.
+Rate and share ideas	Оценить и поделиться идеями
+Three quick ratings and what you would want next	Три быстрые оценки и то, чего хочется дальше
+Not rated yet	Пока без оценки
+A game with only one kind of Spanish uses that one	Если в игре только один вариант испанского, будет он

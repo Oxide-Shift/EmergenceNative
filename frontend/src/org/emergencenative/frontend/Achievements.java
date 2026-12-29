@@ -52,6 +52,7 @@ final class Achievements {
         boolean placeholder;
     }
 
+    private static final java.util.Set<String> UNREADABLE = java.util.concurrent.ConcurrentHashMap.newKeySet();   // noted once per run
     private static final Pattern UNLOCK = Pattern.compile("\\[unlocked\\.(\\d+)\\]\\s*filetime\\s*=\\s*(\\d+)");
 
     /** The game's achievements, or null when the game has not written a catalogue yet. */
@@ -73,7 +74,9 @@ final class Achievements {
                 if (!catalog.isFile() || catalog.length() > (4 << 20)) continue;
                 try {
                     Set s = parse(catalog, title);
-                    unlocks(s, new File(place[1], title.getName() + ".toml"));
+                    // An unlock file that cannot be read (wrong permissions, seen 2026-12-27) must not hide the whole list.
+                    try { unlocks(s, new File(place[1], title.getName() + ".toml")); }
+                    catch (IOException | RuntimeException e) { if (UNREADABLE.add(g.id)) Journal.note("achievements", g.id + ": unlocks not read: " + e.getClass().getSimpleName()); }
                     try { progress(s, new File(title, "progress.json")); } catch (IOException | JSONException | RuntimeException ignored) {}
                     return s;
                 } catch (IOException | JSONException | RuntimeException e) { /* not a catalogue after all */ }
@@ -132,6 +135,22 @@ final class Achievements {
                 s.unlocked++;
                 s.score += it.score;
             }
+        }
+    }
+
+    /** Why a game's list is not there, in the player's words. An installed game's is being read from its own files. */
+    static String missing(Context c, Games.Game g) {
+        File home = Games.home(c, g);
+        if (home == null || !new File(home, "game/default.xex").isFile()) return T.t("Its achievements appear here once the game is installed");
+        if (Install.listUnread(g)) return T.t("Its achievement list could not be read from the game's files");
+        return T.t("Reading its achievements from the game's files...");
+    }
+
+    /** An installed game without its list: read it now, not at the next start of the launcher. */
+    static void ask(Context c) {
+        for (Games.Game g : Games.ALL) {
+            File home = Games.home(c, g);
+            if (home != null && !Install.listUnread(g) && new File(home, "game/default.xex").isFile() && load(c, g) == null) { Install.fillAchievementLists(c); return; }
         }
     }
 

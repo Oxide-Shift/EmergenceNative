@@ -128,12 +128,12 @@ final class CollectibleLore {
         String want = Prefs.get(c).getString(Prefs.GAME_LANGUAGE, null);
         Locale l = want == null || want.isEmpty() ? Locale.getDefault() : Locale.forLanguageTag(want);
         String country = l.getCountry();
-        boolean spain = country.isEmpty() || country.equals("ES"), mainland = country.equals("CN") || country.equals("SG");
+        boolean mainland = country.equals("CN") || country.equals("SG");
         switch (l.getLanguage()) {
             case "fr": return new String[]{"fra", "int"};
             case "de": return new String[]{"deu", "int"};
             case "it": return new String[]{"ita", "int"};
-            case "es": return spain ? new String[]{"esn", "esm", "int"} : new String[]{"esm", "esn", "int"};
+            case "es": return Spanish.SPAIN.equals(Spanish.shown(c)) ? new String[]{"esn", "esm", "int"} : new String[]{"esm", "esn", "int"};
             case "pt": return new String[]{"ptb", "int"};
             case "pl": return new String[]{"pol", "int"};
             case "ru": return new String[]{"rus", "int"};

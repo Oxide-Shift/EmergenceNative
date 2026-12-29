@@ -13,7 +13,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Gears of War 2's render scale, a player option (owner, 2026-12-04: "Yes, as an option"). At less than 100% the
+ * Gears of War 2's render scale, for test runs only (--en.render_scale=N; the launcher setting was removed after 0.7.5). At less than 100% the
  * game draws a smaller picture and scales it up itself (UpscaleScreenPercentage is already True in its own
  * settings). At 70% (896x504) the picture with the game's fixed 2x anti-aliasing fits the console's 10 MB of
  * EDRAM in one tile, so the main pass is drawn once instead of twice: about half its draws in the heaviest spots
@@ -44,7 +44,6 @@ final class Gow2Config {
         if (applied == percent) return "render scale " + percent + "% (as before)";
         try {
             String done = apply(files, gameRoot, percent, applied == 100);
-            if (done == null) return "render scale not changed: the game's settings could not be read back exactly";
             Files.write(state.toPath(), String.valueOf(percent).getBytes(StandardCharsets.US_ASCII));
             return "render scale " + percent + "%: " + done;
         } catch (IOException | RuntimeException e) {
@@ -53,12 +52,17 @@ final class Gow2Config {
     }
 
     private static String apply(File files, File gameRoot, int percent, boolean filesAreOriginal) throws IOException {
-        File gear = new File(gameRoot, "GearGame"), cooked = new File(gear, "CookedXenon");
+        // The launcher hands over the title's folder, with the game's files in "game" (as Gow1Profile); until 0.7.5
+        // this looked one folder too high and the option never did anything.
+        File gear = new File(gameRoot, "game/GearGame");
+        if (!gear.isDirectory()) gear = new File(gameRoot, "GearGame");
+        File cooked = new File(gear, "CookedXenon");
         File[] bundles = cooked.listFiles((d, n) -> n.toLowerCase(Locale.ROOT).startsWith("coalesced_")
                 && n.toLowerCase(Locale.ROOT).endsWith(".bin"));
         File[] tocs = gear.listFiles((d, n) -> n.toLowerCase(Locale.ROOT).startsWith("xbox360toc")
                 && n.toLowerCase(Locale.ROOT).endsWith(".txt"));
-        if (bundles == null || bundles.length == 0 || tocs == null) return null;
+        if (bundles == null || bundles.length == 0 || tocs == null || tocs.length == 0)
+            throw new IOException("the game's settings files were not found");
         Arrays.sort(bundles);
         Arrays.sort(tocs);
         // The executable's original hash of each bundle: from the list written before, else (untouched files) now.
@@ -76,14 +80,15 @@ final class Gow2Config {
         for (int b = 0; b < bundles.length; b++) {
             byte[] current = Files.readAllBytes(bundles[b].toPath());
             GowjConfig.Bundle bundle;
-            try { bundle = new GowjConfig.Bundle(current); } catch (RuntimeException e) { return null; }
-            if (!Arrays.equals(bundle.write(), current)) return null;
-            if (!bundle.set(new String[][]{{KEY, value}}, INI)) return null;
+            try { bundle = new GowjConfig.Bundle(current); } catch (RuntimeException e) { throw new IOException(bundles[b].getName() + " cannot be read"); }
+            if (!Arrays.equals(bundle.write(), current)) throw new IOException(bundles[b].getName() + " does not read back exactly");
+            if (!bundle.set(new String[][]{{KEY, value}}, INI)) throw new IOException(bundles[b].getName() + " has no " + KEY);
             edited[b] = bundle.write();
             String name = bundles[b].getName().toLowerCase(Locale.ROOT);
             String[] known = lines.get(name);
             String original = known != null ? known[1] : filesAreOriginal ? GowjConfig.hex(GowjConfig.digest("SHA-1", current)) : null;
-            if (original == null) return null;   // edited before without a record: leave it all alone
+            // Edited before without a record: leave it all alone.
+            if (original == null) throw new IOException(name + " was changed before, without a record");
             String now = GowjConfig.hex(GowjConfig.digest("SHA-1", edited[b]));
             if (now.equals(original)) lines.remove(name); else lines.put(name, new String[]{name, original, now});
             String md5 = GowjConfig.hex(GowjConfig.digest("MD5", edited[b]));

@@ -6,7 +6,6 @@ import android.content.Intent;
 import android.net.Uri;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import org.json.JSONException;
@@ -25,7 +24,7 @@ import java.nio.charset.StandardCharsets;
  *
  * Each text is either one string or a table by language (the launcher's own tags; "en" stands in for a missing one).
  * The address must be https on a site in {@link #HOSTS}: the list is ours and signed, and this keeps a mistake in it
- * from sending players anywhere else. A notice is remembered by its id, so it shows once; "until" (a UTC date) keeps
+ * from sending players anywhere else. Every id shown is remembered (NoticeMemory), so a notice shows once, also when others came in between; "until" (a UTC date) keeps
  * an old one from greeting someone who installs months later.
  *
  * It waits for a quiet moment like the update prompt (MainActivity.maybeNotice): never over a game, the opening, the
@@ -77,7 +76,7 @@ final class Notice {
     static Notice due(Context c) {
         Packs.Index ix = Packs.index;
         Notice n = ix == null ? null : ix.notice;
-        if (n == null || n.id.equals(Prefs.get(c).getString(Prefs.NOTICE_SEEN, ""))) return null;
+        if (n == null || NoticeMemory.seen(Prefs.get(c).getString(Prefs.NOTICE_SEEN, ""), n.id)) return null;
         if (!n.until.isEmpty()) {
             java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US);
             f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
@@ -87,41 +86,18 @@ final class Notice {
     }
 
     static void show(final MainActivity a, final Notice n) {
-        Prefs.get(a).edit().putString(Prefs.NOTICE_SEEN, n.id).apply();
+        Prefs.get(a).edit().putString(Prefs.NOTICE_SEEN, NoticeMemory.with(Prefs.get(a).getString(Prefs.NOTICE_SEEN, ""), n.id)).apply();
         Journal.note("notice", "shown " + n.id);
-        final LinearLayout p = Kit.column(a.ui);
-        p.setBackground(new Plate(Plate.PANEL));
-        p.setPadding(Ui.dp(24), Ui.dp(10), Ui.dp(24), Ui.dp(20));
-        p.setClipChildren(false); p.setClipToPadding(false);
-        final UpdatePrompt.Breach art = new UpdatePrompt.Breach(a.ui);
-        Kit.add(p, art, -1, Ui.dp(96), 0);
-        if (!n.eyebrow.isEmpty()) {
-            TextView eyebrow = Ui.eyebrow(a.ui, n.eyebrow, Ui.ACCENT_TEXT);
-            eyebrow.setGravity(Gravity.CENTER_HORIZONTAL);
-            Kit.add(p, eyebrow, -1, -2, 4);
-        }
-        TextView title = Ui.display(a.ui, n.title, Ui.locust ? 22 : 24, Ui.TEXT);
-        title.setGravity(Gravity.CENTER_HORIZONTAL);
-        Kit.add(p, title, -1, -2, 6);
+        final NewsPanel box = new NewsPanel(a, n.eyebrow, n.title, null);
         if (!n.text.isEmpty()) {
             TextView body = Ui.text(a.ui, n.text, 15f, Ui.SECOND);
             body.setGravity(Gravity.CENTER_HORIZONTAL);
-            Kit.add(p, body, -1, -2, 10);
+            Kit.add(box.words, body, -1, -2, 0);
         }
-        LinearLayout buttons = new LinearLayout(a.ui);
-        buttons.setOrientation(LinearLayout.HORIZONTAL);
         View later = Kit.button(a.ui, T.t("Not now"), Plate.SECONDARY, v -> a.closeDialog());
         final View go = Kit.button(a.ui, n.button, Plate.PRIMARY, v -> { a.closeDialog(); open(a, n); });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(56), 1);
-        buttons.addView(later, lp);
-        lp = new LinearLayout.LayoutParams(0, Ui.dp(56), 1.4f);
-        lp.leftMargin = Ui.dp(10);
-        buttons.addView(go, lp);
-        Kit.add(p, buttons, -1, -2, 18);
-        a.dialog(p, go);
-        art.start();
-        // Something that settles after the notice opens (the library taking its place at a start) must not keep the cursor.
-        for (int ms : new int[]{400, 1200}) go.postDelayed(() -> { if (go.isAttachedToWindow() && !go.isFocused() && !later.isFocused()) go.requestFocus(); }, ms);
+        box.buttons(later, go);
+        box.open(go, later, go);
     }
 
     /** Opens the notice's page: a video in the YouTube app when the device has it, anything else (and any failure) in the browser. */

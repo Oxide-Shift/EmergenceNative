@@ -1,0 +1,32 @@
+name: An idea
+description: Something you'd like Emergence Native to do.
+labels: ["enhancement", "needs a look"]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: What would you like to be able to do?
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you manage today, if at all?
+  - type: dropdown
+    id: where
+    attributes:
+      label: What is it about?
+      multiple: true
+      options:
+        - The launcher
+        - Gears of War
+        - Gears of War 2
+        - Gears of War 3
+        - "Gears of War: Judgment"
+        - Controls
+        - Picture and speed
+        - Something else
+  - type: input
+    id: device
+    attributes:
+      label: Your device, if it matters

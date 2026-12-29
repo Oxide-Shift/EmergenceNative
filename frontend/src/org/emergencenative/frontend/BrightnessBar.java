@@ -120,11 +120,13 @@ final class BrightnessBar extends View {
         return Math.max(1f / max, 1f / 15f) + 0.001f;
     }
 
-    private float barLeft() { return barLeft(text); }
+    private float barLeft() { return barLeft(getContext()); }
 
     /** All the overlay's bars (and GyroBar's) start their segments at the same place, after the longest word, so they line up. */
-    static float barLeft(Paint text) {
-        float word = Math.max(Math.max(text.measureText(T.t("Brightness")), text.measureText(T.t("Volume"))), text.measureText(T.t("Gyro aim")));
+    static float barLeft(android.content.Context c) {
+        Paint text = new Paint();
+        text.setTypeface(Ui.MEDIUM); text.setTextSize(Ui.dpf(15));
+        float word = Math.max(Math.max(text.measureText(T.t("Brightness")), text.measureText(T.t("Volume"))), Math.min(Ui.dpf(96), text.measureText(T.t("Gyro aim"))));   // a long one (Russian) fits itself: RowLabel
         return Ui.dpf(16) + Ui.dpf(26) + Ui.dpf(12) + word + Ui.dpf(20);
     }
 

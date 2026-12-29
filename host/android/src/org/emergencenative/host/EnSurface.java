@@ -23,12 +23,14 @@ final class EnSurface extends SDLSurface {
     private static final String TAG = "EmergenceHost";
     private final File graphicsLibrary;
     private final int frameRate;
+    private final ScreenRate screenRate;
     private boolean bound, unavailable;
 
-    EnSurface(Context context, File graphicsLibrary, int frameRate) {
+    EnSurface(Context context, File graphicsLibrary, int frameRate, ScreenRate screenRate) {
         super(context);
         this.graphicsLibrary = graphicsLibrary;
         this.frameRate = frameRate;
+        this.screenRate = screenRate;
     }
 
     private static native void nativeSurfaceLost();
@@ -89,6 +91,36 @@ final class EnSurface extends SDLSurface {
                 + (System.currentTimeMillis() - start) + " ms");
     }
 
+    // SDK patch 0338: the newest frame times in microseconds, newest last; the answer is the count of all frames so far.
+    // nativeFrameTimes: every picture the game finished. nativeShownTimes: every new one handed to the screen.
+    private static native long nativeFrameTimes(int[] out);
+    private static native long nativeShownTimes(int[] out);
+
+    private static volatile boolean opened, timesUnavailable, shownUnavailable;
+
+    /** Fills out and gives the count of frames so far; -1 when this runtime cannot tell (or not yet). */
+    static long frameTimes(int[] out) {
+        if (!opened || timesUnavailable) return -1;
+        try {
+            return nativeFrameTimes(out);
+        } catch (UnsatisfiedLinkError e) {
+            timesUnavailable = true;
+            Log.i(TAG, "this runtime has no live frame times");
+            return -1;
+        }
+    }
+
+    /** The same for the pictures that went to the screen. */
+    static long shownTimes(int[] out) {
+        if (!opened || shownUnavailable) return -1;
+        try {
+            return nativeShownTimes(out);
+        } catch (UnsatisfiedLinkError e) {
+            shownUnavailable = true;
+            return -1;
+        }
+    }
+
     private boolean bind() {
         if (bound || unavailable) return bound;
         if (graphicsLibrary == null || !graphicsLibrary.isFile()) {
@@ -100,6 +132,7 @@ final class EnSurface extends SDLSurface {
             // functions visible to this class.
             System.load(graphicsLibrary.getAbsolutePath());
             bound = true;
+            opened = true;
         } catch (UnsatisfiedLinkError e) {
             unavailable = true;
             Log.w(TAG, "surface hand-over not available: " + e.getMessage());
@@ -134,6 +167,7 @@ final class EnSurface extends SDLSurface {
                 Log.w(TAG, "frame rate hint unavailable: " + e.getMessage());
             }
         }
+        if (screenRate != null) screenRate.surface(holder.getSurface());
         if (bind()) {
             try {
                 nativeSurfaceReady(holder.getSurface());

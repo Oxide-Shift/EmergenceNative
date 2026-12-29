@@ -43,6 +43,8 @@ final class Prefs {
     static final String GAME_STARTS = "gameStarts";
     /** The language games are started in when their copy has it: a tag from Games.LANGUAGES. */
     static final String GAME_LANGUAGE = "gameLanguage";
+    /** Which Spanish the games use when a disc has both: "latin" or "spain"; absent until the player picks one. See Spanish. */
+    static final String SPANISH = "spanish";
     /** When the player last chose End session in the panel over a game (wall clock, ms). */
     static final String SESSION_ENDED = "sessionEnded";
     static final String REDUCE_MOTION = "reduceMotion";
@@ -59,7 +61,7 @@ final class Prefs {
     static final String PERF_NOTICE = "perfNotice";
     /** The launcher version whose "updated" note the player has seen (or that they started on: see WhatsNew). */
     static final String NEWS_SEEN = "newsSeen";
-    /** The id of the last notice from the update list that was shown (Notice). */
+    /** The ids of the notices from the update list that were shown (NoticeMemory). */
     static final String NOTICE_SEEN = "noticeSeen";
     /** Menu music on or off; on unless the player says otherwise. */
     static final String MENU_MUSIC = "menuMusic";
@@ -94,8 +96,6 @@ final class Prefs {
     /** Graphics quality for every game: "auto" (picked for the device), "low", "medium" or "high". See Graphics. */
     static final String GRAPHICS = "graphics";
 
-    /** Gears of War 2 drawn at 70% and scaled up: faster in heavy scenes, softer picture. Off unless the player chooses it. */
-    static final String GOW2_FAST = "gow2Fast";
     /** The graphics driver games draw through: auto, emergence, device or custom (see Drivers). */
     static final String DRIVER = "driver";
     /** The games' own motion blur in cutscenes (never in play). Off unless the player turns it on (owner, 2026-12-04). */
@@ -116,6 +116,12 @@ final class Prefs {
     static final String SPLIT_PADS = "splitPads";
     /** The quick keys' buttons, as QuickBinds writes them; absent: the standard ones. Not backed up: another device has other buttons. */
     static final String QUICK_KEYS = "quickKeys";
+    /** The player's own buttons in a game (ButtonsPage; host PadMap). Absent: every button as the game expects it. */
+    static final String PAD_MAP = "padMap";
+    /** The performance overlay in a game: 0 off, 1 the frame rate, 2 lite, 3 the full panel (host PerfHud, PerfBar). */
+    static final String PERF_HUD = "perfHud";
+    /** The feedback form (Feedback): 0 never offered, 1 put off once, 2 done. */
+    static final String FEEDBACK = "feedbackAsked";
 
     /**
      * Gyro aim (owner, 2026-12-09: detected, "defaulted to off"): "off", "aim" (while the left trigger is held) or
@@ -181,6 +187,8 @@ final class Prefs {
     static final String BACKUP_TREE = "backupTree", BACKUP_AUTO = "backupAuto", BACKUP_LAST = "backupLast";
     /** The first-run walkthrough has been seen (or skipped). */
     static final String TOUR_DONE = "tourDone";
+    /** The walkthrough was waiting for Android's update switch: if the app was restarted for it, open on that page again. */
+    static final String TOUR_GATE = "tourGate";
 
     /** Updates: where the signed list is read from (testing only; absent = the pack host this build carries) and when it was last read. */
     static final String UPDATE_INDEX = "updateIndex", UPDATE_CHECKED = "updateChecked", UPDATE_NEWEST = "updateNewest";

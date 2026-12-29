@@ -81,14 +81,21 @@ public final class OverlayActivity extends Activity {
             }
             @Override public void testUnlock() { setResult(RESULT_TEST_UNLOCK); leave(); }
             // Gyro aim tuned here goes back to the game with the result: the game applies it as it resumes.
-            @Override public boolean gyroRow() { return !preview; }
+            @Override public boolean gyroRow() { return true; }   // in the preview too, so it shows what a game shows
             @Override public void gyro(String mode, float gain) {
                 changes.putExtra("en.gyro_aim", mode).putExtra("en.gyro_gain", String.valueOf(gain));
                 setResult(RESULT_OK, changes);
             }
             // One screen only: with two, the finder is on the lower one all the while (LowerScreenView).
             @Override public boolean collectiblesRow() { return Displays.lower(OverlayActivity.this) == null; }
-            @Override public boolean touchRow() { return !preview && org.emergencenative.host.TouchConfig.screen(OverlayActivity.this); }
+            @Override public boolean touchRow() { return org.emergencenative.host.TouchConfig.screen(OverlayActivity.this); }
+            // The performance overlay stepped here goes back with the result, and is there as the game resumes.
+            @Override public boolean perfRow() { return true; }   // in the preview too: the level is the player's setting either way
+            @Override public void perf(int mode) {
+                if (preview) return;
+                changes.putExtra(org.emergencenative.host.PerfHud.EXTRA, String.valueOf(mode));
+                setResult(RESULT_OK, changes);
+            }
             @Override public boolean touchAllowed() { return in.getBooleanExtra("en.touch.allowed", true); }
             @Override public void touch(boolean edit) {
                 TouchSettings.launchExtras(OverlayActivity.this, changes);

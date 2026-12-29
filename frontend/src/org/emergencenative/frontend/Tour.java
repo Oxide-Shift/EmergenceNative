@@ -19,7 +19,7 @@ import java.util.ArrayList;
 
 /**
  * The first-run walkthrough: the real screens with everything dimmed except the one thing being talked about,
- * and a small card beside it. Nine short steps; A or a tap moves on, B goes back, Skip leaves at any point.
+ * and a small card beside it. Ten short steps; A or a tap moves on, B goes back, Skip leaves at any point.
  * It walks through the launcher itself (it changes section when a step is about another section), so what the
  * player is shown is where the thing really is.
  *
@@ -40,6 +40,9 @@ final class Tour extends FrameLayout implements ViewTreeObserver.OnGlobalLayoutL
         java.util.function.Supplier<String> live;
         Step live(java.util.function.Supplier<String> words) { this.live = words; return this; }
         String text() { String t = live == null ? null : live.get(); return t == null ? body : t; }
+        /** Shown only while this holds; asked again until the player has reached it (see Tour.sift). */
+        java.util.function.BooleanSupplier when;
+        Step when(java.util.function.BooleanSupplier w) { this.when = w; return this; }
         Step at(int tab) { this.tab = tab; return this; }
         Step light(String tag) { this.tag = tag; return this; }
         Step light(View... views) { this.views = views; return this; }
@@ -127,6 +130,38 @@ final class Tour extends FrameLayout implements ViewTreeObserver.OnGlobalLayoutL
         return this;
     }
 
+    /**
+     * One screen: the same stage and deck as two screens have, one over the other, instead of a card on the dimmed
+     * library: the words on the left, the picture or the deck's centrepiece on the right, the buttons along the foot.
+     */
+    Tour solo() {
+        stage = new TourStage(getContext(), true);
+        addView(stage, Kit.fill());
+        deck = new TourDeck(getContext(), () -> go(at + 1), this::back, this::finish, this::act, stage);
+        deck.onChange = this::change;
+        addView(deck, Kit.fill());
+        shade.setVisibility(GONE);
+        card.setVisibility(GONE);
+        return this;
+    }
+
+    private final android.graphics.Rect cleared = new android.graphics.Rect();
+    /** One screen: the stage fills it all, its words and buttons stay off system bars and the camera cutout. */
+    private void clear() {
+        android.view.WindowInsets in = getRootWindowInsets();
+        if (stage == null || stage.getParent() != this || in == null) return;
+        android.graphics.Insets i = in.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+        int[] me = new int[2];
+        getLocationInWindow(me);
+        int w = getRootView().getWidth(), h = getRootView().getHeight();
+        android.graphics.Rect r = new android.graphics.Rect(Math.max(0, i.left - me[0]), Math.max(0, i.top - me[1]),
+                Math.max(0, i.right - (w - me[0] - getWidth())), Math.max(0, i.bottom - (h - me[1] - getHeight())));
+        if (r.equals(cleared)) return;
+        cleared.set(r);
+        stage.clear(r.left, r.top, r.right, r.bottom);
+        deck.clear(r.left, r.top, r.right, r.bottom);
+    }
+
     /** Whether the lower screen is the deck (two screens), where nothing takes the cursor. */
     boolean decked() { return deck != null; }
 
@@ -168,7 +203,7 @@ final class Tour extends FrameLayout implements ViewTreeObserver.OnGlobalLayoutL
 
     private final MainActivity a;
     private final ViewGroup world;
-    private final ArrayList<Step> steps = new ArrayList<>();
+    private final ArrayList<Step> steps = new ArrayList<>(), all = new ArrayList<>();   // shown now; every one there is
     private final Runnable done;
     private final Shade shade;
     private final LinearLayout card;
@@ -257,7 +292,18 @@ final class Tour extends FrameLayout implements ViewTreeObserver.OnGlobalLayoutL
         addView(card, new LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
     }
 
-    Tour add(Step s) { steps.add(s); return this; }
+    Tour add(Step s) { all.add(s); return this; }
+
+    /**
+     * Which steps there are, as things stand: everything up to the one on screen stays as it was (Back finds what was
+     * seen), and what is still ahead is asked whether it has something to say.
+     */
+    private void sift() {
+        Step here = current();
+        int from = here == null ? 0 : all.indexOf(here) + 1;
+        while (steps.size() > at + 1) steps.remove(steps.size() - 1);
+        for (int i = from; i < all.size(); i++) if (all.get(i).when == null || all.get(i).when.getAsBoolean()) steps.add(all.get(i));
+    }
 
     /**
      * A first start: up from the very first frame (no fade over a library the player has not seen yet), and at the
@@ -276,7 +322,7 @@ final class Tour extends FrameLayout implements ViewTreeObserver.OnGlobalLayoutL
     @Override protected void onDetachedFromWindow() {
         getViewTreeObserver().removeOnGlobalLayoutListener(this);
         if (move != null) move.cancel();
-        if (stage != null && stage.getParent() != null) ((ViewGroup) stage.getParent()).removeView(stage);   // however it ended
+        if (stage != null && stage.getParent() != null && stage.getParent() != this) ((ViewGroup) stage.getParent()).removeView(stage);   // however it ended
         super.onDetachedFromWindow();
     }
 
@@ -289,10 +335,17 @@ final class Tour extends FrameLayout implements ViewTreeObserver.OnGlobalLayoutL
     /** A pressed before the cursor is anywhere: that means Next. */
     void advance() { go(at + 1); }
 
+    /** On the last page (the release check stops there). */
+    boolean last() { return at >= steps.size() - 1; }
+
     /** B on a controller, or the system Back: one step back; from the first step it does nothing. */
     void back() { if (at > 0) go(at - 1); }
 
+    /** Straight to a step further on (the walkthrough was interrupted there). */
+    void jump(Step s) { sift(); int i = steps.indexOf(s); if (i > at) go(i); }
+
     private void go(int index) {
+        if (index > at) sift();
         if (index >= steps.size()) { finish(); return; }
         if (index < 0) return;
         boolean first = at < 0;
@@ -327,6 +380,7 @@ final class Tour extends FrameLayout implements ViewTreeObserver.OnGlobalLayoutL
         if (deck != null) deck.show(index, steps.size(), s, isDone(s));
         prev.setVisibility(index == 0 ? INVISIBLE : VISIBLE);
         next.setText(index == steps.size() - 1 ? T.t("Move out") : T.t("Next"));   // the answer to "Control, this is Delta."
+        row.post(() -> { if (row.getWidth() > 0) Kit.fitRow(row, row.getWidth()); });   // a small square screen
         if (!Ui.still() && !first && deck == null) { card.setAlpha(0.2f); card.animate().alpha(1f).setDuration(220).setUpdateListener(v -> invalidate()).start(); }
         // The section's own entrance has to finish before its views are where they will stay.
         final int mine = index;
@@ -365,6 +419,10 @@ final class Tour extends FrameLayout implements ViewTreeObserver.OnGlobalLayoutL
     boolean reached(Step s) { int i = steps.indexOf(s); return i >= 0 && i <= at; }
 
     void recheck() {
+        if (at >= 0) {   // what was just done can change the step's words (where the games go, a permission given)
+            Step s = steps.get(at);
+            if (s.live != null) { if (stage != null) stage.words(s); else body.setText(s.text()); }
+        }
         actionState();
         if (deck != null && at >= 0) deck.show(at, steps.size(), steps.get(at), isDone(steps.get(at)));
     }
@@ -376,12 +434,12 @@ final class Tour extends FrameLayout implements ViewTreeObserver.OnGlobalLayoutL
         if (cold && !Ui.still()) {
             done.run();   // the opening goes up over this; it is taken away underneath once the black is there
             postDelayed(() -> {
-                if (stage != null) stage.leave();
+                if (stage != null && stage.getParent() != this) stage.leave();
                 if (getParent() != null) ((ViewGroup) getParent()).removeView(this);
             }, 900);
             return;
         }
-        if (stage != null) stage.leave();
+        if (stage != null && stage.getParent() != this) stage.leave();
         animate().alpha(0f).setDuration(Ui.ms(220)).setUpdateListener(v -> invalidate()).withEndAction(() -> { ((ViewGroup) getParent()).removeView(this); done.run(); }).start();
     }
 
@@ -396,7 +454,7 @@ final class Tour extends FrameLayout implements ViewTreeObserver.OnGlobalLayoutL
     }
 
     private void place(boolean arrive) {
-        if (deck != null) return;   // the deck covers the lower screen: nothing to light
+        if (deck != null) { clear(); return; }   // the deck covers the lower screen: nothing to light
         Step s = steps.get(at);
         ArrayList<View> targets = new ArrayList<>();
         if (s.tag != null) collect(world, s.tag, targets);

@@ -424,6 +424,22 @@ NOTICE_HOSTS = ("www.youtube.com", "youtube.com", "youtu.be", "oxideshift.com", 
 NOTICE_LANGS = ("en", "es", "pt", "fr", "pl", "ru", "ko", "zh")
 
 
+NEWS_MOST = 320
+
+
+def launcher_news(text):
+    """The words of the "update is out" box, as fields of the index's launcher entry (owner, 2026-12-28: one template,
+    never changed, nothing may run off a one-screen device).
+
+    "news" is for launchers from code 44 on, whose box scrolls (NewsPanel.java). "notes" is what older ones read:
+    their box is fixed and an Odin 3 (480 dp high) has no room in it for any words, so it stays empty for good.
+    """
+    text = " ".join(text.split())
+    if len(text) > NEWS_MOST:
+        raise SystemExit(f"--launcher-notes: {len(text)} characters, the update box takes {NEWS_MOST}. Two or three short sentences.")
+    return {"notes": "", "news": text}
+
+
 def check_notice(n):
     """A notice for the index, or SystemExit saying what the launcher would refuse (the same rules as Notice.from)."""
     def bad(why):
@@ -611,7 +627,7 @@ def main():
         if not m:
             raise SystemExit("frontend/AndroidManifest.xml has no versionCode/versionName")
         index["launcher"] = {"version": m.group(2), "versionCode": int(m.group(1)), "size": launcher.stat().st_size,
-                             "sha256": sha256(launcher), "url": args.launcher_url, "notes": args.launcher_notes}
+                             "sha256": sha256(launcher), "url": args.launcher_url, **launcher_news(args.launcher_notes)}
         print(f"launcher {m.group(2)} (code {m.group(1)}): {launcher.stat().st_size:,} bytes -> {args.launcher_url}")
     # Other people's drivers and our Hollow, offered in the launcher's driver list: the catalog goes into the
     # signed index whole, every field of every entry (recommended, ours, experimental among them), so what the

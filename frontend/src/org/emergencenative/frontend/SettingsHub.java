@@ -100,7 +100,7 @@ final class SettingsHub {
                     a.dual || Screens.secondDisplay(a) ? (sp.getBoolean(Prefs.LOWER_BLACK, false) ? T.t("Lower screen goes black") : T.t("Lower screen dims")) : String.format(T.t("Quick keys on %s"), QuickKeysPage.name(QuickKeysPage.binds(a).get(org.emergencenative.host.QuickBinds.HOLD)))};
             case PLAYER: {
                 String who = Prefs.cleanName(sp.getString(Prefs.PLAYER_NAME, ""));
-                return new String[]{(who.isEmpty() ? T.t("No name yet") : who) + "  ·  " + Games.languageName(T.chosen(a)), T.t("Sharing: ") + sharing(sp).toLowerCase(Locale.ROOT)};
+                return new String[]{(who.isEmpty() ? T.t("No name yet") : who) + "  ·  " + Games.languageLabel(a), T.t("Sharing: ") + sharing(sp).toLowerCase(Locale.ROOT)};
             }
             case HELP: {
                 int waiting = Packs.waiting(a);
@@ -128,7 +128,7 @@ final class SettingsHub {
             case PLAYING: return new String[][]{null, {""}};
             case PLAYER: {
                 String who = Prefs.cleanName(sp.getString(Prefs.PLAYER_NAME, ""));
-                return new String[][]{{who.isEmpty() ? Games.languageName(T.chosen(a)) : who}, {""}};
+                return new String[][]{{who.isEmpty() ? Games.languageLabel(a) : who}, {""}};
             }
             // whether updates wait is what this plate is read for: "Fix or report" gives way first
             case HELP: return new String[][]{{""}, null};
@@ -178,6 +178,8 @@ final class SettingsHub {
                     r.add(new String[]{T.t("Lower screen"), sp.getBoolean(Prefs.LOWER_BLACK, false) ? T.t("Black") : T.t("Dims"), ""});
                     r.add(new String[]{T.t("Session controls"), sp.getBoolean(Prefs.LOWER_ALWAYS_CONTROLS, false) ? T.t("Always") : T.t("On touch"), ""});
                 }
+                int perf = PerfBar.level(a);
+                if (perf > 0) r.add(new String[]{T.t("Performance overlay"), PerfBar.name(perf), ""});
                 r.add(new String[]{T.t("Quick keys"), QuickKeysPage.name(QuickKeysPage.binds(a).get(org.emergencenative.host.QuickBinds.HOLD)), T.t("hold")});
                 return r.toArray(new String[0][]);
             }
@@ -185,7 +187,7 @@ final class SettingsHub {
                 String who = Prefs.cleanName(sp.getString(Prefs.PLAYER_NAME, ""));
                 return new String[][]{
                         {T.t("Player name"), who.isEmpty() ? T.t("Not set") : who, ""},
-                        {T.t("Language"), Games.languageName(T.chosen(a)), ""},
+                        {T.t("Language"), Games.languageLabel(a), ""},
                         {T.t("Sharing"), sharing(sp), ""}};
             }
             default: {
@@ -719,6 +721,8 @@ final class SettingsHub {
 
     /** Which pages have their rarely needed rows unfolded, for as long as the app runs. */
     private static final java.util.HashSet<String> UNFOLDED = new java.util.HashSet<>();
+    /** Preview aid: the performance overlay's level to show on the In game page the next time it is built; 0 for the setting. */
+    static int previewHud;
 
     static final class Page extends Screens.Screen {
         private final String id;
@@ -735,7 +739,31 @@ final class SettingsHub {
             if (first == null && v.isFocusable()) first = v;
         }
 
-        private void toggle(String title, String sub, String pref, boolean def, Runnable changed) {
+        /**
+     * The performance overlay: the choice, and under it the overlay itself with made-up readings, moving as it does
+     * in a game, so the player sees what each choice looks like before starting one.
+     */
+    private void perfRow(SharedPreferences sp) {
+        // Preview aid (--es screen ingame --es hud 1..3): that level's preview, in view, without touching the setting.
+        final int forced = previewHud;   // stays for as long as the app runs: the page is built more than once
+        int mode = forced > 0 ? forced : PerfBar.level(a);
+        add(Kit.choice(a.ui, T.t("Performance overlay"), T.t("The frame rate in the top left corner of the game. Lite adds a trace, the frame time, the graphics chip's load and clock, and the temperature, in one line. Full view is a panel with a small moving graph for each reading, and can cost a little speed. Also in the overlay during play"),
+                new String[]{T.t("Off"), T.t("Frame rate"), T.t("Lite"), T.t("Full view")}, mode,
+                i -> { sp.edit().putInt(Prefs.PERF_HUD, i).apply(); a.refresh(); }));
+        if (mode == 0) return;
+        android.widget.FrameLayout stage = new android.widget.FrameLayout(a.ui);
+        stage.setBackgroundColor(0xFF0B0808);
+        stage.setPadding(Ui.dp(12), Ui.dp(12), Ui.dp(12), Ui.dp(12));
+        org.emergencenative.host.PerfHud hud = new org.emergencenative.host.PerfHud(a.ui, a.selected == null ? 30 : FrameRates.chosen(a, a.selected.id));
+        stage.addView(hud, new android.widget.FrameLayout.LayoutParams(-2, -2));
+        hud.setMode(mode);
+        if (!Ui.still()) hud.demo(); else hud.demoStill();
+        stage.setContentDescription(T.t("Performance overlay"));
+        Kit.add(col, stage, -1, -2, 4);
+        if (forced > 0) stage.postDelayed(() -> stage.requestRectangleOnScreen(new android.graphics.Rect(0, -Ui.dp(150), stage.getWidth(), stage.getHeight() + Ui.dp(24)), true), 900);
+    }
+
+    private void toggle(String title, String sub, String pref, boolean def, Runnable changed) {
             add(Kit.toggle(a.ui, title, sub, pref, def, () -> { if (changed != null) changed.run(); a.settingsFocus(id); }));
         }
 
@@ -771,7 +799,6 @@ final class SettingsHub {
                     if (frameGame != null && org.emergencenative.host.FrameRate.requested(frameGame.id, "40") == 40)
                         add(Kit.row(a.ui, null, frameGame.title + " · " + T.t("Frame rate"), T.t("Chosen on each game's Details page, under Game settings"),
                                 FrameRates.chosen(a, frameGame.id) + " fps", v -> a.go(new Screens.GameOptions(a, frameGame))));
-                    rare.add(Kit.toggle(a.ui, T.t("Gears of War 2: faster picture"), T.t("Draws at about 70% and scales up: smoother in the heaviest scenes, a softer picture. Used from the next start"), Prefs.GOW2_FAST, false, null));
                     rare.add(Kit.row(a.ui, null, T.t("Clear shader cache"), T.t("For every game: the next start of each prepares its shaders again"), null, v -> Screens.clearShadersDialog(a, null)));
                     break;
                 }
@@ -831,14 +858,16 @@ final class SettingsHub {
                                     i -> { sp.edit().putString(Prefs.GYRO_SENS, sens[i]).remove(Prefs.GYRO_LEVEL).apply(); a.refresh(); }));
                         }
                     }
-                    rare.add(Kit.toggle(a.ui, T.t("Split-screen with a second controller"), T.t("Each controller is its own player. Off: every controller plays as player 1. Used from the next start"),
+                    rare.add(Kit.toggle(a.ui, T.t("Split-screen with a second controller"), T.t("Co-op and local Versus in Gears of War 1. Connect both controllers, then start the game. Turn it off to play alone"),
                             Prefs.SPLIT_PADS, false, null));
                     if (second) {
                         add(Kit.choice(a.ui, T.t("Lower screen"), T.t("What the second screen does during a game"), new String[]{T.t("Dims"), T.t("Goes black")},
                                 sp.getBoolean(Prefs.LOWER_BLACK, false) ? 1 : 0, i -> { sp.edit().putBoolean(Prefs.LOWER_BLACK, i == 1).apply(); a.refresh(); }));
                         toggle(T.t("Always show session controls"), T.t("Keep Return, Controller and End session visible"), Prefs.LOWER_ALWAYS_CONTROLS, false, null);
                     }
+                    add(Kit.row(a.ui, null, T.t("Buttons"), ButtonsPage.line(a), null, v -> a.go(new ButtonsPage(a))));
                     add(Kit.row(a.ui, null, T.t("Quick keys"), QuickKeysPage.line(a), null, v -> a.go(new QuickKeysPage(a))));
+                    perfRow(sp);
                     rare.add(Kit.row(a.ui, null, T.t("Preview the in-game overlay"), T.t("Swings in over a game on the Home button or Back"), null, v -> Screens.previewOverlay(a, a.selected)));
                     rare.add(Kit.row(a.ui, null, T.t("Preview an achievement unlock"), T.t("The card and its sound, as they appear when you earn one"), null, v -> a.previewUnlock()));
                     rare.add(Kit.row(a.ui, null, T.t("Preview an install"), T.t("A pretend install. Nothing is read or copied"), null, v -> a.previewInstall(a.selected)));
@@ -849,7 +878,7 @@ final class SettingsHub {
                     final String who = Prefs.cleanName(sp.getString(Prefs.PLAYER_NAME, ""));
                     add(Kit.row(a.ui, Art.PERSON, T.t("Player name"), T.t("Your name in every game's profile and menus"), who.isEmpty() ? T.t("Not set") : who, v -> a.askName()));
                     View lang = Kit.row(a.ui, null, T.t("Language"), T.t("Emergence Native, and the text in every game that has this language"),
-                            Games.languageName(T.chosen(a)), v -> Screens.languageDialog(a));
+                            Games.languageLabel(a), v -> Screens.languageDialog(a));
                     lang.setTag("tour:language");
                     add(lang);
                     boolean count = sp.getBoolean(Prefs.USAGE_COUNT, true), perf = sp.getBoolean(Prefs.PERF_REPORTS, true);
@@ -866,6 +895,7 @@ final class SettingsHub {
                 default: {
                     int waiting = Packs.waiting(a);
                     add(Kit.row(a.ui, null, T.t("Troubleshoot"), T.t("Broken picture, a game closing, slow play: pick one and get a fix"), null, v -> a.go(new FixPage(a))));
+                    add(Kit.row(a.ui, null, T.t("Rate and share ideas"), T.t("Three quick ratings and what you would want next"), null, v -> Feedback.open(a, false)));
                     add(Kit.row(a.ui, null, T.t("Report a problem"), T.t("Tell us what went wrong. Your note goes with the logs and device details we need to fix it"), null, v -> PlayerReport.open(a, a.selected.id)));
                     View upd = Kit.row(a.ui, null, T.t("Updates"), T.t("Updates for Emergence Native, game code, the engine and the graphics driver"),
                             waiting == 0 ? T.t("Up to date") : waiting + " " + T.t("ready"), v -> a.go(new UpdatesScreen(a)));
@@ -882,7 +912,8 @@ final class SettingsHub {
                             v -> Screens.info(a, T.t("Licences and credits"), T.t("Emergence Native is free software under the GNU General Public License v3. It is built on the rexglue static recompilation SDK and Mesa's Turnip driver. It is an independent project and is not affiliated with or endorsed by the games' publisher. No game files are included."))));
                 }
             }
-            if (!rare.isEmpty()) {
+            if (rare.size() == 1) Kit.add(col, rare.get(0), -1, -2, 7);   // nothing to fold away
+            else if (!rare.isEmpty()) {
                 final boolean open = UNFOLDED.contains(id);
                 TextView fold = Ui.medium(a.ui, (open ? T.t("Hide the rarely needed settings") : rare.size() + " " + T.t("rarely needed settings")) + (open ? "" : "  ›"), 14.5f, Ui.MUTED);
                 fold.setBackground(new Plate(Plate.GHOST));

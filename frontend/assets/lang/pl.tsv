@@ -896,6 +896,8 @@ working out the time...	obliczanie czasu...
  of 4 ready	 z 4 gotowe
 All four games are ready	Wszystkie cztery gry są gotowe
 Pick one on the library and play.	Wybierz jedną w bibliotece i graj.
+Your games are copied and checked, so you can delete the original disc files (.iso) to free up space. Keep a backup somewhere in case you ever want to reinstall.	Twoje gry są skopiowane i sprawdzone, więc możesz usunąć oryginalne pliki płyt (.iso), aby zwolnić miejsce. Zachowaj gdzieś kopię na wypadek ponownej instalacji.
+This game is copied and checked, so you can delete its original disc file (.iso) to free up space. Keep a backup somewhere in case you ever want to reinstall.	Ta gra jest skopiowana i sprawdzona, więc możesz usunąć jej oryginalny plik płyty (.iso), aby zwolnić miejsce. Zachowaj gdzieś kopię na wypadek ponownej instalacji.
  of 4 games ready	 z 4 gier gotowe
 Set the rest up from their cards whenever you like.	Pozostałe skonfiguruj z ich kart, kiedy zechcesz.
 Getting ready...	Przygotowywanie...
@@ -1151,8 +1153,6 @@ Picture broken, or a game closes? Try another	Zepsuty obraz albo gra się zamyka
 Cinematic motion blur	Filmowe rozmycie ruchu
 The games' own blur in cutscenes, never while you play. Used from the next start	Własne rozmycie gier w przerywnikach, nigdy podczas rozgrywki. Używane od następnego uruchomienia
 For screens wider or taller than the games' 16:9. Fit shows the whole picture with bars, Zoom fills more and trims the edges, Stretch fills the screen. Used from the next start	Dla ekranów szerszych lub wyższych niż 16:9, w którym działają gry. Dopasowanie pokazuje cały obraz z pasami, Powiększenie wypełnia więcej i przycina krawędzie, Rozciągnięcie wypełnia ekran. Używane od następnego uruchomienia
-Gears of War 2: faster picture	Gears of War 2: szybszy obraz
-Draws at about 70% and scales up: smoother in the heaviest scenes, a softer picture. Used from the next start	Rysuje w około 70% i skaluje w górę: płynniej w najcięższych scenach, obraz jest bardziej miękki. Używane od następnego uruchomienia
 Full: embers, dust and film grain. Simple: fewer of them. Still: no motion at all	Pełne: iskry, pył i ziarno filmowe. Proste: mniej tego wszystkiego. Statyczne: bez żadnego ruchu
 How smoothly the menus move. Lower is easier on the battery	Płynność ruchu menu. Niższa wartość oszczędza baterię
 Overlay side	Strona panelu
@@ -1161,7 +1161,7 @@ Turn the device to aim, on top of the right stick. While aiming: only while you 
 Gyro sensitivity	Czułość żyroskopu
 How far the camera turns for each turn of the device	Jak bardzo kamera obraca się przy każdym obrocie urządzenia
 Split-screen with a second controller	Podzielony ekran z drugim kontrolerem
-Each controller is its own player. Off: every controller plays as player 1. Used from the next start	Każdy kontroler to osobny gracz. Wył.: wszystkie kontrolery grają jako gracz 1. Używane od następnego uruchomienia
+Co-op and local Versus in Gears of War 1. Connect both controllers, then start the game. Turn it off to play alone	Kooperacja i lokalny tryb Versus w Gears of War 1. Podłącz oba kontrolery, a potem uruchom grę. Wyłącz, aby grać samemu
 What the second screen does during a game	Co robi drugi ekran podczas gry
 Goes black	Robi się czarny
 Hold Select in a game: right stick for brightness, bumpers for volume	Przytrzymaj Select w grze: prawy drążek zmienia jasność, bumpery głośność
@@ -1392,6 +1392,7 @@ Japan	Japonia
 Europe	Europa
 Germany	Niemcy
 Italy	Włochy
+Americas	Ameryki
 Spain	Hiszpania
 USA	USA
 Australia	Australia
@@ -1490,3 +1491,86 @@ That is the hold button. Choose another hold button first.	To jest przycisk przy
 %s was in use, so %s is now %s.	%s było już zajęte, więc %s to teraz %s.
 Left paddle	Lewa łopatka
 Right paddle	Prawa łopatka
+Add only the games you want, in any order. The rest can come later.\n\nEach game needs two things you provide yourself:	Dodaj tylko te gry, które chcesz, w dowolnej kolejności. Reszta może poczekać.\n\nKażda gra potrzebuje dwóch rzeczy, które zapewniasz samodzielnie:
+Games we found install by themselves, one after another, while you carry on. Anything else: press the game's main button on its card and choose your files.\n\nNo title update yet? Install the game now and add it later; the game tells you which one it needs.	Znalezione gry instalują się same, jedna po drugiej, a ty możesz iść dalej. W pozostałych przypadkach naciśnij główny przycisk gry na jej karcie i wskaż własne pliki.\n\nNie masz jeszcze aktualizacji gry? Zainstaluj grę teraz i dodaj ją później; gra podpowie, której potrzebuje.
+Play right on the screen. A stick appears under each thumb: left to move, right to look. In menus, swipe to move and tap to choose. Connect a controller and it takes over.\n\nThe first tag on the top edge opens the session panel.	Graj bezpośrednio na ekranie. Pod każdym kciukiem pojawia się drążek: lewy do ruchu, prawy do rozglądania. W menu przesuń, aby się poruszać, i stuknij, aby wybrać. Gdy podłączysz kontroler, to on przejmie sterowanie.\n\nPierwsza zakładka przy górnej krawędzi otwiera panel sesji.
+While you play, touch the lower screen to see your controls.	Podczas gry dotknij dolnego ekranu, żeby zobaczyć sterowanie.
+For brightness, Android asks once: switch it on for Emergence Native, then come back.	O jasność Android zapyta tylko raz: włącz uprawnienie dla Emergence Native i wróć tutaj.
+Only in Emergence Native: bot teammates in Horde. Gears of War 2 and 3 can fill your squad to five with the games' own bots, fighting on your team.\n\nSwitch it on here, or any time on a game's Details page.	Tylko w Emergence Native: boty w drużynie w Hordzie. Gears of War 2 i 3 mogą uzupełnić drużynę do pięciu osób botami z samych gier, walczącymi po twojej stronie.\n\nWłącz to tutaj albo w dowolnej chwili na stronie Szczegóły gry.
+Emergence Native is a work in progress. Fixes arrive as updates, and the app offers them by itself.\n\nAfter you play, a short performance summary goes to the project: frame rates, slow moments, missing shaders, the map you were on and your device's chip. No account, no saves, no names. It shows us what to fix on devices we don't own.\n\nTurn it off any time in Settings, under Player.	Emergence Native wciąż powstaje. Poprawki przychodzą jako aktualizacje, a aplikacja sama je proponuje.\n\nPo grze do projektu trafia krótkie podsumowanie wydajności: liczba klatek, spowolnienia, brakujące shadery, mapa, na której grasz, i układ twojego urządzenia. Bez konta, bez zapisów, bez nazw. Dzięki temu wiemy, co poprawić na urządzeniach, których nie mamy.\n\nMożesz to wyłączyć w każdej chwili w Ustawieniach, w sekcji Gracz.
+Squad's ready to move. Choose a game to set up or play. Its Details page has the rest: frame rate, graphics and extra content.\n\nReplay this from Settings > Help > Quick start.	Oddział gotowy. Wybierz grę, którą chcesz zainstalować lub uruchomić. Resztę znajdziesz na jej stronie Szczegóły: liczbę klatek, grafikę i dodatkową zawartość.\n\nDo przewodnika wrócisz w sekcji Ustawienia > Pomoc > Szybki start.
+Move	Ruch
+Look around	Widok
+Panel	Panel
+Touch controls: the left thumb moves, the right thumb looks	Sterowanie dotykowe: lewy kciuk porusza, prawy rozgląda się
+Your games, saves and settings stay exactly where they are. Android may ask you to confirm. Emergence Native closes while it updates; then just open it again.	Twoje gry, zapisy i ustawienia zostają dokładnie tam, gdzie są. Android może poprosić o potwierdzenie. Emergence Native zamyka się na czas aktualizacji; potem po prostu otwórz go ponownie.
+Android is finishing the update. Emergence Native will close; then just open it again.	Android kończy aktualizację. Emergence Native się zamknie; potem po prostu otwórz go ponownie.
+Android asks for two permissions, once each. Switch it on and you come straight back here.\n\nFiles: finds your games, title updates and add-ons by itself, on this device and your microSD card. Your files are never changed.\n\nBrightness: lets you change it from inside a game.	Android prosi o dwa uprawnienia, o każde tylko raz. Włącz je, a od razu wrócisz tutaj.\n\nPliki: aplikacja sama znajduje twoje gry, aktualizacje i dodatki na tym urządzeniu i karcie microSD. Twoje pliki nigdy nie są zmieniane.\n\nJasność: pozwala zmieniać ją w trakcie gry.
+Rather use other keys? Change both sets in Settings > In game > Quick keys.	Wolisz inne przyciski? Oba zestawy zmienisz w sekcji Ustawienia > W grze > Skróty.
+Allow all three	Zezwól na wszystkie
+Allow the rest	Zezwól na resztę
+Android keeps three switches, each on its own page. Press once, flip each switch, and the next page opens by itself.\n\nFiles: finds your games, title updates and add-ons. Your files are never changed.\n\nBrightness: lets you change it from inside a game.\n\nUpdates: lets the app install its own new versions.	Android ma trzy przełączniki, każdy na osobnej stronie. Naciśnij raz, włącz każdy z nich, a następna strona otworzy się sama.\n\nPliki: aplikacja znajduje twoje gry, aktualizacje i dodatki. Twoje pliki nigdy nie są zmieniane.\n\nJasność: pozwala zmieniać ją w trakcie gry.\n\nAktualizacje: pozwala aplikacji instalować własne nowe wersje.
+Its achievements appear here once the game is installed	Osiągnięcia pojawią się tutaj po zainstalowaniu gry
+Its achievement list could not be read from the game's files	Nie udało się odczytać listy osiągnięć z plików gry
+Reading its achievements from the game's files...	Odczytywanie osiągnięć z plików gry...
+Put any of the games' buttons on another button, a trigger or a back paddle	Przenieś dowolny przycisk z gier na inny przycisk, spust albo tylną łopatkę
+1 button changed	Zmieniono 1 przycisk
+%d buttons changed	Zmienione przyciski: %d
+ and 	 i 
+Buttons	Przyciski
+Each row is one of the games' buttons, with the button that presses it. Choose a row, then press the button you want there. Used from the next start of a game.	Każdy wiersz to jeden przycisk z gier i przycisk, który go wciska. Wybierz wiersz, a potem naciśnij przycisk, który ma tam być. Działa od następnego uruchomienia gry.
+Pressed with %s	Wciska go %s
+Swap A with B, and X with Y	Zamień A z B oraz X z Y
+For a pad whose letters sit the other way round	Dla pada z literami ułożonymi odwrotnie
+Every button presses its own, and added buttons are taken off	Każdy przycisk wciska swój własny, a dodane przyciski znikają
+The sticks and the D-pad stay as they are, and so do these menus. A back paddle is added to the button's own. It works when your device or controller sends it as a button of its own.	Drążki i krzyżak zostają bez zmian, tak samo jak te menu. Tylna łopatka dochodzi do własnego przycisku. Działa, gdy urządzenie lub kontroler wysyła ją jako osobny przycisk.
+Button for %s	Przycisk dla %s
+A button, a trigger or a back paddle.	Przycisk, spust albo tylna łopatka.
+The sticks and the D-pad stay as they are. Press a button, a trigger or a back paddle.	Drążki i krzyżak zostają bez zmian. Naciśnij przycisk, spust albo tylną łopatkę.
+That is one added button too many. Go back to standard first.	Za dużo dodanych przycisków. Najpierw przywróć standardowe.
+%s now presses %s as well.	%s teraz też wciska %s.
+%s now presses %s, and %s presses %s.	%s teraz wciska %s, a %s wciska %s.
+Performance overlay	Wskaźnik wydajności
+Lite	Lekki
+Full view	Pełny widok
+The frame rate in the top left corner of the game. Lite adds a trace, the frame time, the graphics chip's load and clock, and the temperature, in one line. Full view is a panel with a small moving graph for each reading, and can cost a little speed. Also in the overlay during play	Liczba klatek w lewym górnym rogu gry. Lekki dodaje w jednej linii wykres, czas klatki, obciążenie i taktowanie układu graficznego oraz temperaturę. Pełny widok to panel z małym ruchomym wykresem dla każdego odczytu i może kosztować trochę wydajności. Dostępne też w panelu podczas gry
+Five hours in	Pięć godzin gry
+How are we doing	Jak nam idzie
+Three quick ratings, and what you would want next.	Trzy szybkie oceny i to, czego chcesz dalej.
+What got in the way?	Co przeszkadzało?
+Slowdowns	Spowolnienia
+Crashes	Awarie
+Emergence Native overall	Emergence Native ogólnie
+Setup and menus	Instalacja i menu
+How the games run	Jak działają gry
+What would you want next?	Czego chcesz dalej?
+Pick two	Wybierz dwa
+Online with friends	Online ze znajomymi
+Private lobbies you host	Prywatne pokoje, które zakładasz
+Higher frame rates	Więcej klatek
+A steadier 40 or 60	Stabilniejsze 40 lub 60
+Sharper picture	Ostrzejszy obraz
+Above the original 720p	Powyżej oryginalnych 720p
+Fewer rough edges	Mniej niedoróbek
+Glitches and crashes first	Najpierw błędy obrazu i awarie
+Better controls	Lepsze sterowanie
+Controller, touch and gyro	Kontroler, dotyk i żyroskop
+Another game series	Inna seria gier
+Tell us which one below	Napisz niżej, która
+Online: which mode first?	Online: który tryb najpierw?
+Horde	Horda
+Campaign co-op	Kampania w kooperacji
+Versus	Versus
+What do you like, what would you change? Any language.	Co ci się podoba, co warto zmienić? W dowolnym języku.
+The ideas are ones we are weighing, not promises. A quote on our site never carries your name. Sent with it: your play time, device, chip and app version.	To pomysły, które rozważamy, a nie obietnice. Cytat na naszej stronie nigdy nie zawiera twojego imienia. Wysyłamy też: czas gry, urządzenie, układ i wersję aplikacji.
+Give a rating, pick an idea or write a line first.	Najpierw daj ocenę, wybierz pomysł albo napisz zdanie.
+Send, and you may quote me	Wyślij, można mnie cytować
+Send privately	Wyślij prywatnie
+Thank you	Dziękuję
+Emergence Native is a passion project, led by one person. You gave it hours of your time, and then a little more to tell me how it went. I don't take that lightly.	Emergence Native to projekt z pasji, prowadzony przez jedną osobę. Dostał od ciebie godziny twojego czasu, a potem jeszcze chwilę, by opowiedzieć mi, jak było. Bardzo to doceniam.
+I read every one of these, and what you told me will help shape where Emergence goes next. Thank you for playing, and for caring enough to say something.	Czytam każdą z tych wiadomości, a twoje słowa pomogą zdecydować, dokąd zmierza Emergence. Dziękuję za grę i za to, że chce ci się coś powiedzieć.
+I hope to keep seeing you on Sera.	Mam nadzieję, że dalej będziemy się widywać na Serze.
+Rate and share ideas	Oceń i podziel się pomysłami
+Three quick ratings and what you would want next	Trzy szybkie oceny i to, czego chcesz dalej
+Not rated yet	Jeszcze bez oceny
+A game with only one kind of Spanish uses that one	Gra z tylko jedną wersją hiszpańskiego używa właśnie jej

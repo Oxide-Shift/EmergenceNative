@@ -234,6 +234,9 @@ final class InstallsCard extends LinearLayout implements Tour.Squeezable {
         } else if (ready == Games.ALL.length) { h = T.t("All four games are ready"); s = T.t("Pick one on the library and play."); }
         else if (ready > 0) { h = ready + T.t(" of 4 games ready"); s = T.t("Set the rest up from their cards whenever you like."); }
         else { h = T.t("Your games"); s = needsUpdate ? T.t("Installed  ·  needs title update") : AutoSetup.running() ? T.t("Getting ready...") : T.t("They install as soon as you choose where they live."); }
+        // The question asked most (owner, 2026-12-28): may the disc file go now? Only once nothing here still needs it.
+        // With all four ready it takes the place of "Pick one": the card has no room for both in the longer languages.
+        if (ready > 0 && discsDone(k)) s = (ready == Games.ALL.length ? "" : s + "\n") + T.t("Your games are copied and checked, so you can delete the original disc files (.iso) to free up space. Keep a backup somewhere in case you ever want to reinstall.");
         head.setText(h);
         summary.setText(s);
         float[] parts = new float[k.length];
@@ -260,6 +263,14 @@ final class InstallsCard extends LinearLayout implements Tour.Squeezable {
         if (active >= 0 && active < rows.getChildCount()) live(rows.getChildAt(active), k[active], job, k[active] == Kind.ADDON ? rj : null, share(Games.ALL[active], k[active], job, rj));
         removeCallbacks(again);
         if (isAttachedToWindow()) postDelayed(again, active >= 0 || addonBusy ? 500 : 1500);
+    }
+
+    /** No game or add-on is being installed, waits for its turn or stopped half way: no original file is needed any more. */
+    private static boolean discsDone(Kind[] k) {
+        Addons.Job aj = Addons.job;
+        if (aj != null && aj.running()) return false;   // not AutoSetup.running(): that stays true once looking has begun
+        for (Kind x : k) if (x != Kind.READY && x != Kind.NEEDS_TU && x != Kind.MISSING) return false;
+        return true;
     }
 
     /** How far along one game's bar is: it covers the game's add-ons too when they ride along. */

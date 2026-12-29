@@ -41,6 +41,42 @@ final class Kit {
         return set;
     }
 
+    /**
+     * Buttons side by side never run past the edge of a narrow screen: a row whose labels need more than the room gets
+     * tighter buttons first and then smaller letters (release check, 2026-12-28: a 720 x 720 handheld).
+     */
+    static void fitRow(LinearLayout row, int room) {
+        for (int pass = 0; pass < 6; pass++) {
+            int need = 0;
+            for (int i = 0; i < row.getChildCount(); i++) {
+                View k = row.getChildAt(i);
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) k.getLayoutParams();
+                if (k.getVisibility() == View.GONE) continue;
+                need += lp.leftMargin + lp.rightMargin;
+                if (lp.width > 0) need += lp.width;
+                else if (lp.width == -2) { k.measure(0, 0); need += k.getMeasuredWidth(); }
+            }
+            if (need <= room) return;
+            for (int i = 0; i < row.getChildCount(); i++) {
+                if (!(row.getChildAt(i) instanceof TextView) || row.getChildAt(i).getLayoutParams().width != -2) continue;
+                TextView t = (TextView) row.getChildAt(i);
+                t.setMinWidth(0); t.setMinimumWidth(0);
+                if (pass == 0) t.setPadding(Math.min(t.getPaddingLeft(), Ui.dp(13)), t.getPaddingTop(), Math.min(t.getPaddingRight(), Ui.dp(13)), t.getPaddingBottom());
+                else t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, t.getTextSize() * Math.max(0.88f, room / (float) need));
+            }
+        }
+    }
+
+    /** {@link #fitRow} for every row of buttons in a dialog. */
+    static void fitRows(View v, int room) {
+        if (!(v instanceof ViewGroup)) return;
+        ViewGroup g = (ViewGroup) v;
+        int buttons = 0;
+        for (int i = 0; i < g.getChildCount(); i++) if (g.getChildAt(i) instanceof TextView && g.getChildAt(i).isClickable()) buttons++;
+        if (g instanceof LinearLayout && ((LinearLayout) g).getOrientation() == LinearLayout.HORIZONTAL && buttons > 1) { fitRow((LinearLayout) g, room); return; }
+        for (int i = 0; i < g.getChildCount(); i++) fitRows(g.getChildAt(i), room);
+    }
+
     static TextView button(Context c, String label, int style, View.OnClickListener click) {
         // A heading-face label: accents painted on, other alphabets in the plain heavy face (Ui.DisplayText),
         // and it stays right when the label is changed later ("Next" becoming "Start").
@@ -138,7 +174,7 @@ final class Kit {
             final boolean on = i == selected;
             TextView t = Ui.medium(c, labels[i], 14.5f, on ? 0xFFFFFFFF : Ui.TEXT);
             t.setGravity(Gravity.CENTER);
-            t.setSingleLine(true);
+            SessionPanel.shrinkToFit(t);   // one line, smaller before it is cut (Spanish, 2026-12-27)
             t.setBackground(new Plate(on ? Plate.PRIMARY : Plate.SECONDARY).cut(6));
             t.setMinHeight(Ui.dp(44));
             t.setPadding(Ui.dp(12), Ui.dp(6), Ui.dp(12), Ui.dp(7));

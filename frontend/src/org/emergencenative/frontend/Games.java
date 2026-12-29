@@ -371,6 +371,24 @@ final class Games {
         return "game/GearGame/CookedXbox360/Coalesced_" + suffix + ".bin";
     }
 
+    /** True once this game crashed while preparing its shaders and now starts the plainer way (host StartCrash writes the file). */
+    static boolean plainStart(Context c, String id) {
+        java.io.File base = base(c);
+        return base != null && new java.io.File(new java.io.File(base, id), "plain_start.txt").isFile();
+    }
+
+    /** True when this game's installed copy has the text bundle with that suffix. */
+    static boolean hasText(Context c, Game g, String suffix) {
+        java.io.File home = home(c, g);
+        return home != null && new java.io.File(home, textBundle(g, suffix)).isFile();
+    }
+
+    /** The chosen language by its own name; Spanish with its country once the player has picked one. */
+    static String languageLabel(Context c) {
+        String tag = T.chosen(c), spanish = "es".equals(tag) ? Spanish.chosen(c) : null;
+        return spanish != null ? Spanish.name(spanish) : languageName(tag);
+    }
+
     /** Every language Emergence Native itself speaks, plus any other that at least one installed game has. English first. */
     static java.util.List<String> offered(Context c) {
         java.util.ArrayList<String> out = new java.util.ArrayList<>();
@@ -543,7 +561,9 @@ final class Games {
         else if (driver != null && Drivers.CUSTOM.equals(use))
             in.putExtra("driver_pack", Drivers.customDir(c).getPath()).putExtra("driver_hooks", driver.getPath());
         in.putExtra("en.driver_choice", use);
-        in.putExtra(EXTRA_LANGUAGE, language(c, g));
+        String spoken = language(c, g), spanish = "es".equals(spoken) ? Spanish.forGame(c, g) : null;
+        in.putExtra(EXTRA_LANGUAGE, spoken);
+        if (spanish != null) in.putExtra(Spanish.EXTRA, spanish);
         in.putExtra(Graphics.EXTRA, Graphics.effective(c));
         int frameRate = FrameRates.chosen(c, g.id);
         if (frameRate != 30) in.putExtra(org.emergencenative.host.FrameRate.EXTRA, String.valueOf(frameRate));
@@ -563,8 +583,12 @@ final class Games {
         // The player's own quick keys (Settings > In game > Quick keys); without the extra the game uses the standard ones.
         String quick = Prefs.get(c).getString(Prefs.QUICK_KEYS, null);
         if (quick != null) in.putExtra(org.emergencenative.host.QuickBinds.EXTRA, quick);
-        // Gears of War 2's lower render scale, only when the player chose it (never picked automatically).
-        if (g.id.equals("gow2")) in.putExtra("en.render_scale", Prefs.get(c).getBoolean(Prefs.GOW2_FAST, false) ? "71" : "100");   // 71: the sharpest scale at which the scene fits one EDRAM tile (72 needs two)
+        // The player's own buttons (Settings > In game > Buttons), and the performance overlay, when chosen.
+        String buttons = Prefs.get(c).getString(Prefs.PAD_MAP, null);
+        if (buttons != null) in.putExtra(org.emergencenative.host.PadMap.EXTRA, buttons);
+        int perf = Prefs.get(c).getInt(Prefs.PERF_HUD, 0);
+        if (perf > 0) in.putExtra(org.emergencenative.host.PerfHud.EXTRA, String.valueOf(perf));
+        // The "faster picture" setting was removed after 0.7.5 (it never worked); --en.render_scale in test options still does.
         String name = Prefs.cleanName(Prefs.get(c).getString(Prefs.PLAYER_NAME, ""));
         if (!name.isEmpty()) in.putExtra(EXTRA_PLAYER, name);
         return in;

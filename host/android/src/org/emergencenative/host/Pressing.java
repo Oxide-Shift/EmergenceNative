@@ -9,7 +9,7 @@ package org.emergencenative.host;
  * The values are facts about the files, not the files.
  */
 final class Pressing {
-    /** Media ID in default.xex; SHA-256 of default.xex; the update package's file name; its SHA-256; SHA-256 of its default.xexp. */
+    /** Media ID in default.xex; SHA-256 of default.xex (or its first 12 digits, all an install message shows); the update package's file name; its SHA-256; SHA-256 of its default.xexp. */
     final String media, xexSha, tuName, tuSha, xexpSha;
     Pressing(String media, String xexSha, String tuName, String tuSha, String xexpSha) {
         this.media = media; this.xexSha = xexSha; this.tuName = tuName; this.tuSha = tuSha; this.xexpSha = xexpSha;
@@ -17,7 +17,7 @@ final class Pressing {
 
     /** The pressing whose executable has this SHA-256, or null. */
     static Pressing byXex(Pressing[] all, String sha) {
-        for (Pressing p : all) if (p.xexSha.equals(sha)) return p;
+        for (Pressing p : all) if (sha.startsWith(p.xexSha)) return p;
         return null;
     }
 

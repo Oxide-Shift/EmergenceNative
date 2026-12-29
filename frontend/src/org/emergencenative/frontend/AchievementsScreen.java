@@ -55,16 +55,16 @@ final class AchievementsScreen extends Screens.Screen {
         col.addView(head);
         final Achievements.Set set = of(a, g);
         if (set != null && set.placeholder) {
+            Achievements.ask(a);
             head.addView(Kit.chip(a.ui, T.t("Placeholder list"), Ui.WARN));
-            Kit.add(col, Ui.text(a.ui, T.t("These are stand-ins. This game's own achievements, with their pictures, replace them once it is part of Emergence Native and has been played."), 13.5f, Ui.MUTED), -1, -2, 10);
+            Kit.add(col, Ui.text(a.ui, Achievements.missing(a, g), 13.5f, Ui.MUTED), -1, -2, 10);
         }
         if (set == null || set.items.isEmpty()) {
             LinearLayout p = Kit.column(a.ui);
             p.setBackground(new Plate(Plate.PANEL));
             p.setPadding(Ui.dp(22), Ui.dp(22), Ui.dp(22), Ui.dp(22));
             p.addView(Ui.display(a.ui, T.t("Nothing yet"), Ui.locust ? 20 : 24, Ui.TEXT));
-            Kit.add(p, Ui.text(a.ui, T.t("The game's own achievements show up here, with their pictures, after it has been played once. ")
-                    + T.t("They come from your copy of the game."), 15, Ui.SECOND), -1, -2, 10);
+            Kit.add(p, Ui.text(a.ui, Achievements.missing(a, g), 15, Ui.SECOND), -1, -2, 10);
             Kit.add(col, p, -1, -2, 18);
             View back = Kit.button(a.ui, T.t("Back"), Plate.SECONDARY, v -> a.back());
             Kit.add(col, back, -2, -2, 14);

@@ -50,8 +50,10 @@ public final class Gow3InstallCore {
     static final String MEDIA_ID = "58122AD6";
     /**
      * The disc pressings this build installs, each with its own Title Update 6 package (all 3,399,680 bytes). With
-     * its own update applied, each is the same game code as the first (0.0.6.x; compared 2026-12-09). One more
-     * package of this update exists (media ID 02EEE060); that disc has not been compared, so it is not here.
+     * its own update applied, each is the same game code as the first (0.0.6.x; compared 2026-12-09). The disc with media ID
+     * 02EEE060 was never here to compare: its update carries the checksum of the finished program, and that is the
+     * checksum of this build's own (all 354 blocks, 2026-12-27). Of its executable only the start of the SHA-256 is
+     * known, from a player's message.
      */
     static final Pressing[] PRESSINGS = {
         new Pressing(MEDIA_ID, XEX_SHA256, TU_NAME, TU_SHA256, XEXP_SHA256),
@@ -67,6 +69,9 @@ public final class Gow3InstallCore {
         new Pressing("6EF14DF9", /* Spain */ "A3EE80EB8FDF8200BF00D6C4D61854D98E77AFAAD61CF9767D2D84B3073DBD83",
                 "TU_16L625B_0000014000000.00000000001G9", "197283841B23C9A0515253917C7D34176EACDECA091A036DA307091A3D01899C",
                 "30C47507C98F2B633E418FDCCC27FD112F130BEA211C7CA2DC054ECCC7319A6B"),
+        new Pressing("02EEE060", /* Americas */ "08B60F297EFA",
+                "TU_16L625B_000000S000000.00000000001G7", "4EE44EC628071D0778C6F470419548DEDBCD474B1AC70D7C2F12B42E462D1CE7",
+                "D35149BD923AF7B55656C0C1F6C9FEEC9FF9BF44C8F462705E38D99C00BBBA4F"),
     };
     /** Room kept free beyond the copy itself (saves, shader cache, the update). */
     static final long HEADROOM = 512L << 20;

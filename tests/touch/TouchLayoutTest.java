@@ -110,6 +110,9 @@ public final class TouchLayoutTest {
         // the rule's corners: game, place, cinematic, the set before -> the set
         Object[][] table = {
                 // the front end in any letter case, alone or as the first part, trimmed
+                // the campaign's map alone, after the main menu: the game
+                {"gow3", "GearGame_P chapter=0", false, MENU, FULL}, {"gowj", "geargame_p chapter=12", false, MENU, FULL}, {"gow2", "GearGame_P", true, MENU, CUT},
+                {"gow3", "GearGame_P chapter=0 / GuidCache", false, MENU, FULL}, {"gow1", "GearGame_P chapter=0", false, MENU, MENU}, {"gow3", "GearGame", false, MENU, MENU},
                 {"gow2", "GEARSTART", false, FULL, MENU}, {"gow2", " GearStart ", false, CUT, MENU}, {"gow2", "GearStart  / Anything", true, FULL, MENU},
                 {"gow1", "WARANNEXMENUS / x", false, FULL, MENU},
                 // each game has its own; another's is any other package

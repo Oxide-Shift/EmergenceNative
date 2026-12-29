@@ -533,7 +533,7 @@ final class LowerScreenView extends FrameLayout {
 
         Achievements.Set set = Achievements.load(c, game);
         if (set == null || set.items.isEmpty()) {
-            Kit.add(col, Ui.text(c, T.t("This game's achievements show up here, with their pictures, once it has been played."), 15, Ui.SECOND), -1, -2, 22);
+            Kit.add(col, Ui.text(c, Achievements.missing(c, game), 15, Ui.SECOND), -1, -2, 22);
         } else {
             head.addView(Ui.medium(c, set.unlocked + T.t(" of ") + set.items.size() + "      " + set.score + " / " + set.scoreTotal + " G", 16, Ui.SECOND));
             Kit.add(col, new Screens.Bar(c, set.unlocked / (float) set.items.size()), -1, Ui.dp(5), 12);

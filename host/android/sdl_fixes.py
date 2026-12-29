@@ -21,9 +21,21 @@ the one under way does the same work.
 
 Touch controls (2026-12-22): SDL's own poll also registers the touch controls' pad (org.libsdl.app.TouchPad), before
 the physical pads, so it is there from the first poll and no notice can remove it.
+
+Pads called "... Keyboard" (2026-12-27, GitHub issue 14): SDL refuses them by name; a real pad is handed over without
+that word (org.libsdl.app.PadName).
 """
 
 FIXES = [
+    (
+        "org/libsdl/app/SDLControllerManager.java",
+        """                    SDLControllerManager.nativeAddJoystick(joystick.device_id, joystick.name, joystick.desc,
+""",
+        """                    String padName = PadName.of(joystick.name, joystickDevice.getSources(), joystick.axes.size(), getButtonMask(joystickDevice));   // Emergence Native
+                    if (padName != null && !padName.equals(joystick.name)) Log.i("SDL", "pad name: " + joystick.name + " given as " + padName);
+                    SDLControllerManager.nativeAddJoystick(joystick.device_id, padName, joystick.desc,
+""",
+    ),
     (
         "org/libsdl/app/SDLControllerManager.java",
         """                        if (vibrators.length > 0) {

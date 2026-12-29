@@ -46,6 +46,40 @@ public final class QuickPad {
                 e.getXPrecision(), e.getYPrecision(), e.getDeviceId(), e.getEdgeFlags(), e.getSource(), e.getFlags());
     }
 
+    // ---- the triggers, for the player's own buttons (PadMap) ----
+
+    /** The left and the right trigger as this pad sends them, 0 to 1. */
+    static float lt(MotionEvent e) { return Math.max(e.getAxisValue(MotionEvent.AXIS_LTRIGGER), e.getAxisValue(MotionEvent.AXIS_BRAKE)); }
+    static float rt(MotionEvent e) { return Math.max(e.getAxisValue(MotionEvent.AXIS_RTRIGGER), e.getAxisValue(MotionEvent.AXIS_GAS)); }
+
+    /** Whether this pad's triggers are axes. Then a trigger's key, where the pad sends one as well, says nothing new. */
+    static boolean axisTriggers(InputDevice d) {
+        return d != null && (d.getMotionRange(MotionEvent.AXIS_LTRIGGER) != null || d.getMotionRange(MotionEvent.AXIS_BRAKE) != null)
+                && (d.getMotionRange(MotionEvent.AXIS_RTRIGGER) != null || d.getMotionRange(MotionEvent.AXIS_GAS) != null);
+    }
+
+    /** A copy of the event with the triggers at these values. The caller recycles it. */
+    static MotionEvent withTriggers(MotionEvent e, float lt, float rt) {
+        int n = e.getPointerCount();
+        MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[n];
+        MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[n];
+        for (int i = 0; i < n; i++) {
+            e.getPointerProperties(i, props[i] = new MotionEvent.PointerProperties());
+            e.getPointerCoords(i, coords[i] = new MotionEvent.PointerCoords());
+            coords[i].setAxisValue(MotionEvent.AXIS_LTRIGGER, lt); coords[i].setAxisValue(MotionEvent.AXIS_BRAKE, lt);
+            coords[i].setAxisValue(MotionEvent.AXIS_RTRIGGER, rt); coords[i].setAxisValue(MotionEvent.AXIS_GAS, rt);
+        }
+        return MotionEvent.obtain(e.getDownTime(), e.getEventTime(), e.getAction(), n, props, coords, e.getMetaState(), e.getButtonState(),
+                e.getXPrecision(), e.getYPrecision(), e.getDeviceId(), e.getEdgeFlags(), e.getSource(), e.getFlags());
+    }
+
+    /** A pad with everything at rest, for one that has sent no stick or trigger yet. The caller recycles it. */
+    static MotionEvent rest(int device, long time) {
+        MotionEvent.PointerProperties[] props = {new MotionEvent.PointerProperties()};
+        MotionEvent.PointerCoords[] coords = {new MotionEvent.PointerCoords()};
+        return MotionEvent.obtain(time, time, MotionEvent.ACTION_MOVE, 1, props, coords, 0, 0, 1f, 1f, device, 0, InputDevice.SOURCE_JOYSTICK, 0);
+    }
+
     private static int[] axes(int bit, boolean r) {
         switch (bit) {
             case 0: case 1: return new int[]{MotionEvent.AXIS_Y};

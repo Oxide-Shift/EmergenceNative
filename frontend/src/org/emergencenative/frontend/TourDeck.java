@@ -40,16 +40,28 @@ final class TourDeck extends FrameLayout {
     private final Runnable onNext, onBack, onSkip, onAct;
     private int shown = -1;
 
-    TourDeck(Context c, Runnable onNext, Runnable onBack, Runnable onSkip, Runnable onAct) {
+    /** One screen: the stage underneath. The strip, the centrepiece (on the right) and the buttons lie over it. */
+    private final TourStage under;
+    /** One screen played on the glass: buttons for a finger instead of the pad's. */
+    private final boolean glass;
+    private final LinearLayout col;
+    /** Where the step's own button is now: the centrepiece, or under the stage's words. */
+    private FrameLayout holder;
+
+    TourDeck(Context c, Runnable onNext, Runnable onBack, Runnable onSkip, Runnable onAct) { this(c, onNext, onBack, onSkip, onAct, null); }
+
+    TourDeck(Context c, Runnable onNext, Runnable onBack, Runnable onSkip, Runnable onAct, TourStage under) {
         super(c);
+        this.under = under;
+        glass = under != null && TouchCard.wanted(c);
         this.onNext = onNext; this.onBack = onBack; this.onSkip = onSkip; this.onAct = onAct;
-        setClickable(true);
+        if (under == null) setClickable(true);   // over the stage, presses go through to the button under its words
         setFocusable(false);
         setClipChildren(false);
         bg = new Backdrop(c);
         addView(bg, Kit.fill());
 
-        LinearLayout col = Kit.column(c);
+        col = Kit.column(c);
         col.setPadding(Ui.dp(28), Ui.dp(20), Ui.dp(28), Ui.dp(14));
         col.setClipChildren(false); col.setClipToPadding(false);
         // top: count, the step's name, and the notches
@@ -64,11 +76,22 @@ final class TourDeck extends FrameLayout {
         head.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
         col.addView(head, new LinearLayout.LayoutParams(-1, -2));
         notches = new Notches(c);
-        Kit.add(col, notches, -1, Ui.dp(16), 10);
+        if (under == null) Kit.add(col, notches, -1, Ui.dp(16), 10);
+        else {   // one slim line: the count, then the notches
+            bg.setVisibility(GONE);
+            name.setVisibility(GONE);
+            LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, Ui.dp(9), 1);
+            np.leftMargin = Ui.dp(16);
+            head.addView(notches, np);
+        }
 
         hero = new FrameLayout(c);
         hero.setClipChildren(false);
-        col.addView(hero, new LinearLayout.LayoutParams(-1, 0, 1));
+        holder = hero;
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, 0, 1);
+        hp.gravity = Gravity.END;
+        if (under != null) { hp.topMargin = Ui.dp(8); hp.bottomMargin = Ui.dp(22); }   // clear of the fissure
+        col.addView(hero, hp);
 
         // bottom: the controls, as the pad's own buttons
         LinearLayout bar = new LinearLayout(c);
@@ -81,27 +104,42 @@ final class TourDeck extends FrameLayout {
         bar.addView(new View(c), new LinearLayout.LayoutParams(0, 1, 1));
         actHint = press(c, "X", T.t("Later"), v -> onNext.run());   // shown while a step asks for something: X moves on without it
         act = (TextView) actHint.getChildAt(1);
-        bar.addView(actHint);
         barBack = press(c, "B", T.t("Back"), v -> onBack.run());
+        // Back, then the way on (Later or Next) in the corner, on every step. Later used to stand left of Back, so the
+        // corner turned into Back on a step that asks for something: a thumb tapping on went backwards (2026-12-27).
         bar.addView(barBack);
+        bar.addView(actHint);
         barNext = press(c, "A", T.t("Next"), v -> onNext.run());
         hintNext = (TextView) barNext.getChildAt(1);
         bar.addView(barNext);
+        if (glass) for (View v : new View[]{actHint, barNext}) ((LinearLayout.LayoutParams) v.getLayoutParams()).leftMargin = Ui.dp(12);
         bar.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
-        Kit.add(col, Fit.of(bar), -1, -2, 6);
+        Kit.add(col, Fit.of(bar), -1, -2, under == null ? 6 : 0);
+        clear(0, 0, 0, 0);
         addView(col, Kit.fill());
     }
 
+    /** One screen: clear of system bars and a camera cutout. */
+    void clear(int l, int t, int r, int b) {
+        if (under != null) col.setPadding(l + Ui.dp(48), t + Ui.dp(14), r + Ui.dp(TourStage.SIDE), b + Ui.dp(4));
+    }
+
     /** A pad button and its word, pressable by finger. */
-    private static LinearLayout press(Context c, String key, String label, View.OnClickListener l) {
+    private LinearLayout press(Context c, String key, String label, View.OnClickListener l) {
         LinearLayout h = new LinearLayout(c);
         h.setGravity(Gravity.CENTER_VERTICAL);
         h.setPadding(Ui.dp(10), Ui.dp(8), Ui.dp(10), Ui.dp(8));
         int s = Ui.dp(38);
-        h.addView(new PadButton(c, key), new LinearLayout.LayoutParams(PadButton.widthFor(key, s), s));
+        // The word is child 1 in both forms.
+        h.addView(glass ? new View(c) : new PadButton(c, key), new LinearLayout.LayoutParams(glass ? 0 : PadButton.widthFor(key, s), s));
         TextView t = Ui.display(c, label, Ui.locust ? 15 : 17, Ui.TEXT);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        lp.leftMargin = Ui.dp(10);
+        lp.leftMargin = Ui.dp(glass ? 0 : 10);
+        if (glass) {
+            h.setBackground(new Plate("A".equals(key) ? Plate.PRIMARY : Plate.SECONDARY));
+            h.setPadding(Ui.dp(26), Ui.dp(4), Ui.dp(26), Ui.dp(4));
+            h.setGravity(Gravity.CENTER);
+        }
         h.addView(t, lp);
         h.setOnClickListener(l);
         h.setFocusable(false);
@@ -132,14 +170,36 @@ final class TourDeck extends FrameLayout {
         if (!moved) { refreshAction(s, done); return; }
         // The welcome shows A and B once, large; on Next they fly down into the bar and shrink to their place there.
         boolean leavingWelcome = index > 0 && hero.getChildCount() > 0 && hero.getChildAt(0).findViewWithTag("deck:bigA") != null;
-        if (index == 0) { barBack.setVisibility(INVISIBLE); barNext.setVisibility(INVISIBLE); actHint.setVisibility(GONE); }
+        if (index == 0) { barBack.setVisibility(INVISIBLE); barNext.setVisibility(glass ? VISIBLE : INVISIBLE); actHint.setVisibility(GONE); }
         else if (leavingWelcome && !Ui.still()) fly(hero.getChildAt(0), hasAct && !done);
         else bar(index, hasAct && !done);
 
+        if (under != null) {
+            boolean pic = s.top != null;
+            holder = pic ? under.foot : hero;
+            final int mine = index;
+            Runnable foot = () -> {   // with the stage's words, which change once the old ones have gone
+                if (shown != mine) return;
+                under.foot.removeAllViews();
+                if (pic && hasAct) under.foot.addView(compact(s, s.done != null && s.done.getAsBoolean()), new LayoutParams(-1, -2));
+                under.fitWords();
+            };
+            if (Ui.still() || index == 0) foot.run(); else postDelayed(foot, 130);
+            if (pic) {
+                final View gone = hero.getChildCount() > 0 ? hero.getChildAt(0) : null;
+                if (gone != null && Ui.still()) hero.removeAllViews();
+                else if (gone != null) gone.animate().alpha(0f).setDuration(150).withEndAction(() -> hero.removeView(gone)).start();
+                return;
+            }
+            float share = TourStage.share(s);
+            if (getWidth() > 0) { hero.getLayoutParams().width = Math.round(getWidth() * share); hero.requestLayout(); }
+            else post(() -> { hero.getLayoutParams().width = Math.round(getWidth() * share); hero.requestLayout(); });
+        }
         java.util.List<android.graphics.Bitmap> art = GameArt.tour(getContext());
         boolean last = index == total - 1;
         boolean big = index != 0 && !hasAct && (last || art.isEmpty());
-        final View next = index == 0 ? welcome(s) : hasAct ? action(s, done) : !big ? panel(art.get(index % art.size()), forward) : omen();
+        View piece = index == 0 ? welcome(s) : hasAct ? action(s, done) : !big ? panel(art.get(index % art.size()), forward) : omen();
+        final View next = under != null && (hasAct || index == 0) ? new Shrink(getContext(), piece, true) : piece;
         if (big) hero.post(() -> {
             int[] a = new int[2], b = new int[2];
             hero.getLocationOnScreen(a); bg.getLocationOnScreen(b);
@@ -161,15 +221,16 @@ final class TourDeck extends FrameLayout {
 
     /** The action came back done (a name saved, access granted): the button turns into its stamp. */
     private void refreshAction(Tour.Step s, boolean done) {
-        if (hero.getChildCount() == 0) return;
-        View v = hero.getChildAt(0).findViewWithTag("deck:act");
-        if (v instanceof TextView) stamp((TextView) v, s, done, true);
-        View x = hero.getChildAt(0).findViewWithTag("deck:a");
-        if (x != null) x.setVisibility(done ? INVISIBLE : VISIBLE);
-        View hint = hero.getChildAt(0).findViewWithTag("deck:later");
-        if (hint != null) hint.setVisibility(done || s.picked() != null ? GONE : VISIBLE);
-        picked(hero.getChildAt(0), s, done);
         bar(shown, s.action != null && shown > 0 && !done);
+        if (holder.getChildCount() == 0) return;
+        final View page = holder.getChildAt(holder.getChildCount() - 1);   // the newest: an older one may still be fading
+        View v = page.findViewWithTag("deck:act");
+        if (v instanceof TextView) stamp((TextView) v, s, done, true);
+        View x = page.findViewWithTag("deck:a");
+        if (x != null) x.setVisibility(done ? INVISIBLE : VISIBLE);
+        View hint = page.findViewWithTag("deck:later");
+        if (hint != null) hint.setVisibility(done || s.picked() != null ? GONE : VISIBLE);
+        picked(page, s, done);
     }
 
     /** Pick again, on a step that has picked already (Tour sets it). */
@@ -203,20 +264,22 @@ final class TourDeck extends FrameLayout {
         v.setGravity(Gravity.CENTER);
         v.setClipChildren(false);
         Kit.Seal seal = new Kit.Seal(c, Art.TALONS, Ui.BLOOD);
-        v.addView(seal, new LinearLayout.LayoutParams(Ui.dp(118), Ui.dp(118)));
+        int size = Ui.dp(under == null ? 118 : glass ? 150 : 96);
+        v.addView(seal, new LinearLayout.LayoutParams(size, size));
         slam(seal);
+        clearOfArt(v, seal);
         LinearLayout keys = new LinearLayout(c);
         keys.setGravity(Gravity.CENTER);
         keys.setClipChildren(false);
         LinearLayout a = big(c, "A", T.t("Next"), x -> onNext.run());
-        a.setTag("deck:bigA");
+        if (!glass) a.setTag("deck:bigA");
         keys.addView(a);
         LinearLayout b = big(c, "B", T.t("Back"), x -> onBack.run());
         b.setTag("deck:bigB");
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
         bp.leftMargin = Ui.dp(36);
         keys.addView(b, bp);
-        Kit.add(v, Fit.of(keys), -1, -2, 18);
+        if (!glass) Kit.add(v, Fit.of(keys), -1, -2, 18);
         TextView t = Ui.text(c, T.t("Skip whenever you like."), 15, Ui.MUTED);
         Kit.add(v, t, -2, -2, 10);
         if (s.action != null) {   // Language, on the welcome
@@ -225,6 +288,14 @@ final class TourDeck extends FrameLayout {
             Kit.add(v, lang, Ui.dp(220), Ui.dp(44), 12);
         }
         return v;
+    }
+
+    /** One screen with key art behind: no omen (it lay on the faces), and the buttons low, under them. */
+    private void clearOfArt(LinearLayout v, View seal) {
+        if (under == null || GameArt.tour(getContext()).isEmpty()) return;
+        seal.setVisibility(GONE);
+        v.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        v.setPadding(0, 0, 0, Ui.dp(14));
     }
 
     private static LinearLayout big(Context c, String key, String label, View.OnClickListener l) {
@@ -292,6 +363,30 @@ final class TourDeck extends FrameLayout {
         }
     }
 
+    /** One screen, under the words: the step's one thing, with the pad's A beside it. */
+    private View compact(Tour.Step s, boolean done) {
+        Context c = getContext();
+        LinearLayout row = new LinearLayout(c);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setClipChildren(false);
+        if (!glass && !done) {
+            PadButton x = new PadButton(c, "A");
+            x.setTag("deck:a");
+            LinearLayout.LayoutParams xp = new LinearLayout.LayoutParams(Ui.dp(38), Ui.dp(38));
+            xp.rightMargin = Ui.dp(12);
+            row.addView(x, xp);
+        }
+        TextView b = Kit.button(c, s.action, Plate.PRIMARY, v -> onAct.run());
+        b.setTag("deck:act");
+        b.setFocusable(false);
+        b.setMaxLines(1);   // a long label gets smaller instead of losing its second line
+        b.setPadding(Ui.dp(14), 0, Ui.dp(14), 0);
+        b.setAutoSizeTextTypeUniformWithConfiguration(9, Ui.locust ? 14 : 16, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        row.addView(b, new LinearLayout.LayoutParams(0, Ui.dp(50), 1));
+        stamp(b, s, done, false);
+        return row;
+    }
+
     /** A step that asks for one thing: that thing, big, and what X does. */
     private View action(Tour.Step s, boolean done) {
         Context c = getContext();
@@ -301,6 +396,7 @@ final class TourDeck extends FrameLayout {
         Kit.Seal seal = new Kit.Seal(c, Art.TALONS, Ui.BLOOD);
         seal.setAlpha(0.9f);
         v.addView(seal, new LinearLayout.LayoutParams(Ui.dp(72), Ui.dp(72)));
+        clearOfArt(v, seal);
         TextView b = Kit.button(c, s.action, Plate.PRIMARY, x -> onAct.run());
         b.setTag("deck:act");
         b.setFocusable(false);
@@ -310,7 +406,7 @@ final class TourDeck extends FrameLayout {
         row.setClipChildren(false);
         PadButton x = new PadButton(c, "A");   // A does it: the thumb is on A while reading
         x.setTag("deck:a");
-        row.addView(x, new LinearLayout.LayoutParams(Ui.dp(50), Ui.dp(50)));
+        if (!glass) row.addView(x, new LinearLayout.LayoutParams(Ui.dp(50), Ui.dp(50)));
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(Ui.dp(380), Ui.dp(72));
         bp.leftMargin = Ui.dp(16);
         row.addView(b, bp);
@@ -328,7 +424,7 @@ final class TourDeck extends FrameLayout {
         later.addView(new PadButton(c, "X"), xp);
         later.addView(Ui.text(c, T.t("to do it later."), 15, Ui.MUTED));
         later.setVisibility(done || s.picked() != null ? GONE : VISIBLE);
-        Kit.add(v, Fit.of(later), -1, -2, 14);
+        if (!glass) Kit.add(v, Fit.of(later), -1, -2, 14);   // on the glass, Later is a button of its own
         if (s.chosen != null) {
             TextView where = Ui.text(c, "", 16, Ui.TEXT);
             where.setTag("deck:picked");

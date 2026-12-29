@@ -11,6 +11,7 @@ the mother app itself:
                             device, settings, sound, power, shader counts, the last session
                             summary and gzip+base64 logs), or the attachments of a crash report
                             they chose to send (kind "crash", crash_id set)                    (kept 90 days)
+  POST /v1/feedback         ratings and ideas the player chose to send, with whether we may quote them (kept 2 years)
   POST /v1/sessions         a performance summary of one play session, sent automatically
                             unless the player turned it off: per-minute numbers, the worst
                             moments, map file names, missing shader hash pairs               (kept 180 days)
@@ -22,6 +23,7 @@ shapes of the FightNight3OGX inbox, with a "game" column added, so the same tool
   GET /v1/player-reports            the last 90 days, newest first, without the log files
   GET /v1/player-reports?id=UUID    one report in full, files included (base64 of gzip)
   GET /v1/stats     players and play time: now, the last 24 h / 7 / 30 days, all time, and one row per day
+GET /v1/feedback  the players' ratings and ideas, newest first; ?since=2026-12-27T18:04:11Z&limit=500
 GET /v1/health    public, no body
 
 No address is logged or stored. Run:  inbox.py serve | digest | snapshot   [--database FILE] [--port N]
@@ -325,6 +327,82 @@ def player_report_rows(path, report_id=None, game=None, days=REPORT_KEEP_DAYS):
     return rows
 
 
+FEEDBACK_KEEP_DAYS = 730
+MAX_FEEDBACK = 50000
+FEEDBACK_TROUBLE = ("slowdowns", "picture", "crashes", "controls", "sound")
+FEEDBACK_NEXT = ("online", "fps", "picture", "polish", "controls", "series")
+FEEDBACK_MODES = ("horde", "coop", "versus")
+
+
+def _choices(value, allowed, most, name):
+    if not isinstance(value, list) or len(value) > most or len(set(value)) != len(value) or set(value) - set(allowed):
+        raise ValueError(name)
+
+
+def validate_feedback(r):
+    """The feedback form: three ratings (1 to 5, or null when skipped), what got in the way, what should come next, the
+    player's own words, whether we may quote them, and a few technical facts. The id is made for this one submission."""
+    if not isinstance(r, dict) or set(r) != {"id", "version", "at", "public", "overall", "setup", "run", "trouble", "next", "modes",
+                                             "note", "minutes", "facts"}:
+        raise ValueError("schema")
+    _uuid(r["id"])
+    _text(r["version"], 32, "version", VERSION)
+    _number(r["at"], 1_700_000_000, 4_000_000_000, "at")
+    if type(r["public"]) is not bool:
+        raise ValueError("public")
+    for key in ("overall", "setup", "run"):
+        if r[key] is not None:
+            _number(r[key], 1, 5, key)
+    _choices(r["trouble"], FEEDBACK_TROUBLE, 5, "trouble")
+    _choices(r["next"], FEEDBACK_NEXT, 2, "next")
+    _choices(r["modes"], FEEDBACK_MODES, 3, "modes")
+    if not isinstance(r["note"], str) or len(r["note"]) > 2000 or re.search(r"[\x00-\x08\x0b-\x1f\x7f]", r["note"]):
+        raise ValueError("note")
+    if not isinstance(r["minutes"], dict) or set(r["minutes"]) - set(GAMES):
+        raise ValueError("minutes")
+    for value in r["minutes"].values():
+        _number(value, 0, 10_000_000, "minutes")
+    _facts(r["facts"], "facts")
+    if not (r["overall"] or r["setup"] or r["run"] or r["next"] or r["note"].strip()):
+        raise ValueError("empty")
+
+
+def accept_feedback(path, r, now=None):
+    validate_feedback(r)
+    now = int(time.time()) if now is None else now
+    with closing(sqlite3.connect(path, timeout=3)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("DELETE FROM feedback WHERE received < ?", (now - FEEDBACK_KEEP_DAYS * 86400,))
+        if db.execute("SELECT 1 FROM feedback WHERE id=?", (r["id"],)).fetchone():
+            return  # a retry of one already received
+        if db.execute("SELECT COUNT(*) FROM feedback").fetchone()[0] >= MAX_FEEDBACK:
+            raise OverflowError("inbox full")
+        db.execute("INSERT INTO feedback (id, received, body) VALUES (?,?,?)", (r["id"], now, json.dumps(r, sort_keys=True)))
+
+
+def _iso(seconds):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seconds))
+
+
+def feedback_rows(path, since=None, limit=500):
+    """Newest first. since ("2026-12-27T18:04:11Z"): that second and later, so the reader drops the ids it already has."""
+    start = 0
+    if since is not None:
+        if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", since):
+            raise ValueError("since")
+        start = calendar.timegm(time.strptime(since, "%Y-%m-%dT%H:%M:%SZ"))
+    _number(limit, 1, 5000, "limit")
+    with _read(path) as db:
+        tests = {r[0] for r in db.execute("SELECT id FROM feedback_tests")}
+        found = db.execute("SELECT received, body FROM feedback WHERE received>=? ORDER BY received DESC, id LIMIT ?", (start, limit)).fetchall()
+    rows = []
+    for received, body in found:
+        row = json.loads(body)
+        row.update(received_utc=_iso(received), at=_iso(row["at"]), test=row["id"] in tests)
+        rows.append(row)
+    return rows
+
+
 def accept_session(path, r, now=None):
     validate_session(r)
     now = int(time.time()) if now is None else now
@@ -379,6 +457,10 @@ def initialize(db):
     db.execute("""CREATE TABLE IF NOT EXISTS player_reports (
         id TEXT PRIMARY KEY, received INTEGER NOT NULL, version TEXT, game TEXT, kind TEXT, crash_id TEXT, body TEXT NOT NULL)""")
     db.execute("CREATE INDEX IF NOT EXISTS player_reports_received ON player_reports(received)")
+    db.execute("CREATE TABLE IF NOT EXISTS feedback (id TEXT PRIMARY KEY, received INTEGER NOT NULL, body TEXT NOT NULL)")
+    db.execute("CREATE INDEX IF NOT EXISTS feedback_received ON feedback(received)")
+    # Our own test forms, marked by hand on the server: they are listed with "test": true and counted by nobody.
+    db.execute("CREATE TABLE IF NOT EXISTS feedback_tests (id TEXT PRIMARY KEY) WITHOUT ROWID")
     # One row per day and game ('' = all games together): counts only.
     db.execute("""CREATE TABLE IF NOT EXISTS days (
         day TEXT NOT NULL, game TEXT NOT NULL, opened INTEGER NOT NULL DEFAULT 0, played INTEGER NOT NULL DEFAULT 0,
@@ -812,7 +894,7 @@ class Inbox(BaseHTTPRequestHandler):
             return self.respond(200)
         route = urlsplit(self.path)
         if route.path not in ("/v1/devices", "/v1/digest", "/v1/import-digest", "/v1/crashes", "/v2/imports", "/v1/sessions",
-                              "/v1/player-reports", "/v1/stats"):
+                              "/v1/player-reports", "/v1/stats", "/v1/feedback"):
             return self.respond(404)
         expected = "Bearer " + self.server.reader
         if not hmac.compare_digest(self.headers.get("Authorization", "").encode("utf8"), expected.encode("ascii")):
@@ -823,6 +905,11 @@ class Inbox(BaseHTTPRequestHandler):
                 return self.respond(200, device_rows(path))
             if route.path == "/v1/stats":
                 return self.respond(200, stats_rows(path))
+            if route.path == "/v1/feedback":
+                f = parse_qs(route.query, strict_parsing=True, max_num_fields=2) if route.query else {}
+                if set(f) - {"since", "limit"} or any(len(v) != 1 for v in f.values()):
+                    raise ValueError("filter")
+                return self.respond(200, feedback_rows(path, f.get("since", [None])[0], int(f.get("limit", ["500"])[0])))
             if route.path == "/v1/player-reports":
                 f = parse_qs(route.query, strict_parsing=True, max_num_fields=2) if route.query else {}
                 if set(f) - {"id", "game"} or any(len(v) != 1 for v in f.values()):
@@ -852,7 +939,8 @@ class Inbox(BaseHTTPRequestHandler):
 
     def do_POST(self):
         limits = {"/v1/checkin": (512, 120), "/v1/crashes": (8192, 12), "/v1/setup-failures": (4096, 12),
-                  "/v1/sessions": (262144, 20), "/v1/player-reports": (PLAYER_BODY, 6)}
+                  "/v1/sessions": (262144, 20), "/v1/player-reports": (PLAYER_BODY, 6),
+                  "/v1/feedback": (24576, 6)}
         if self.path not in limits:
             return self.respond(404)
         if self.headers.get_content_type() != "application/json":
@@ -871,6 +959,9 @@ class Inbox(BaseHTTPRequestHandler):
                 return self.respond(204)
             if self.path == "/v1/sessions":
                 accept_session(self.server.database, body)
+                return self.respond(201)
+            if self.path == "/v1/feedback":
+                accept_feedback(self.server.database, body)
                 return self.respond(201)
             if self.path == "/v1/player-reports":
                 accept_player_report(self.server.database, body)

@@ -896,6 +896,8 @@ working out the time...	正在計算時間...
  of 4 ready	 / 4 已就緒
 All four games are ready	四款遊戲都已就緒
 Pick one on the library and play.	在遊戲庫選一款開始玩吧。
+Your games are copied and checked, so you can delete the original disc files (.iso) to free up space. Keep a backup somewhere in case you ever want to reinstall.	你的遊戲都已複製並檢查完畢，可以刪除原始光碟檔案（.iso）來釋出空間。請在別處保留一份備份，以便日後重新安裝。
+This game is copied and checked, so you can delete its original disc file (.iso) to free up space. Keep a backup somewhere in case you ever want to reinstall.	這款遊戲已複製並檢查完畢，可以刪除它的原始光碟檔案（.iso）來釋出空間。請在別處保留一份備份，以便日後重新安裝。
  of 4 games ready	 / 4 款遊戲已就緒
 Set the rest up from their cards whenever you like.	其餘的隨時可以從各自的卡片設定。
 Getting ready...	準備中...
@@ -1151,8 +1153,6 @@ Picture broken, or a game closes? Try another	畫面異常或遊戲關閉？請�
 Cinematic motion blur	電影式動態模糊
 The games' own blur in cutscenes, never while you play. Used from the next start	遊戲本身在過場動畫中的模糊效果，遊玩時不會出現。下次啟動時生效
 For screens wider or taller than the games' 16:9. Fit shows the whole picture with bars, Zoom fills more and trims the edges, Stretch fills the screen. Used from the next start	適用於比遊戲的 16:9 更寬或更高的螢幕。「符合」以黑邊顯示完整畫面，「放大」填滿更多並裁掉邊緣，「延展」填滿整個螢幕。下次啟動時生效
-Gears of War 2: faster picture	Gears of War 2：畫面更快
-Draws at about 70% and scales up: smoother in the heaviest scenes, a softer picture. Used from the next start	以約 70% 繪製再放大：最吃重的場景更流暢，但畫面較柔和。下次啟動時生效
 Full: embers, dust and film grain. Simple: fewer of them. Still: no motion at all	完整：餘燼、塵埃和底片顆粒。簡易：效果較少。靜止：完全沒有動態
 How smoothly the menus move. Lower is easier on the battery	選單移動的流暢程度。越低越省電
 Overlay side	面板位置
@@ -1161,7 +1161,7 @@ Turn the device to aim, on top of the right stick. While aiming: only while you 
 Gyro sensitivity	體感靈敏度
 How far the camera turns for each turn of the device	每次轉動裝置時視角轉動的幅度
 Split-screen with a second controller	使用第二個控制器進行分割畫面
-Each controller is its own player. Off: every controller plays as player 1. Used from the next start	每個控制器各為一名玩家。關閉：所有控制器都以玩家 1 遊玩。下次啟動時生效
+Co-op and local Versus in Gears of War 1. Connect both controllers, then start the game. Turn it off to play alone	適用於 Gears of War 1 的合作模式與本機對戰。請先連接兩個控制器，再啟動遊戲。單人遊玩時請關閉
 What the second screen does during a game	遊戲進行時第二個螢幕的行為
 Goes black	全黑
 Hold Select in a game: right stick for brightness, bumpers for volume	遊戲中按住 Select：右搖桿調整亮度，肩鍵調整音量
@@ -1392,6 +1392,7 @@ Japan	日本
 Europe	歐洲
 Germany	德國
 Italy	義大利
+Americas	美洲
 Spain	西班牙
 USA	美國
 Australia	澳洲
@@ -1490,3 +1491,86 @@ That is the hold button. Choose another hold button first.	這是按住的按鈕
 %s was in use, so %s is now %s.	%s 已在使用中，所以「%s」現在改為 %s。
 Left paddle	左背鍵
 Right paddle	右背鍵
+Add only the games you want, in any order. The rest can come later.\n\nEach game needs two things you provide yourself:	只加入你想玩的遊戲，順序不限。其餘的之後再加。\n\n每款遊戲都需要你自行提供兩樣東西：
+Games we found install by themselves, one after another, while you carry on. Anything else: press the game's main button on its card and choose your files.\n\nNo title update yet? Install the game now and add it later; the game tells you which one it needs.	我們找到的遊戲會逐一自動安裝，你可以繼續進行。其他情況：在遊戲卡片上按下主要按鈕，再選擇你的檔案。\n\n還沒有遊戲更新？先安裝遊戲，之後再加入；遊戲會告訴你需要哪一個。
+Play right on the screen. A stick appears under each thumb: left to move, right to look. In menus, swipe to move and tap to choose. Connect a controller and it takes over.\n\nThe first tag on the top edge opens the session panel.	直接在螢幕上遊玩。每個拇指下方會出現一個搖桿：左邊移動，右邊轉視角。在選單中，滑動可移動，輕觸可選擇。連接控制器後，就改由控制器操作。\n\n上方邊緣的第一個標籤可開啟工作階段面板。
+While you play, touch the lower screen to see your controls.	遊玩時，觸碰下螢幕即可看到操作選項。
+For brightness, Android asks once: switch it on for Emergence Native, then come back.	調整亮度的權限，Android 只會詢問一次：為 Emergence Native 開啟後再返回。
+Only in Emergence Native: bot teammates in Horde. Gears of War 2 and 3 can fill your squad to five with the games' own bots, fighting on your team.\n\nSwitch it on here, or any time on a game's Details page.	只在 Emergence Native 中提供：持久戰機器人隊友。Gears of War 2 和 3 可以用遊戲自帶的機器人把你的小隊補滿五人，與你並肩作戰。\n\n在這裡開啟，或隨時在遊戲的詳情頁面開啟。
+Emergence Native is a work in progress. Fixes arrive as updates, and the app offers them by itself.\n\nAfter you play, a short performance summary goes to the project: frame rates, slow moments, missing shaders, the map you were on and your device's chip. No account, no saves, no names. It shows us what to fix on devices we don't own.\n\nTurn it off any time in Settings, under Player.	Emergence Native 仍在開發中。修正會以更新的形式推出，應用程式會自動提示你。\n\n每次遊玩後，會有一份簡短的效能摘要傳送給專案：影格率、變慢的時刻、缺少的著色器、你所在的地圖，以及裝置的晶片。不含帳號、存檔或名稱。這能讓我們知道，在我們沒有的裝置上該修正什麼。\n\n隨時可在「設定」的「玩家」中關閉。
+Squad's ready to move. Choose a game to set up or play. Its Details page has the rest: frame rate, graphics and extra content.\n\nReplay this from Settings > Help > Quick start.	小隊就緒，準備出發。選一款遊戲來安裝或遊玩。其餘選項都在它的詳情頁面：幀率、畫質和追加內容。\n\n你可以從「設定 > 說明 > 快速入門」重看導覽。
+Move	移動
+Look around	視角
+Panel	面板
+Touch controls: the left thumb moves, the right thumb looks	觸控操作：左拇指移動，右拇指轉視角
+Your games, saves and settings stay exactly where they are. Android may ask you to confirm. Emergence Native closes while it updates; then just open it again.	你的遊戲、存檔和設定都會原封不動。Android 可能會請你確認。更新時 Emergence Native 會關閉，之後再重新開啟即可。
+Android is finishing the update. Emergence Native will close; then just open it again.	Android 正在完成更新。Emergence Native 會關閉，之後再重新開啟即可。
+Android asks for two permissions, once each. Switch it on and you come straight back here.\n\nFiles: finds your games, title updates and add-ons by itself, on this device and your microSD card. Your files are never changed.\n\nBrightness: lets you change it from inside a game.	Android 會詢問兩項權限，各只問一次。開啟後就會直接回到這裡。\n\n檔案：自動在這台裝置和 microSD 卡上尋找你的遊戲、遊戲更新和追加內容。你的檔案絕不會被更改。\n\n亮度：讓你在遊戲中直接調整。
+Rather use other keys? Change both sets in Settings > In game > Quick keys.	想用其他按鍵？兩組按鍵都可以在「設定 > 遊戲中 > 快捷鍵」更改。
+Allow all three	全部允許
+Allow the rest	允許其餘項目
+Android keeps three switches, each on its own page. Press once, flip each switch, and the next page opens by itself.\n\nFiles: finds your games, title updates and add-ons. Your files are never changed.\n\nBrightness: lets you change it from inside a game.\n\nUpdates: lets the app install its own new versions.	Android 有三個開關，各在自己的頁面上。只要按一次，逐一開啟開關，下一個頁面就會自動打開。\n\n檔案：尋找你的遊戲、遊戲更新和追加內容。你的檔案絕不會被更改。\n\n亮度：讓你在遊戲中直接調整。\n\n更新：讓應用程式安裝自己的新版本。
+Its achievements appear here once the game is installed	安裝遊戲後，成就會顯示在這裡
+Its achievement list could not be read from the game's files	無法從遊戲檔案讀取成就清單
+Reading its achievements from the game's files...	正在從遊戲檔案讀取成就…
+Put any of the games' buttons on another button, a trigger or a back paddle	把遊戲的任何按鈕改到另一個按鈕、扳機鍵或背鍵上
+1 button changed	已變更 1 個按鈕
+%d buttons changed	已變更 %d 個按鈕
+ and 	和
+Buttons	按鈕
+Each row is one of the games' buttons, with the button that presses it. Choose a row, then press the button you want there. Used from the next start of a game.	每一列是遊戲的一個按鈕，以及用來按下它的按鈕。選擇一列，然後按下你想用的按鈕。下次啟動遊戲時生效。
+Pressed with %s	由 %s 按下
+Swap A with B, and X with Y	A 與 B 互換，X 與 Y 互換
+For a pad whose letters sit the other way round	適用於字母位置相反的手把
+Every button presses its own, and added buttons are taken off	每個按鈕按下自己原本的按鈕，並移除新增的按鈕
+The sticks and the D-pad stay as they are, and so do these menus. A back paddle is added to the button's own. It works when your device or controller sends it as a button of its own.	搖桿和方向鍵維持不變，這些選單也一樣。背鍵會加在原本的按鈕之外。當你的裝置或手把把它當成獨立按鈕送出時才有作用。
+Button for %s	%s 的按鈕
+A button, a trigger or a back paddle.	按鈕、扳機鍵或背鍵。
+The sticks and the D-pad stay as they are. Press a button, a trigger or a back paddle.	搖桿和方向鍵維持不變。請按按鈕、扳機鍵或背鍵。
+That is one added button too many. Go back to standard first.	新增的按鈕太多了。請先恢復標準設定。
+%s now presses %s as well.	%s 現在也會按下 %s。
+%s now presses %s, and %s presses %s.	%s 現在按下 %s，而 %s 按下 %s。
+Performance overlay	效能顯示
+Lite	精簡
+Full view	完整檢視
+The frame rate in the top left corner of the game. Lite adds a trace, the frame time, the graphics chip's load and clock, and the temperature, in one line. Full view is a panel with a small moving graph for each reading, and can cost a little speed. Also in the overlay during play	在遊戲畫面左上角顯示幀率。精簡會在同一行加上走勢、幀時間、圖形晶片的負載與時脈，以及溫度。完整檢視是一個面板，每項數值都有一個會動的小圖表，可能會略微影響速度。遊玩時也能在面板中調整
+Five hours in	已遊玩五小時
+How are we doing	我們做得如何
+Three quick ratings, and what you would want next.	三個快速評分，以及你接下來想要什麼。
+What got in the way?	是什麼造成了困擾？
+Slowdowns	速度變慢
+Crashes	當機
+Emergence Native overall	Emergence Native 整體
+Setup and menus	安裝與選單
+How the games run	遊戲執行狀況
+What would you want next?	你接下來想要什麼？
+Pick two	選兩項
+Online with friends	與朋友連線
+Private lobbies you host	由你開設的私人房間
+Higher frame rates	更高的幀率
+A steadier 40 or 60	更穩定的 40 或 60
+Sharper picture	更清晰的畫面
+Above the original 720p	高於原本的 720p
+Fewer rough edges	更加精緻
+Glitches and crashes first	先解決畫面錯誤與當機
+Better controls	更好的操作
+Controller, touch and gyro	手把、觸控與陀螺儀
+Another game series	另一個遊戲系列
+Tell us which one below	在下方告訴我們是哪一個
+Online: which mode first?	連線：先做哪個模式？
+Horde	持久戰
+Campaign co-op	戰役合作
+Versus	對戰
+What do you like, what would you change? Any language.	你喜歡什麼，想改變什麼？任何語言都可以。
+The ideas are ones we are weighing, not promises. A quote on our site never carries your name. Sent with it: your play time, device, chip and app version.	這些是我們正在考慮的想法，並非承諾。網站上的引用絕不會附上你的名字。同時會送出：你的遊玩時間、裝置、晶片與應用程式版本。
+Give a rating, pick an idea or write a line first.	請先給個評分、選一個想法，或寫一句話。
+Send, and you may quote me	送出，並同意引用
+Send privately	私下送出
+Thank you	謝謝你
+Emergence Native is a passion project, led by one person. You gave it hours of your time, and then a little more to tell me how it went. I don't take that lightly.	Emergence Native 是一個由一個人帶領、出於熱情的專案。你為它付出了好幾個小時，又多花了一點時間告訴我感想。這份心意我非常珍惜。
+I read every one of these, and what you told me will help shape where Emergence goes next. Thank you for playing, and for caring enough to say something.	每一則訊息我都會親自閱讀，你告訴我的內容會幫助決定 Emergence 接下來的方向。謝謝你遊玩，也謝謝你願意花心思說出來。
+I hope to keep seeing you on Sera.	希望能繼續在 Sera 見到你。
+Rate and share ideas	評分與分享想法
+Three quick ratings and what you would want next	三個快速評分，以及你接下來想要什麼
+Not rated yet	尚未評分
+A game with only one kind of Spanish uses that one	只有一種西班牙文的遊戲會使用該種

@@ -42,6 +42,8 @@ public class GameHostActivity extends SDLActivity {
     private static final String TAG = "EmergenceHost";
     public static final String ACTION_UNLOCKED = "org.emergencenative.host.UNLOCKED";
     public static final String ACTION_SAVED = "org.emergencenative.host.SAVED";
+    /** The game came to the screen ("on" true) or left it: the launcher's lower screen comes and goes with it. */
+    public static final String ACTION_SHOWN = "org.emergencenative.host.SHOWN";
     // The signed in profile of the runtime (its XUID): the folder under user/ that holds saves.
     public static final String CONTENT_USER = "B13EBABEBABEBABE";
     private static final int REQUEST_SESSION_PANEL = 4101;
@@ -88,6 +90,8 @@ public class GameHostActivity extends SDLActivity {
             getWindow().setAttributes(lp);
         }
     }
+
+    private ScreenRate screenRate;   // testing only (EN_SCREEN_RATE); null in every normal start
 
     // ---- start-up ------------------------------------------------------------------------
 
@@ -147,7 +151,7 @@ public class GameHostActivity extends SDLActivity {
         } catch (RuntimeException | OutOfMemoryError e) {
             android.util.Log.w(TAG, "Shader seed not merged: " + e);
         }
-        // Gears of War 2's render scale, the player's choice in the launcher ("en.render_scale", 100 when absent).
+        // Gears of War 2's render scale: 100, or what a test start asks for. The launcher no longer offers it.
         if ("gow2".equals(game)) {
             int scale = 100;
             try { if (extra("en.render_scale") != null) scale = Integer.parseInt(extra("en.render_scale")); } catch (NumberFormatException ignored) {}
@@ -241,6 +245,40 @@ public class GameHostActivity extends SDLActivity {
         HORDE_BOTS.put("gow2", "EN_GOW2_HORDE_BOTS=1");   // Gears 2 session, 2026-12-23 (05d25ad)
     }
 
+    /**
+     * Per game: the switch that tells the game a second player is signed in. The runtime signs in one player only, so
+     * without it a game that wants two for split-screen stops at "sign in" (a player's report, 2026-12-26).
+     * A game is listed here once its library knows the switch.
+     */
+    private static final java.util.Map<String, String> SECOND_PLAYER = new java.util.HashMap<>();
+    static {
+        SECOND_PLAYER.put("gow1", "EN_GOW1_SECOND_PLAYER");   // Gears 1 session, 2026-12-23 (perf_hooks.cpp)
+    }
+
+    /** Split-screen on: each controller is a player (getArguments), and the game hears that player 2 is there. */
+    private boolean splitScreen() {
+        return "1".equals(extra("en.split_pads")) && !touchShared;
+    }
+
+    /** After touchShared is known and before native code starts. A test option that names the switch keeps its say. */
+    private void signInSecondPlayer() {
+        String name = SECOND_PLAYER.get(game);
+        if (name == null || !splitScreen() || System.getenv(name) != null) return;
+        // Only with a second controller there: a game with two players signed in refuses single player ("too many
+        // players signed in", seen in Gears 1 2026-12-26), and the setting may have been left on.
+        int pads = allPads();
+        if (pads < 2) {
+            android.util.Log.i(TAG, "split-screen: on, but " + pads + " controller(s); player 2 not signed in");
+            return;
+        }
+        try {
+            android.system.Os.setenv(name, "1", true);
+            android.util.Log.i(TAG, "split-screen: player 2 signed in for " + game);
+        } catch (android.system.ErrnoException e) {
+            android.util.Log.w(TAG, "Could not sign in player 2: " + e);
+        }
+    }
+
     // "--en.env=NAME=VALUE" among the pack's arguments or the test options sets an environment
     // variable before any native code starts (test options last, so they win); getArguments()
     // does not pass these on to the game, whose settings parser does not know them.
@@ -257,6 +295,14 @@ public class GameHostActivity extends SDLActivity {
         if ("1".equals(extra("en.horde_bots"))) {
             String bots = HORDE_BOTS.get(game);
             if (bots != null) tokens.add("--en.env=" + bots);
+        }
+        // "en.spanish": which Spanish Gears of War takes when the disc has both (SpanishText).
+        String region = SpanishText.region(game, extra("en.spanish"));
+        if (region != null) tokens.add("--en.env=" + SpanishText.REGION + "=" + region);
+        // The last start died while it prepared its shaders on a Mali: the plainer start (StartCrash).
+        if (StartCrash.plainStart(this, files, runtimeBuild, driverFolder == null)) {
+            tokens.addAll(java.util.Arrays.asList(StartCrash.switches(game)));
+            android.util.Log.i(TAG, "plain shader start for " + game + " after a crash in the preparation");
         }
         String options = testOptions();
         if (options != null) {
@@ -326,7 +372,7 @@ public class GameHostActivity extends SDLActivity {
     // new one (leaving the game for Home, Settings or sleep, and coming back): see EnSurface.
     @Override
     protected org.libsdl.app.SDLSurface createSDLSurface(android.content.Context context) {
-        return new EnSurface(context, configured ? findLibrary("librexgpu.so") : null, frameRate);
+        return new EnSurface(context, configured ? findLibrary("librexgpu.so") : null, frameRate, screenRate);
     }
 
     @Override
@@ -386,6 +432,17 @@ public class GameHostActivity extends SDLActivity {
         return seen.size();
     }
 
+    /** Every physical gamepad, built-in ones too (they may or may not call themselves external); one listed twice counts once. */
+    private static int allPads() {
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int id : android.view.InputDevice.getDeviceIds()) {
+            android.view.InputDevice d = android.view.InputDevice.getDevice(id);
+            if (d == null || d.isVirtual() || !TouchConfig.pad(d)) continue;
+            seen.add(d.getVendorId() + ":" + d.getProductId() + ":" + d.getDescriptor());
+        }
+        return seen.size();
+    }
+
     @Override
     protected String[] getArguments() {
         ArrayList<String> args = new ArrayList<String>();
@@ -420,6 +477,8 @@ public class GameHostActivity extends SDLActivity {
                 }
             }
         }
+        String spain = SpanishText.argument(game, extra("en.spanish"));   // which Spanish, when the disc has both
+        if (spain != null) args.add(spain);
         // "en.graphics": the player's graphics quality from the launcher (its Graphics class picks it for the device
         // unless they chose). High is the full picture the games were tested with: nothing is added. Medium and Low
         // reduce from there; today that is texture filtering (anisotropic 2x / 1x; the engine's own is 4x), and
@@ -462,7 +521,7 @@ public class GameHostActivity extends SDLActivity {
         // controller", stuck on the menu). Built-in pads report themselves as external (the Thor's "Odin Controller"
         // does), so counting cannot tell them from a second player's. Every pad feeds player 1 (the engine's shared
         // pads) unless the player turned on split-screen in the launcher (Settings > Playing).
-        boolean split = "1".equals(extra("en.split_pads")) && !touchShared;
+        boolean split = splitScreen();
         if (!split) args.add("--hid.shared_pads=true");
         android.util.Log.i(TAG, "controllers: " + externalPads() + " external, " + (split ? "one player each (split-screen on)" : "all feed player 1"));
         // Every game logs each frame over 50 ms with its cause (SDK patch 0027): any session played on a test
@@ -513,8 +572,10 @@ public class GameHostActivity extends SDLActivity {
             configureFrameRate();
             keepJavaCrash();
             applyEnvironmentOptions();
+            screenRate = ScreenRate.start(this, System.getenv(ScreenRate.SWITCH));
             selectDriver();
-            // A leftover from a start that was killed half way would show a stuck bar.
+            // A leftover from a start that was killed half way would show a stuck bar. StartCrash has read it by now
+            // (applyEnvironmentOptions).
             new File(files, "cache/shaders/startup_progress.txt").delete();
             new File(files, "cache/shaders/startup_done").delete();   // last run's first-frame marker (SDK 0048)
         } catch (IOException e) {
@@ -540,7 +601,10 @@ public class GameHostActivity extends SDLActivity {
         // preserve the existing split-screen setting and do not register an unused virtual pad.
         TouchConfig touchConfig = TouchConfig.read(getIntent());
         touchShared = touchConfig.available(this);
+        // Split-screen with two controllers there: touch on Auto steps aside, or it would keep every pad on player 1.
+        if (touchShared && touchConfig.mode == TouchPolicy.AUTO && "1".equals(extra("en.split_pads")) && allPads() >= 2) touchShared = false;
         org.libsdl.app.TouchPad.prepare(touchShared);
+        signInSecondPlayer();
         super.onCreate(savedInstanceState);
         // Game rumble on the handheld's own motor when the built-in pad has none (SDL's onCreate set up its handler).
         try { org.libsdl.app.EnHaptics.install(this); } catch (RuntimeException | LinkageError e) {
@@ -557,6 +621,27 @@ public class GameHostActivity extends SDLActivity {
         addContentView(touch, new android.view.ViewGroup.LayoutParams(-1, -1));
         touch.requestApplyInsets();
         startWatching();
+        perfHud(PerfHud.mode(extra(PerfHud.EXTRA)));
+    }
+
+    // ---- the performance overlay (PerfHud; Settings > In game, and the session panel) ----
+
+    private PerfHud hud;
+    private final long startedAt = System.currentTimeMillis();
+
+    private void perfHud(int mode) {
+        if (hud == null) {
+            if (mode == PerfHud.OFF) return;
+            hud = new PerfHud(this, frameRate);
+            int edge = Math.round(10 * getResources().getDisplayMetrics().density);
+            android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(-2, -2, android.view.Gravity.TOP | android.view.Gravity.START);
+            lp.setMargins(edge, edge, 0, 0);
+            addContentView(hud, lp);
+            android.util.Log.i(TAG, "Performance overlay: " + (mode == PerfHud.FULL ? "full" : mode == PerfHud.LITE ? "lite" : "frame rate"));
+        }
+        hud.setMode(mode);
+        if (mode == PerfHud.OFF) hud.stop();
+        else hud.watch(new File(files, "logs"), game, startedAt);
     }
 
     // "--en.sustained=1" among the pack's arguments or the test options: ask Android for sustained performance on the
@@ -603,6 +688,7 @@ public class GameHostActivity extends SDLActivity {
             try { org.libsdl.app.SDLControllerManager.releaseAll(); } catch (RuntimeException | LinkageError e) {
                 android.util.Log.w(TAG, "held input not released: " + e);
             }
+            if (remap != null) remap.reset();
         }
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
@@ -693,7 +779,103 @@ public class GameHostActivity extends SDLActivity {
             if (held && !chord().held()) catchUpWithSticks();
             if (taken) return true;
         }
-        return super.dispatchKeyEvent(event);
+        return keyToGame(event);
+    }
+
+    // ---- the player's own buttons (PadMap; Settings > In game > Buttons) ----------------
+
+    private PadMap padMap;      // null: every button as the game expects it, and nothing below does anything
+    private PadRemap remap;
+    private boolean padRead;
+    private android.view.KeyEvent padFrom;   // the key event being translated, while it is
+    private int padDevice;
+    private long padTime;
+    private final float[] padTriggers = new float[2];
+    /** Per pad: its last stick-and-trigger event as it came, before the triggers were rewritten. */
+    private final android.util.SparseArray<android.view.MotionEvent> padLast = new android.util.SparseArray<android.view.MotionEvent>();
+
+    private PadRemap remap() {
+        if (padRead) return remap;
+        padRead = true;
+        PadMap m = PadMap.parse(extra(PadMap.EXTRA));
+        if (!m.isStandard()) {
+            padMap = m;
+            remap = new PadRemap(m);
+            android.util.Log.i(TAG, "Buttons " + m);
+        }
+        return remap;
+    }
+
+    private final PadRemap.Out padOut = new PadRemap.Out() {
+        @Override public void button(int button, boolean down) {
+            int code = PadMap.key(button), action = down ? android.view.KeyEvent.ACTION_DOWN : android.view.KeyEvent.ACTION_UP;
+            android.view.KeyEvent from = padFrom;
+            android.view.KeyEvent event = from != null && from.getKeyCode() == code && from.getAction() == action && from.getDeviceId() == padDevice ? from
+                    : new android.view.KeyEvent(padTime, padTime, action, code, 0, 0, padDevice, 0, 0, android.view.InputDevice.SOURCE_GAMEPAD);
+            GameHostActivity.super.dispatchKeyEvent(event);
+        }
+        @Override public void triggers() { triggersToGame(padDevice, padTime); }
+    };
+
+    /**
+     * The pad the game should hear this from. A back paddle can be a device of its own that is no game pad (a small
+     * keyboard): what it presses is sent as coming from the pad that was used last.
+     */
+    private int padFor(int device) {
+        try {
+            if (org.libsdl.app.SDLControllerManager.isDeviceSDLJoystick(device)) return lastPad = device;
+            if (lastPad != 0) return lastPad;
+            for (int id : android.view.InputDevice.getDeviceIds()) if (org.libsdl.app.SDLControllerManager.isDeviceSDLJoystick(id)) return lastPad = id;
+        } catch (RuntimeException | LinkageError ignored) {}
+        return device;
+    }
+    private int lastPad;
+
+    /** A key on its way to the game (straight, or let through by the quick keys). */
+    private boolean keyToGame(android.view.KeyEvent event) {
+        PadRemap r = remap();
+        int action = event.getAction();
+        if (r == null || (action != android.view.KeyEvent.ACTION_DOWN && action != android.view.KeyEvent.ACTION_UP)) return super.dispatchKeyEvent(event);
+        int id = QuickPad.id(event), own = PadMap.index(id);
+        int device = padFor(event.getDeviceId());
+        boolean axes = QuickPad.axisTriggers(android.view.InputDevice.getDevice(device));
+        if (padMap.target(id) < 0 && !(axes && (own == PadMap.LT || own == PadMap.RT))) return super.dispatchKeyEvent(event);
+        // A held key's repeats say nothing new to a game.
+        if (action == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() > 0) return true;
+        padFrom = event; padDevice = device; padTime = event.getEventTime();
+        r.key(id, action == android.view.KeyEvent.ACTION_DOWN, axes, padOut);
+        padFrom = null;
+        return true;
+    }
+
+    /** A stick-and-trigger event with the triggers as the map makes them. Null: this one goes as it is. */
+    private android.view.MotionEvent retriggered(android.view.MotionEvent event) {
+        PadRemap r = remap();
+        if (r == null || !padMap.touchesTriggers() || !QuickPad.isStick(event)) return null;
+        int device = event.getDeviceId();
+        android.view.MotionEvent old = padLast.get(device);
+        if (old != event) {
+            if (old != null) old.recycle();
+            padLast.put(device, android.view.MotionEvent.obtain(event));
+        }
+        padFrom = null; padDevice = device; padTime = event.getEventTime();
+        r.triggers(QuickPad.lt(event), QuickPad.rt(event), padTriggers, padOut);
+        return QuickPad.withTriggers(event, padTriggers[0], padTriggers[1]);
+    }
+
+    /** A button that presses a trigger went down or up: the game is told where the triggers are now. */
+    private void triggersToGame(int device, long time) {
+        android.view.MotionEvent last = padLast.get(device), made = last == null ? QuickPad.rest(device, time) : null;
+        android.view.MotionEvent from = last != null ? last : made;
+        // SDL takes an axis's first value for its rest: a pad that has sent none yet shows its triggers at rest first,
+        // or the first press of a button that is a trigger would be lost (2026-12-27).
+        if (made != null) { super.dispatchGenericMotionEvent(made); padLast.put(device, android.view.MotionEvent.obtain(made)); }
+        remap.triggers(QuickPad.lt(from), QuickPad.rt(from), padTriggers, padOut);
+        android.view.MotionEvent sent = QuickPad.withTriggers(from, padTriggers[0], padTriggers[1]);
+        super.dispatchGenericMotionEvent(sent);
+        if (gyro != null) gyro.afterMotion(sent);
+        sent.recycle();
+        if (made != null) made.recycle();
     }
 
     private final QuickKeys quick = new QuickKeys(this);
@@ -709,7 +891,7 @@ public class GameHostActivity extends SDLActivity {
         chord = new QuickChord<android.view.KeyEvent>(binds, new QuickChord.Host<android.view.KeyEvent>() {
             @Override public void send(android.view.KeyEvent event, boolean down) {
                 int want = down ? android.view.KeyEvent.ACTION_DOWN : android.view.KeyEvent.ACTION_UP;
-                GameHostActivity.super.dispatchKeyEvent(event.getAction() == want ? event : android.view.KeyEvent.changeAction(event, want));
+                keyToGame(event.getAction() == want ? event : android.view.KeyEvent.changeAction(event, want));
             }
             @Override public void step(int role) {
                 if (role == QuickBinds.BRIGHT_UP || role == QuickBinds.BRIGHT_DOWN) quick.brightness(role == QuickBinds.BRIGHT_UP ? 1 : -1);
@@ -753,8 +935,15 @@ public class GameHostActivity extends SDLActivity {
     }
 
     private boolean motionToGame(android.view.MotionEvent event) {
-        boolean taken = super.dispatchGenericMotionEvent(event);
-        if (gyro != null) gyro.afterMotion(event);
+        android.view.MotionEvent mapped = retriggered(event);   // the player's own buttons, where a trigger is among them
+        if (mapped == null) {
+            boolean taken = super.dispatchGenericMotionEvent(event);
+            if (gyro != null) gyro.afterMotion(event);
+            return taken;
+        }
+        boolean taken = super.dispatchGenericMotionEvent(mapped);
+        if (gyro != null) gyro.afterMotion(mapped);
+        mapped.recycle();
         return taken;
     }
 
@@ -786,6 +975,7 @@ public class GameHostActivity extends SDLActivity {
             editTouchOnResume = data.getBooleanExtra(TouchConfig.PREFIX + "edit", false);
         }
         if (resultCode != RESULT_END_SESSION) EnSurface.panel(false);
+        if (data != null && data.hasExtra(PerfHud.EXTRA)) perfHud(PerfHud.mode(data.getStringExtra(PerfHud.EXTRA)));
         // Gyro aim tuned in the panel: the new mode and sensitivity take over as the game resumes (onResume).
         if (data != null && data.hasExtra("en.gyro_aim")) {
             gyroMode = data.getStringExtra("en.gyro_aim");
@@ -1368,12 +1558,25 @@ public class GameHostActivity extends SDLActivity {
 
     @Override
     protected void onDestroy() {
+        if (screenRate != null) screenRate.stop();
+        if (hud != null) hud.stop();
         if (touch != null) touch.close();
         if (unlockShown != null) { try { unregisterReceiver(unlockShown); } catch (RuntimeException ignored) {} unlockShown = null; }
         // Closed in the middle of the fade: the end action may never run, so the pictures go here.
         if (loading != null) { loading.release(); loading = null; }
         endLoadingMusic(true);
         super.onDestroy();
+    }
+
+    @Override
+    protected void onStart() { super.onStart(); tellShown(true); }
+
+    @Override
+    protected void onStop() { tellShown(false); super.onStop(); }
+
+    private void tellShown(boolean on) {
+        try { sendBroadcast(new android.content.Intent(ACTION_SHOWN).setPackage(getPackageName()).putExtra("on", on)); }
+        catch (RuntimeException e) { android.util.Log.w(TAG, "shown: " + e); }
     }
 
     private void startLoadingMusic() {
@@ -1451,13 +1654,29 @@ public class GameHostActivity extends SDLActivity {
         else card.animate().alpha(0f).setDuration(400).withEndAction(gone);
     }
 
+    // How long this game has been on the screen (PlayTime): noted every minute, so a crash loses little.
+    private long shownSince;
+    private final Runnable playTimer = new Runnable() {
+        @Override public void run() { notePlayTime(); chordHandler.postDelayed(this, 60000); }
+    };
+
+    private void notePlayTime() {
+        long now = android.os.SystemClock.uptimeMillis(), seconds = shownSince == 0 ? 0 : (now - shownSince) / 1000;
+        if (seconds <= 0 || game == null) return;
+        shownSince += seconds * 1000;
+        PlayTime.add(getFilesDir(), game, seconds);
+    }
+
     @Override
     protected void onPause() {
+        notePlayTime();
+        chordHandler.removeCallbacks(playTimer);
         if (touch != null) touch.resume(false);
         // Away from the game (Home, another app, screen off): the loading music stops with it, not in the background.
         endLoadingMusic(true);
         letGoOfQuickKeys();
         if (gyro != null) gyro.stop();
+        if (hud != null) hud.stop();   // nothing to count while the game is away, and nothing may run for it
         super.onPause();
     }
 
@@ -1497,6 +1716,9 @@ public class GameHostActivity extends SDLActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (hud != null) perfHud(hud.mode());
+        shownSince = android.os.SystemClock.uptimeMillis();
+        chordHandler.postDelayed(playTimer, 60000);
         String mode = gyroMode != null ? gyroMode : extra("en.gyro_aim");
         if (gyro == null && ("aim".equals(mode) || "always".equals(mode))) {
             float gain = 0.65f;

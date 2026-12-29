@@ -118,50 +118,18 @@ final class WhatsNew {
         String[] n = newest();
         if (n == null) return false;
         Journal.note("whats new", "shown for " + v);
-        LinearLayout p = Screens.panel(a, T.t("Version ") + v, T.t("Emergence Native updated"), null);
-        // The note is long: on a short screen (an Odin 3: 480 dp high) it ran off the top and bottom. The lines scroll
-        // inside the panel, which never grows past the screen; the title and the button always show.
-        final LinearLayout panel = p;
-        final LinearLayout lines = new LinearLayout(a.ui);
-        lines.setOrientation(LinearLayout.VERTICAL);
-        final android.widget.ScrollView scroll = new android.widget.ScrollView(a.ui) {
-            @Override protected void onMeasure(int w, int h) {
-                android.graphics.Rect seen = new android.graphics.Rect();
-                getWindowVisibleDisplayFrame(seen);
-                int cap = Math.max(Ui.dp(90), seen.height() - Ui.dp(32) - Screens.around(panel, this, Ui.dp(210)));
-                if (android.view.View.MeasureSpec.getMode(h) != android.view.View.MeasureSpec.UNSPECIFIED) cap = Math.min(cap, android.view.View.MeasureSpec.getSize(h));
-                super.onMeasure(w, android.view.View.MeasureSpec.makeMeasureSpec(cap, android.view.View.MeasureSpec.AT_MOST));
-            }
-        };
-        scroll.setFocusable(false);
-        scroll.setVerticalFadingEdgeEnabled(true); scroll.setFadingEdgeLength(Ui.dp(28));
-        scroll.setVerticalScrollBarEnabled(true);
-        scroll.addView(lines, new android.widget.FrameLayout.LayoutParams(-1, -2));
-        android.widget.FrameLayout hold = new android.widget.FrameLayout(a.ui);   // Screens.around measures round a held scroller
-        hold.addView(scroll, new android.widget.FrameLayout.LayoutParams(-1, -2));
-        Kit.add(p, hold, -1, -2, 6);
-        p = lines;
+        NewsPanel box = new NewsPanel(a, T.t("Version ") + v, T.t("Emergence Native updated"), null);
         for (int i = 1; i < n.length; i++) {
             LinearLayout row = new LinearLayout(a.ui);
             row.setGravity(Gravity.TOP);
             TextView dot = Ui.text(a.ui, "•", 15.5f, Ui.BLOOD_HOT);
             row.addView(dot, new LinearLayout.LayoutParams(Ui.dp(18), -2));
             row.addView(Ui.text(a.ui, T.t(n[i]), 15.5f, Ui.SECOND), new LinearLayout.LayoutParams(0, -2, 1));
-            Kit.add(p, row, -1, -2, i == 1 ? 14 : 8);
+            Kit.add(box.words, row, -1, -2, i == 1 ? 0 : 8);
         }
         android.view.View ok = Kit.button(a.ui, T.t("Got it"), Plate.PRIMARY, x -> a.closeDialog());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        lp.topMargin = Ui.dp(20); lp.gravity = Gravity.END;
-        panel.addView(ok, lp);
-        // The button holds the cursor; up and down on it move the lines.
-        ok.setOnKeyListener((btn, code, e) -> {
-            if (code != android.view.KeyEvent.KEYCODE_DPAD_UP && code != android.view.KeyEvent.KEYCODE_DPAD_DOWN) return false;
-            if (e.getAction() == android.view.KeyEvent.ACTION_DOWN) scroll.smoothScrollBy(0, (code == android.view.KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1) * Ui.dp(90));
-            return true;
-        });
-        a.dialog(panel, ok, 760);
-        // Something that settles after the note opens (the library taking its place at a start) must not keep the cursor.
-        for (int ms : new int[]{400, 1200, 2500}) ok.postDelayed(() -> { if (ok.isAttachedToWindow() && !ok.isFocused()) ok.requestFocus(); }, ms);
+        box.buttons(ok);
+        box.open(ok, ok);
         return true;
     }
 }

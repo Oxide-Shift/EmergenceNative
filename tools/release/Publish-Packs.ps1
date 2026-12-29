@@ -91,6 +91,36 @@ if ($live) {
     $live.packs | ForEach-Object { "  {0,-8} {1,-8} {2}" -f $_.kind, $_.id, $_.build }
 } else { "Live now: nothing published." }
 
+# Everything a player will see must fit their screen (owner, 2026-12-28). A set whose launcher, words or notice differ
+# from the live ones needs a passed run of tools\release\fit_check.py --set <this set>, made with exactly these.
+function Read-Words($i) {
+    $l = if ($i -and $i.PSObject.Properties['launcher']) { $i.launcher } else { $null }
+    $n = if ($i -and $i.PSObject.Properties['notice'] -and $i.notice) { $i.notice.id } else { '' }
+    $news = if ($l -and $l.PSObject.Properties['news']) { $l.news } else { '' }
+    $old = if ($l -and $l.PSObject.Properties['notes']) { $l.notes } else { '' }
+    [pscustomobject]@{ Apk = if ($l) { "$($l.sha256)".ToLower() } else { '' }; News = "$news"; Old = "$old"; Notice = $n }
+}
+$new = Read-Words $ix; $was = Read-Words $live
+if ($new.Old -and $new.Old -ne $was.Old) { throw 'The launcher entry has words in "notes", which launchers up to 43 show in a box that cannot scroll. Build the set with set_index.py, which puts them into "news".' }
+if ($new.Apk -and ($new.Apk -ne $was.Apk -or $new.News -ne $was.News -or $new.Notice -ne $was.Notice)) {
+    $report = Join-Path $R "out\fit\$($new.Apk).json"
+    $fit = if (Test-Path $report) { Get-Content $report -Raw -Encoding utf8 | ConvertFrom-Json } else { $null }
+    $why = if (-not $fit) { 'has not been checked' } elseif (-not $fit.passed) { 'did not pass' } elseif ($fit.news -ne $new.News -or $fit.notice -ne $new.Notice) { 'was checked with other words' } else { '' }
+    if ($why) {
+        $say = "Screen sizes: this launcher $why. Run tools\release\fit_check.py --set $Set first."
+        if ($Go) { throw $say } else { $say }
+    } else { "Screen sizes: passed ($($fit.right) looked at, $($fit.at))." }
+}
+
+# A notice shows once per player. One that was sent before and is not the live one would be shown to them again.
+$note = if ($ix.PSObject.Properties['notice'] -and $ix.notice) { $ix.notice.id } else { '' }
+"Notice in this set: $(if ($note) { $note } else { 'none' })"
+$sentFile = Join-Path $PSScriptRoot 'notices-sent.txt'
+$liveNote = if ($live -and $live.PSObject.Properties['notice'] -and $live.notice) { $live.notice.id } else { '' }
+if ($note -and $note -ne $liveNote -and (@(Get-Content $sentFile) -ccontains $note)) {
+    throw "The notice '$note' was sent to players before and is not the live one: they would see it again. Build the set without it (set_index.py --no-notice) or give a new notice its own id."
+}
+if ($note -and (@(Get-Content $sentFile) -cnotcontains $note)) { "This notice is new: add '$note' to tools\release\notices-sent.txt after publishing." }
 if (-not $Go) { "Dry run. Add -Go to publish (owner's go-ahead required)."; return }
 
 # 3. Upload to staging, then put files in place with the index last.

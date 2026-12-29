@@ -37,6 +37,8 @@ def main():
     ap.add_argument("--launcher-apk", default="")
     ap.add_argument("--launcher-url", default="")
     ap.add_argument("--launcher-notes", default="")
+    ap.add_argument("--launcher-words", action="store_true",
+                    help="keep the launcher entry but put its words where only launchers with the scrolling box read them")
     ap.add_argument("--launcher-version", default="",
                     help='"code:name", for example "37:0.7.4", when the APK was not built from this working copy '
                          "(a hotfix branch); default: this copy's frontend/AndroidManifest.xml")
@@ -63,6 +65,11 @@ def main():
                 os.link(src / name, out / name)   # the same file, no second copy on the disk
             except OSError:
                 shutil.copy2(src / name, out / name)
+    if args.launcher_words:
+        index["launcher"].update(build_pack.launcher_news(index["launcher"].get("news") or index["launcher"].get("notes", "")))
+    kept = (index.get("launcher") or {}).get("url", "")
+    if kept and not args.launcher_apk and not kept.startswith("https://"):
+        shutil.copy2(src / kept, out / kept)   # the launcher hosted beside the list goes along
     was = index["generated"]
     index["generated"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     index.pop("notice", None)
@@ -80,7 +87,8 @@ def main():
         if hosted:
             shutil.copy2(launcher, out / args.launcher_url)
         index["launcher"] = {"version": m.group(2), "versionCode": int(m.group(1)), "size": launcher.stat().st_size,
-                             "sha256": build_pack.sha256(launcher), "url": args.launcher_url, "notes": args.launcher_notes}
+                             "sha256": build_pack.sha256(launcher), "url": args.launcher_url,
+                             **build_pack.launcher_news(args.launcher_notes)}
     (out / "index.json").write_text(json.dumps(index, indent=1), encoding="utf-8")
     build_pack.java("sign", key, out / "index.json")
     print(build_pack.java("verify", public, out / "index.json"), "index.json")

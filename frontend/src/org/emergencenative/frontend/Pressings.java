@@ -38,6 +38,7 @@ final class Pressings {
         new P("gow3", "6EE9A50B", "Italy", "TU_16L625B_000000K000000.00000000001G5", true),
         new P("gow3", "5AC92688", "Japan", "TU_16L625B_0000018000000.00000000001GA", true),
         new P("gow3", "6EF14DF9", "Spain", "TU_16L625B_0000014000000.00000000001G9", true),
+        new P("gow3", "02EEE060", "Americas", "TU_16L625B_000000S000000.00000000001G7", true),
         new P("gowj", "3528321A", null, "TU_16L62H6_000000C000000.0000000000103", true),
         new P("gowj", "250B2C78", "Europe", "TU_16L62H6_0000014000000.0000000000109", true),
         new P("gowj", "7DE8C9FE", "Europe (English, Russian)", "TU_16L62H6_000001C000000.000000000010B", true),
@@ -121,6 +122,8 @@ final class Pressings {
                 return T.t("Europe");
             case "Germany":
                 return T.t("Germany");
+            case "Americas":
+                return T.t("Americas");
             case "Italy":
                 return T.t("Italy");
             case "Spain":

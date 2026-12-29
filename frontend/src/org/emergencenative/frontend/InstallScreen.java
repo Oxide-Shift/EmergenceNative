@@ -195,6 +195,10 @@ final class InstallScreen extends Screens.Screen {
         root.setKeepScreenOn(false);
         if (job.done) {
             a.breach.erupt();
+            if (!job.preview && !job.needsUpdate) {
+                detail.setSingleLine(false);
+                detail.setText(T.t("Everything is in place.") + " " + T.t("This game is copied and checked, so you can delete its original disc file (.iso) to free up space. Keep a backup somewhere in case you ever want to reinstall."));
+            }
             hero.stage(job.needsUpdate ? T.t("Needs its title update") : T.t("Ready to open"), job.needsUpdate ? Ui.WARN : Ui.OK);
             if (job.preview) act(T.t("Done"), Plate.PRIMARY, v -> a.back());
             else if (job.needsUpdate) act(T.t("Add title update"), Plate.PRIMARY, v -> { a.back(); TitleUpdateFlow.addLater(a, g); });

@@ -372,7 +372,7 @@ final class TopScene extends View {
             set(1, T.t("Menu music"), music ? String.valueOf(Prefs.musicVolume(a)) : T.t("Off"), music ? "%" : "");
             set(2, T.t("Interface sounds"), sp.getBoolean(Prefs.UI_SOUNDS, true) ? T.t("On") : T.t("Off"), "");
             set(3, T.t("Controller rumble"), sp.getBoolean(Prefs.UI_RUMBLE, true) ? T.t("On") : T.t("Off"), "");
-            set(4, T.t("Language"), Games.languageName(T.chosen(a)), "");
+            set(4, T.t("Language"), Games.languageLabel(a), "");
             Device.Info d = Device.info(a);
             setupFoot = a.version() + (d.gpu.isEmpty() ? "" : "   ·   " + d.gpu) + (d.soc.isEmpty() ? "" : "   ·   " + d.soc);
             if (focusRows != null) {

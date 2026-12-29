@@ -960,7 +960,7 @@ final class Screens {
             group(two, T.t("Progress and content"), true);
             final Achievements.Set won = has ? AchievementsScreen.of(a, g) : null;
             boolean real = won != null && !won.placeholder;
-            Kit.add(two, Kit.row(a.ui, Art.TROPHY, T.t("Achievements"), real ? won.score + T.t(" of ") + won.scoreTotal + " G" : T.t("They appear after you first play it"),
+            Kit.add(two, Kit.row(a.ui, Art.TROPHY, T.t("Achievements"), real ? won.score + T.t(" of ") + won.scoreTotal + " G" : Achievements.missing(a, g),
                     real ? won.unlocked + " / " + won.items.size() : null, v -> { if (has) a.go(new AchievementsScreen(a, g)); else coming(a, g); }), -1, -2, 8);
             final java.util.List<Addons.Addon> extra = has ? Addons.list(g) : new java.util.ArrayList<Addons.Addon>();
             if (!extra.isEmpty()) {
@@ -1362,21 +1362,13 @@ final class Screens {
         View send = Kit.button(a.ui, T.t("Send"), Plate.PRIMARY, v -> { if (onSend != null) onSend.run(); a.closeDialog(); });
         // All three on one line, Copy on the left: a separate line for it cost height the short lower screen does not
         // have. (Checked on the emulator at the Thor's lower-screen size.)
-        if (a.dual || !a.columns) {
-            // Narrow: the three share the width. At their own widths they ran past the panel's left edge (2026-12-08).
-            row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1.6f));
-            row.addView(skip, new LinearLayout.LayoutParams(0, -2, 0.75f));
-            row.addView(send, new LinearLayout.LayoutParams(0, -2, 1f));
-            Ui.margins(skip, 8, 0, 0, 0);
-            Ui.margins(send, 8, 0, 0, 0);
-        } else {
-            row.addView(copy);
-            View grow = new View(a.ui);
-            row.addView(grow, new LinearLayout.LayoutParams(0, 1, 1));
-            row.addView(skip);
-            row.addView(send);
-            Ui.margins(send, 10, 0, 0, 0);
-        }
+        // The three share the width. At their own widths they ran past the panel's left edge: on the Thor's lower screen
+        // (2026-12-08), and in Russian on every screen (release check, 2026-12-28).
+        row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1.6f));
+        row.addView(skip, new LinearLayout.LayoutParams(0, -2, 0.75f));
+        row.addView(send, new LinearLayout.LayoutParams(0, -2, 1f));
+        Ui.margins(skip, 8, 0, 0, 0);
+        Ui.margins(send, 8, 0, 0, 0);
         Kit.add(p, row, -1, -2, 8);
         a.dialog(p, send);
     }
@@ -1639,6 +1631,22 @@ final class Screens {
         list.setClipChildren(false);
         View first = null;
         for (final String tag : Games.offered(a)) {
+            if (tag.equals("es")) {   // two on the discs: Latin America's and Spain's (Spanish)
+                for (final String which : new String[]{Spanish.LATIN, Spanish.SPAIN}) {
+                    boolean on = tag.equals(now) && which.equals(Spanish.shown(a));
+                    View row = Kit.row(a.ui, null, Spanish.name(which), T.t("A game with only one kind of Spanish uses that one"), on ? T.t("In use") : null, v -> {
+                        a.closeDialog();
+                        if (!tag.equals(now)) { a.restartForLanguage(tag, which); return; }
+                        // Both are written: on a device in Spanish the language itself may never have been picked.
+                        Prefs.get(a).edit().putString(Prefs.GAME_LANGUAGE, tag).putString(Prefs.SPANISH, which).commit();
+                        Journal.note("spanish", which);
+                        a.refresh();
+                    });
+                    Kit.add(list, row, -1, -2, first == null ? 0 : 6);
+                    if (first == null || on) first = row;
+                }
+                continue;
+            }
             String sub = tag.equals("en") || T.translated(tag) ? null : T.t("Games only. Emergence Native stays in English");
             View row = Kit.row(a.ui, null, Games.languageName(tag), sub, tag.equals(now) ? T.t("In use") : null, v -> {
                 a.closeDialog();

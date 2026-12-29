@@ -6,13 +6,14 @@
 // the game first runs (SDK patch 0031); the install worker calls this so the wall is filled before
 // the first start. The names, texts and pictures are the publisher's and come from the player's own
 // default.xex: nothing of them is shipped.
+// A catalogue that is there but was cut short (its game killed while writing it) counts as missing.
 //
 // Read: the XEX2 header (file format and resource headers, the security info's AES key), the image
 // decrypted (AES-128-CBC, zero IV, with the key decrypted by the retail key) and, for basic
 // compression, laid out block by block; then the title's XDBF resource (named after the title id):
 // the XACH table, the XSTR string table of the chosen language (the database's default language when
-// it has none) and the images. LZX ("normal") compression is not read here (Gears of War 1 uses it):
-// that game's list then comes from the engine at the first start.
+// it has none) and the images. LZX ("normal") compression, which Gears of War 1 uses,
+// is unpacked by XexLzx.
 package org.emergencenative.host;
 
 import java.io.File;
@@ -41,13 +42,13 @@ public final class AchievementCatalog {
     private AchievementCatalog() {}
 
     /**
-     * Writes the catalogue of the title in xex to outRoot/<TITLEID>/ unless a catalog.json is
+     * Writes the catalogue of the title in xex to outRoot/<TITLEID>/ unless a whole catalog.json is
      * there already. language: the Xbox language id of the texts (1 English). Returns the number of
      * achievements written, 0 when there was nothing to write; throws when the file cannot be read.
      */
     public static int write(File xex, String titleId, File outRoot, int language) throws IOException {
         File folder = new File(outRoot, titleId.toUpperCase(java.util.Locale.ROOT));
-        if (new File(folder, "catalog.json").isFile()) {
+        if (whole(new File(folder, "catalog.json"))) {
             return 0;
         }
         byte[] xdbf = readResource(Files.readAllBytes(xex.toPath()), titleId);
@@ -55,6 +56,19 @@ public final class AchievementCatalog {
             return 0;
         }
         return writeFrom(ByteBuffer.wrap(xdbf).order(ByteOrder.BIG_ENDIAN), folder, language);
+    }
+
+    /** A catalogue with at least one entry, written to its end. */
+    static boolean whole(File catalog) {
+        if (!catalog.isFile() || catalog.length() < 20 || catalog.length() > (4 << 20)) {
+            return false;
+        }
+        try {
+            String text = new String(Files.readAllBytes(catalog.toPath()), StandardCharsets.UTF_8).trim();
+            return text.startsWith("[") && text.endsWith("]") && text.contains("\"id\":");
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     // ---- XEX ----

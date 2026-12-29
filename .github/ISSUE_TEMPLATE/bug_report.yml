@@ -1,0 +1,90 @@
+name: Something is wrong
+description: A crash, a broken picture, bad sound, controls, slow play or a launcher problem.
+labels: ["bug", "needs a look"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please also press **Report a problem** in the app right after it happens. It sends us the technical details that a form can't.
+  - type: dropdown
+    id: game
+    attributes:
+      label: Where does it happen?
+      multiple: true
+      options:
+        - The launcher
+        - Gears of War
+        - Gears of War 2
+        - Gears of War 3
+        - "Gears of War: Judgment"
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of problem is it?
+      options:
+        - It crashes or closes
+        - It doesn't start or install
+        - The picture is wrong
+        - The sound is wrong
+        - Controller or touch
+        - It's slow or stutters
+        - Saves or progress
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Your device
+      placeholder: AYN Odin 3, Galaxy S24 Ultra, ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: You can see it under Settings > Updates.
+      placeholder: "0.8.0"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it too?
+      description: The act and chapter or the map, and what you did just before.
+      placeholder: |
+        1. Continue Act 2, chapter 3
+        2. ...
+  - type: dropdown
+    id: often
+    attributes:
+      label: How often?
+      options:
+        - Every time
+        - Sometimes
+        - Once so far
+  - type: input
+    id: settings
+    attributes:
+      label: Settings you changed
+      placeholder: 60 fps, another graphics driver, Quality Low, ...
+  - type: textarea
+    id: pictures
+    attributes:
+      label: Pictures or a video
+      description: Drag them in here. Please don't attach game files.
+  - type: checkboxes
+    id: sent
+    attributes:
+      label: Before you send it
+      options:
+        - label: I also sent a report from the app
+        - label: I'm on the latest version

@@ -26,11 +26,19 @@ final class TourStage extends FrameLayout {
     private final TextView count, title, body;
     private final FrameLayout slot;
     private boolean first = true;
+    /** One screen (owner, 2026-12-27: "the two screen version is so much prettier"): this stage, with the deck's parts laid over it. */
+    private final boolean solo;
+    /** One screen: under the words, the step's own button when a picture has the other side (TourDeck fills it). */
+    final FrameLayout foot;
 
-    TourStage(Context c) {
+    TourStage(Context c) { this(c, false); }
+
+    TourStage(Context c, boolean solo) {
         super(c);
+        this.solo = solo;
         setClickable(false);
         shade = new Iron(c);
+        ((Iron) shade).solo = solo;
         addView(shade, Kit.fill());
         // The words on the left, the picture (when there is one) on the right: the upper screen is wide, not tall.
         col = new LinearLayout(c);
@@ -45,7 +53,7 @@ final class TourStage extends FrameLayout {
         Kit.add(words, count, -2, -2, 14);
         title = Ui.display(c, "", Ui.locust ? 30 : 34, Ui.TEXT);
         title.setShadowLayer(Ui.dp(10), 0, Ui.dp(2), 0xFF000000);
-        Kit.add(words, title, -1, -2, 6);
+        Kit.add(words, title, -1, -2, solo ? 0 : 6);
         // a blood-red rule under the title, hot at the start and fading out
         View rule = new View(c);
         rule.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
@@ -54,6 +62,14 @@ final class TourStage extends FrameLayout {
         body = Ui.text(c, "", 17.5f, Ui.SECOND);
         body.setLineSpacing(Ui.dpf(3), 1f);
         Kit.add(words, body, -1, -2, 14);
+        foot = new FrameLayout(c);
+        foot.setClipChildren(false);
+        if (solo) {   // the count is in the strip along the top, and height is short
+            mark.setVisibility(GONE); count.setVisibility(GONE);
+            words.setClipChildren(false);
+            Kit.add(words, foot, -1, -2, 12);
+            clear(0, 0, 0, 0);
+        }
         col.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         slot = new FrameLayout(c);
         slot.setClipChildren(false);
@@ -63,6 +79,18 @@ final class TourStage extends FrameLayout {
         addView(col, new LayoutParams(-1, -1));
         art(false);
     }
+
+    static final int STRIP = 40, BAR = 62;   // one screen: the deck's strip above and its buttons below, dp
+
+    /** One screen: between the strip and the fissure, and clear of a camera cutout. */
+    void clear(int l, int t, int r, int b) {
+        col.setPadding(l + Ui.dp(48), t + Ui.dp(STRIP), r + Ui.dp(SIDE), b + Ui.dp(BAR + 24));
+        ((Iron) shade).foot = b;
+    }
+    static final int SIDE = 40;
+
+    /** One screen: how much of the width the deck's centrepiece gets on a step without a picture of its own. */
+    static float share(Tour.Step s) { return s.action == null ? 0.36f : 0.43f; }
 
     /** The art behind shows through (a step about the games), or the stage is dark iron. */
     private void art(boolean through) {
@@ -86,7 +114,8 @@ final class TourStage extends FrameLayout {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), glow = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path crack = new Path();
         private final Kit.Seal omen;
-        boolean through;
+        boolean through, solo;
+        int foot;
         /**
          * Where the step's words stand, top and bottom. With the art showing through, the library behind is still a
          * lit page: its tagline and its buttons ghosted right behind the sentences (Thor, 2026-12-24). The iron is
@@ -96,6 +125,44 @@ final class TourStage extends FrameLayout {
         private float bandTop, bandBottom;
         private Shader[] bandShade;
         private static final int STRIPS = 48;   // fine enough that no step between two shows
+
+        // One screen: the games' key art, faint, behind a step that has no picture of its own (the deck has it on two).
+        private android.graphics.Bitmap art, artWas;
+        private float artAlpha, artAlphaWas;
+        private long artAt;
+        private final Paint ap = new Paint(Paint.FILTER_BITMAP_FLAG);
+        private final android.graphics.Matrix am = new android.graphics.Matrix();
+        void art(android.graphics.Bitmap b, float alpha) {
+            if (b == art && alpha == artAlpha) return;
+            artWas = art; artAlphaWas = artAlpha; art = b; artAlpha = alpha; artAt = android.os.SystemClock.uptimeMillis();
+            invalidate();
+        }
+        private void drawArt(Canvas c, android.graphics.Bitmap b, float alpha, float w, float h) {
+            if (b == null || alpha <= 0.01f) return;
+            float left = w * 0.36f, wide = w - left;
+            float drift = Ui.still() ? 0f : 0.5f - 0.5f * (float) Math.cos((android.os.SystemClock.uptimeMillis() - t0) / 9000.0);
+            float k = Math.max(wide / b.getWidth(), h / b.getHeight()) * (1.05f + 0.07f * drift);
+            am.setScale(k, k);
+            am.postTranslate(left + (wide - b.getWidth() * k) / 2f, (h - b.getHeight() * k) * 0.35f);
+            ap.setAlpha(Math.round(255 * alpha));
+            c.save();
+            c.clipRect(left, 0, w, h);
+            c.drawBitmap(b, am, ap);
+            c.restore();
+        }
+        private void drawArts(Canvas c, float w, float h) {
+            float in = Ui.still() ? 1f : Math.min(1f, (android.os.SystemClock.uptimeMillis() - artAt) / 700f);
+            if (art == null && (artWas == null || in >= 1f)) return;
+            drawArt(c, artWas, artAlphaWas * (1f - in), w, h);
+            drawArt(c, art, artAlpha * in, w, h);
+            // out of the iron on the left, and down into the dark where the buttons stand
+            p.setColor(0xFFFFFFFF);
+            p.setShader(new LinearGradient(w * 0.36f, 0, w * 0.80f, 0, 0xFF0C0808, 0x000C0808, Shader.TileMode.CLAMP));
+            c.drawRect(w * 0.35f, 0, w, h, p);
+            p.setShader(new LinearGradient(0, h * 0.55f, 0, h * 0.86f, 0x00070505, 0xFF070505, Shader.TileMode.CLAMP));
+            c.drawRect(0, h * 0.55f, w, h, p);
+            p.setShader(null);
+        }
 
         void band(float top, float bottom) {
             if (top == bandTop && bottom == bandBottom) return;
@@ -141,9 +208,21 @@ final class TourStage extends FrameLayout {
             crack.rewind();
             java.util.Random r = new java.util.Random(31);
             // Kept low (under the words and the cards), so it never strikes through text.
-            float x = -w * 0.02f, y = h * 1.0f;
+            // One screen: the break runs just over the buttons, which stand on the dark below it.
+            float base = solo ? h - foot - Ui.dpf(BAR + 2) : h, top = solo ? base - Ui.dpf(14) : h * 0.88f;
+            float x = -w * 0.02f, y = base;
             crack.moveTo(x, y);
-            while (x < w * 1.02f) { x += w * (0.03f + r.nextFloat() * 0.05f); y -= h * (0.004f + r.nextFloat() * 0.02f) - h * 0.006f * (r.nextFloat() - 0.5f) * 4; crack.lineTo(x, Math.max(h * 0.88f, y)); }
+            if (solo) {   // up and down between the two, no two teeth alike
+                boolean up = true;
+                while (x < w * 1.02f) {
+                    x += w * (0.012f + r.nextFloat() * 0.045f);
+                    float deep = r.nextFloat();
+                    crack.lineTo(x, up ? top + (base - top) * 0.45f * deep : base - (base - top) * 0.45f * deep);
+                    if (r.nextFloat() < 0.8f) up = !up;
+                }
+                return;
+            }
+            while (x < w * 1.02f) { x += w * (0.03f + r.nextFloat() * 0.05f); y -= h * (0.004f + r.nextFloat() * 0.02f) - h * 0.006f * (r.nextFloat() - 0.5f) * 4; crack.lineTo(x, Math.max(top, y)); }
         }
 
         @Override protected void onDraw(Canvas c) {
@@ -154,11 +233,12 @@ final class TourStage extends FrameLayout {
                     null, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, w, h, p);
             if (through && bandBottom > bandTop) drawBand(c, w);
+            if (solo) drawArts(c, w, h);
             p.setShader(new android.graphics.RadialGradient(w * 0.12f, h * 1.05f, h * 0.9f, 0x55A01818, 0x00000000, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, w, h, p);
             p.setShader(null);
             // the omen, large and faint, to the right
-            if (!through) {
+            if (!through && art == null) {
                 c.save();
                 c.translate(w - omen.getWidth() * 0.72f, (h - omen.getHeight()) / 2f);
                 c.saveLayerAlpha(0, 0, omen.getWidth(), omen.getHeight(), 16);
@@ -210,12 +290,34 @@ final class TourStage extends FrameLayout {
                 boolean board = v instanceof InstallsCard;
                 boolean card = wide || board || v instanceof FoundCard || "needs".equals(v.getTag());
                 int cw = wide ? Math.min(Ui.dp(540), getWidth() / 2 - Ui.dp(10)) : board ? Math.min(Ui.dp(460), getWidth() / 2 - Ui.dp(30)) : Math.min(Ui.dp(420), getWidth() / 2 - Ui.dp(60));
-                slot.addView(v, new LayoutParams(card ? cw : -2, -2));
-                title.setTextSize(v != null && card ? (Ui.locust ? 26 : 30) : (Ui.locust ? 30 : 34));
+                if (solo) {
+                    int most = getHeight() - col.getPaddingTop() - col.getPaddingBottom();
+                    if (v instanceof Tour.Squeezable) for (int level = 0; level <= 2; level++) {
+                        ((Tour.Squeezable) v).squeeze(level);
+                        v.measure(MeasureSpec.makeMeasureSpec(cw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                        if (v.getMeasuredHeight() <= most) break;
+                    }
+                    Shrink in = new Shrink(getContext(), v, false);
+                    in.most = most;
+                    slot.addView(in, new LayoutParams(card ? cw : getWidth() / 2 - Ui.dp(40), -2));
+                } else slot.addView(v, new LayoutParams(card ? cw : -2, -2));
+                title.setTextSize(titleSp = v != null && card ? (Ui.locust ? 26 : 30) : (Ui.locust ? 30 : 34));
+            } else if (solo) {   // the deck's centrepiece stands here
+                slot.addView(new View(getContext()), new LayoutParams(Math.round(getWidth() * share(s)), 1));
+                title.setTextSize(titleSp = Ui.locust ? 28 : 32);
             }
-            slot.setVisibility(v == null ? GONE : VISIBLE);
+            slot.setVisibility(v == null && !solo ? GONE : VISIBLE);
             art(s.showArt);
+            shown = s;
+            if (solo) {
+                java.util.List<android.graphics.Bitmap> all = GameArt.tour(getContext());
+                boolean bare = v == null && s.action != null && !all.isEmpty();   // reading steps have the art in its steel frame
+                if (bare) { ((Iron) shade).art(all.get(piece % all.size()), piece == 0 ? 0.55f : 0.42f); piece++; }
+                else ((Iron) shade).art(null, 0f);
+            }
+            fitWords();
         };
+        if (solo && getWidth() == 0) { post(() -> { if (getWidth() > 0) show(chapterCount, s); }); return; }
         if (Ui.still() || first) {
             first = false;
             fill.run();
@@ -232,54 +334,45 @@ final class TourStage extends FrameLayout {
         }).start();
     }
 
+    private Tour.Step shown;
+    private int piece;
+    private float titleSp = 30f;
+
+    /** The step's words changed while it is on screen. */
+    void words(Tour.Step s) {
+        if (s != shown || s.text() == null || s.text().contentEquals(body.getText())) return;
+        body.setText(s.text());
+        fitWords();
+    }
+
+    /**
+     * Long words beside a card ran down into the glowing fissure (Thor, 2026-12-27; other languages are longer still):
+     * they get smaller, a little at a time, until they end above it.
+     */
+    void fitWords() {
+        if (getWidth() == 0) { post(() -> { if (getWidth() > 0) fitWords(); }); return; }
+        View words = col.getChildAt(0);
+        float size = 17.5f, least = solo ? 11.5f : 13.5f;
+        float most = solo ? getHeight() - col.getPaddingTop() - col.getPaddingBottom() : getHeight() * 0.76f;
+        body.setTextSize(size);
+        // One screen, and a low one (a phone on its side): the title gives way before the words get hard to read.
+        float head = titleSp, headLeast = solo ? 19f : titleSp;
+        if (solo) title.setTextSize(head);
+        while (true) {
+            col.measure(MeasureSpec.makeMeasureSpec(getWidth(), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+            if (words.getMeasuredHeight() <= most) break;
+            if (size > 14.5f || head <= headLeast) {
+                if (size <= least) break;
+                body.setTextSize(size -= 0.5f);
+            } else title.setTextSize(head -= 1f);
+        }
+        col.requestLayout();
+    }
+
     private boolean instant;
     void instant() { instant = true; }
 
     void leave() {
         animate().alpha(0f).setDuration(Ui.ms(260)).withEndAction(() -> { if (getParent() != null) ((ViewGroup) getParent()).removeView(this); }).start();
-    }
-
-    /** The two screens, drawn: the stage above with the game on it, the controls below. */
-    static final class Screens2 extends View {
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), t = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path path = new Path();
-        Screens2(Context c) { super(c); t.setTypeface(Ui.display(c, "", 14, Ui.TEXT).getTypeface()); }
-        @Override protected void onMeasure(int w, int h) { setMeasuredDimension(Ui.dp(380), Ui.dp(340)); }
-        @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), H = getHeight(), u = Ui.dpf(1);
-            // Laid out from the height: the stage, the hinge, the controls, their label.
-            float th = H * 0.44f, tw = Math.min(w, th * 16f / 9f), x0 = (w - tw) / 2f;
-            float bh = H * 0.36f, bw = Math.min(tw * 0.8f, bh * 1.15f * 16f / 9f * 0.7f), bx = (w - bw) / 2f, by = th + H * 0.06f;
-            // upper: the stage, warm with the game
-            Plate.outline(path, x0, 0, x0 + tw, th, 10 * u);
-            p.setStyle(Paint.Style.FILL);
-            p.setShader(new LinearGradient(0, 0, 0, th, 0xFF4A1A14, 0xFF140C0B, Shader.TileMode.CLAMP));
-            c.drawPath(path, p); p.setShader(null);
-            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2 * u); p.setColor(Ui.BLOOD_HOT);
-            c.drawPath(path, p);
-            // hinge
-            p.setStyle(Paint.Style.FILL); p.setColor(0xFF2A2221);
-            c.drawRect(bx + bw * 0.1f, th + H * 0.018f, bx + bw * 0.9f, th + H * 0.04f, p);
-            // lower: the controls
-            Plate.outline(path, bx, by, bx + bw, by + bh, 10 * u);
-            p.setColor(0xFF120E0E); c.drawPath(path, p);
-            p.setStyle(Paint.Style.STROKE); p.setColor(0xFF5A4744); c.drawPath(path, p);
-            p.setStyle(Paint.Style.FILL); p.setColor(0xFF2A2020);
-            float cw = (bw - 50 * u) / 4f;
-            for (int i = 0; i < 4; i++) c.drawRect(bx + 10 * u + i * (cw + 10 * u), by + 14 * u, bx + 10 * u + i * (cw + 10 * u) + cw, by + bh - 30 * u, p);
-            p.setColor(Ui.BLOOD); c.drawRect(bx + 10 * u, by + bh - 20 * u, bx + 10 * u + cw * 1.3f, by + bh - 10 * u, p);
-            t.setTextAlign(Paint.Align.CENTER);
-            t.setColor(Ui.TEXT); t.setTextSize(18 * u);
-            c.drawText(T.t("THE STAGE"), w / 2f, th / 2f, t);
-            // two short lines, shrunk to fit inside the stage
-            t.setColor(Ui.MUTED); t.setTextSize(13 * u);
-            String l1 = T.t("the game you pick"), l2 = T.t("then the game itself");
-            float widest = Math.max(t.measureText(l1), t.measureText(l2)), room = tw - 32 * u;
-            if (widest > room) t.setTextSize(13 * u * room / widest);
-            c.drawText(l1, w / 2f, th / 2f + 24 * u, t);
-            c.drawText(l2, w / 2f, th / 2f + 24 * u + t.getTextSize() * 1.3f, t);
-            t.setColor(Ui.SECOND); t.setTextSize(15 * u);
-            c.drawText(T.t("CONTROLS"), w / 2f, by + bh + 22 * u, t);
-        }
     }
 }

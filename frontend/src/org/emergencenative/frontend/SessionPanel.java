@@ -34,6 +34,10 @@ final class SessionPanel extends FrameLayout {
         default boolean touchRow() { return false; }
         default boolean touchAllowed() { return true; }
         default void touch(boolean edit) {}
+        /** Whether the panel offers the performance overlay's button (a running game). */
+        default boolean perfRow() { return false; }
+        /** The performance overlay was changed in the panel (already saved): hand it to the running game. */
+        default void perf(int mode) {}
     }
 
     /** Test tools in the panel (the "Test achievement card" row). Off for public releases. */
@@ -92,7 +96,7 @@ final class SessionPanel extends FrameLayout {
         boolean finder = finds != null && !finds.items.isEmpty();
         // The smaller buttons share rows, two to a row: Achievements, Collectibles, Touch controls, Report a problem.
         int halves = (medals ? 1 : 0) + (finder ? 1 : 0) + (host.touchRow() ? 1 : 0) + 1;
-        int rows = 4 + (halves + 1) / 2 + (gyro ? 1 : 0) + (TEST_TOOLS ? 1 : 0);
+        int rows = 4 + (halves + 1) / 2 + (gyro ? 1 : 0) + (host.perfRow() ? 1 : 0) + (TEST_TOOLS ? 1 : 0);
         // The height this panel really has once it is laid out (any screen, one or two of them); before that, an
         // estimate from the screen. onSizeChanged builds the rows again when the real height is known.
         float room = builtFor > 0 ? builtFor / getResources().getDisplayMetrics().density
@@ -108,6 +112,8 @@ final class SessionPanel extends FrameLayout {
         Kit.add(p, new BrightnessBar(c, true), -1, Ui.dp(row), gap);
         // Gyro aim, tuned while playing: mode and sensitivity, live on Return (owner, 2026-12-09).
         if (gyro) Kit.add(p, new GyroBar(c, host::gyro), -1, Ui.dp(row), gap);
+        // The performance overlay's level, chosen while the game waits and there on return (owner, 2026-12-27).
+        if (host.perfRow()) Kit.add(p, new PerfBar(c, host::perf), -1, Ui.dp(row), gap);
         java.util.ArrayList<TextView> half = new java.util.ArrayList<>();
         // Report a problem takes the place of Settings (still a placeholder) where the host can open it: the player
         // is in the middle of the problem right now, which is when the report says most (owner, 2026-12-06).
@@ -170,7 +176,7 @@ final class SessionPanel extends FrameLayout {
 
     /** A button that takes the row height it is given: no minimum height, no padding above and below its label. */
     /** A one-line label that gets smaller rather than cut off when its half of the row is too narrow (any language). */
-    private static void shrinkToFit(TextView b) {
+    static void shrinkToFit(TextView b) {
         // One line by maxLines (setSingleLine turns on horizontal scrolling, which stops Android's auto-sizing).
         b.setMaxLines(1);
         b.setHorizontallyScrolling(false);
@@ -178,14 +184,29 @@ final class SessionPanel extends FrameLayout {
         // Measured by hand once laid out: Android's auto-size still cut "REPORT A PROBLEM" to "REPORT A" in the shorter
         // rows the gyro bar brings (2026-12-09). The label as drawn (capitals) must fit the button's inside width.
         final float full = b.getTextSize();
+        final String plain = b.getText().toString();
+        final int cut = plain.trim().lastIndexOf(' ');
         b.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> {
             if (r - l == or - ol) return;
+            if (b.getMaxLines() == 2) return;   // already on two lines
             CharSequence s = b.getTransformationMethod() != null ? b.getTransformationMethod().getTransformation(b.getText(), b) : b.getText();
             float room = (r - l) - b.getTotalPaddingLeft() - b.getTotalPaddingRight() - Ui.dpf(4);
             b.getPaint().setTextSize(full);
-            float need = b.getPaint().measureText(s, 0, s.length());
+            float need = android.text.Layout.getDesiredWidth(s, 0, s.length(), b.getPaint());   // with the accents' own spans (French was cut)
             float size = need <= room || room <= 0 ? full : Math.max(Ui.dpf(9), full * room / need);
-            if (Math.abs(size - b.getTextSize()) > 0.5f) b.post(() -> b.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size));
+            // Still too long at a size one can read (French, Spanish and others, "Objets a collectionner"): two lines.
+            final boolean two = need > room && full * room / need < Ui.dpf(10) && cut > 0;
+            if (two) {   // the longer half decides (its share of the whole); the break is ours, or an accent could split a word
+                float half = need * Math.max(cut, plain.length() - cut - 1) / plain.length() * 1.06f;
+                size = Math.max(Ui.dpf(8), Math.min(Ui.dpf(11), full * room / half));
+            }
+            if (b.getMaxLines() != (two ? 2 : 1)) b.post(() -> {
+                b.setMaxLines(two ? 2 : 1);
+                b.setLineSpacing(0, two ? 0.95f : 1f);
+                b.setText(two ? plain.substring(0, cut) + "\n" + plain.substring(cut + 1) : plain);
+            });
+            final float fitted = size;
+            b.post(() -> b.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, fitted));
         });
     }
 

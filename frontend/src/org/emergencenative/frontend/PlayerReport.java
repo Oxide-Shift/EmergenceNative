@@ -410,6 +410,7 @@ final class PlayerReport {
             if (xpso != null) for (File f : xpso) pso += Math.max(0, f.length() - 12) / 68;
             if (xsh != null) for (File f : xsh) sh += f.length();
             o.put(g.id + "_pipelines", pso).put(g.id + "_shader_kib", sh >> 10);
+            if (Games.plainStart(c, g.id)) o.put(g.id + "_plain_start", true);
             o.put(g.id + "_cache_mib", size(new File(new File(base, g.id), "cache")) >> 20);
         }
         return o;

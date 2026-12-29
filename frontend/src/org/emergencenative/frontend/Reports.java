@@ -479,7 +479,7 @@ final class Reports {
         JSONObject device = new JSONObject().put("android_release", clean(Build.VERSION.RELEASE, 16))
                 .put("display_count", displays()).put("device_type", deviceType()).put("driver", Drivers.sign(app))
                 .put("total_ram_mib", mem.totalMem >> 20).put("available_ram_mib", mem.availMem >> 20)
-                .put("low_memory", mem.lowMemory).put("app_version_code", versionCode).put("language", T.tag)
+                .put("low_memory", mem.lowMemory).put("plain_start", Games.plainStart(app, game)).put("app_version_code", versionCode).put("language", T.tag)
                 .put("soc", sayable(Device.info(app).soc)).put("gpu", sayable(Device.info(app).gpu));
         JSONObject body = new JSONObject().put("id", UUID.randomUUID().toString()).put("version", version)
                 .put("android", Build.VERSION.SDK_INT).put("game", game).put("component", component)
@@ -584,24 +584,41 @@ final class Reports {
         }, "send-player-report").start();
     }
 
-    /** One waiting player report; true when the inbox took it. Off the main thread. */
+    /** The feedback form (Feedback): sent now, kept and tried again on later starts like a player report. At most three wait. */
+    void sendFeedback(final String body, final java.util.function.Consumer<Boolean> done) {
+        final String key = "feedback." + System.currentTimeMillis();
+        synchronized (store) {
+            java.util.List<String> keys = new ArrayList<>();
+            for (String k : store.getAll().keySet()) if (k.startsWith("feedback.")) keys.add(k);
+            java.util.Collections.sort(keys);
+            SharedPreferences.Editor e = store.edit();
+            for (int i = 0; i < keys.size() - 2; i++) e.remove(keys.get(i)).remove("retry." + keys.get(i));
+            e.putString(key, body).commit();
+        }
+        new Thread(() -> {
+            boolean ok = deliverPlayer(key);
+            if (done != null) done.accept(ok);
+        }, "send-feedback").start();
+    }
+
+    /** One waiting player report or feedback form; true when the inbox took it. Off the main thread. */
     private boolean deliverPlayer(String key) {
         String body = store.getString(key, null);
         if (body == null) return false;
         int status;
-        try { status = post("v1/player-reports", body); } catch (IOException | RuntimeException e) { status = -1; }
+        try { status = post(key.startsWith("feedback.") ? "v1/feedback" : "v1/player-reports", body); } catch (IOException | RuntimeException e) { status = -1; }
         SharedPreferences.Editor e = store.edit();
         if (status == 201 || status == 400 || status == 413) e.remove(key).remove("retry." + key);
         else e.putLong("retry." + key, System.currentTimeMillis() + 30 * 60 * 1000L);
         e.commit();
-        if (status == 400 || status == 413) Journal.note("player report refused", "status " + status);
+        if (status == 400 || status == 413) Journal.note(key.startsWith("feedback.") ? "feedback refused" : "player report refused", "status " + status);
         return status == 201;
     }
 
     private void retryPlayerReports() {
         final long now = System.currentTimeMillis();
         final java.util.List<String> due = new ArrayList<>();
-        for (String k : store.getAll().keySet()) if (k.startsWith("preport.") && store.getLong("retry." + k, 0) <= now) due.add(k);
+        for (String k : store.getAll().keySet()) if ((k.startsWith("preport.") || k.startsWith("feedback.")) && store.getLong("retry." + k, 0) <= now) due.add(k);
         if (due.isEmpty()) return;
         new Thread(() -> { for (String k : due) if (!deliverPlayer(k)) break; }, "retry-player-reports").start();
     }

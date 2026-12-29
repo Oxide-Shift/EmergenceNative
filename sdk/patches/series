@@ -267,3 +267,5 @@
 0310-shading-rate-2x-surfaces.patch
 0311-shading-rate-list-end.patch
 0312-title-memory-log-and-reserve.patch
+0337-game-region.patch
+0338-frame-times-for-the-host.patch

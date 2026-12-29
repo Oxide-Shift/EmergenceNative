@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions people often ask
+    url: https://github.com/Oxide-Shift/EmergenceNative/blob/main/docs/GUIDE.md#faq
+    about: Title updates, devices, drivers, storage and saves.
+  - name: Security problem
+    url: https://github.com/Oxide-Shift/EmergenceNative/blob/main/SECURITY.md
+    about: Please report these privately, not here.

@@ -96,9 +96,18 @@ final class Device {
     static String faultTitle() { return T.t("Known problem on this graphics chip"); }
 
     /** What is known, what to try, and what would help us: nothing here promises that the other driver cures it. */
-    static String faultAbout(Info i, Games.Game g) {
+    static String faultAbout(Info i, Games.Game g) { return faultAbout(i, g.title.replace(":", "")); }
+
+    /** The names of the games known to stop on this chip, or "". */
+    static String faultyGames(Info i) {
+        StringBuilder b = new StringBuilder();
+        for (Games.Game g : Games.ALL) if (knownFault(i, g)) b.append(b.length() == 0 ? "" : ", ").append(g.title.replace(":", ""));
+        return b.toString();
+    }
+
+    static String faultAbout(Info i, String games) {
         return T.t("{0} can stop a few seconds after it starts on {1}. We have no fix yet. The device's own graphics driver, under Settings > Graphics driver, may help; that is not confirmed. If the game stops, please send the report.")
-                .replace("{0}", g.title.replace(":", "")).replace("{1}", i.gpu.isEmpty() ? T.t("an unknown graphics chip") : i.gpu);
+                .replace("{0}", games).replace("{1}", i.gpu.isEmpty() ? T.t("an unknown graphics chip") : i.gpu);
     }
 
     /** Preview aid: pretend the GPU has this name. */

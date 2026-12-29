@@ -518,6 +518,8 @@ final class TouchControls extends View implements TouchInput.Sink, Choreographer
         long now = e.getEventTime();
         if (gameState == TouchPolicy.CUTSCENE && cutGesture(e, action, index)) {
             // the gesture's own lift still starts the idle fade, or what it left on screen would stay until the next touch
+            // TouchInput saw this finger go down, so it has to see it lift, or it ignores the next touch (Gears 2's menu, 2026-12-27).
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) input.lift(e.getPointerId(index), now);
             if (action == MotionEvent.ACTION_UP) { removeCallbacks(fadeKick); if (input.fades()) postDelayed(fadeKick, input.idleMs() + 20); }
             schedule(); redraw(); return true;
         }

@@ -44,6 +44,7 @@ final class AchievementsHub extends Screens.Screen {
         a.achievementGame(null);
         a.achievementFocus(null, null);
 
+        if (a.games.demo == null) Achievements.ask(a);
         final Achievements.Set[] sets = new Achievements.Set[Games.ALL.length];
         int got = 0, all = 0, score = 0, scoreAll = 0;
         boolean anyReal = false;
@@ -137,7 +138,7 @@ final class AchievementsHub extends Screens.Screen {
             names.addView(Ui.medium(c, g.title, 16.5f, Ui.TEXT));
             // Without its real list a game shows no made-up medals: it says when its own will appear.
             final boolean waiting = set.placeholder && a.games.demo == null;
-            TextView sub = Ui.text(c, waiting ? T.t("Its achievements appear here after you first play it") : set.placeholder ? T.t("Placeholder list") : set.unlocked == set.items.size() ? T.t("Complete") : (set.items.size() - set.unlocked) + T.t(" to go"), 13, set.placeholder && !waiting ? Ui.WARN : Ui.MUTED);
+            TextView sub = Ui.text(c, waiting ? Achievements.missing(c, g) : set.placeholder ? T.t("Placeholder list") : set.unlocked == set.items.size() ? T.t("Complete") : (set.items.size() - set.unlocked) + T.t(" to go"), 13, set.placeholder && !waiting ? Ui.WARN : Ui.MUTED);
             sub.setPadding(0, Ui.dp(2), 0, 0);
             names.addView(sub);
             head.addView(names, new LinearLayout.LayoutParams(0, -2, 1));

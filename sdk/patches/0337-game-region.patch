@@ -1,0 +1,51 @@
+SDK 0337: EN_GAME_REGION=<hex, 0 to FFFF>: the game region XGetGameRegion returns. Unset or not a number: 0xFFFF as before.
+No default, no pack line. Test set out/packs-test-075-region: the released 0.7.5 files with only librexxam.so exchanged. That library is built without
+0294, as in 0.7.5 (checked first: without 0294 and 0337 it is the released file byte for byte).
+
+Reason: Gears 1 picks its Spanish by the region: (region & 0xFF00) == 0 is Latin America, anything else Spain. With the fixed 0xFFFF it was
+always Spain. The launcher sets 0x00FF for Gears 1 only, when the player has chosen Latin American Spanish.
+Also read by XamGetLocale, only when the country setting gives no locale of its own; 0xFFFF and 0x00FF both give US there.
+Log, once, at the first read: "EN game region: 0x00FF (EN_GAME_REGION)"; a value that is not valid gives a warning and is not used.
+diff --git a/src/xam/xam_info.cpp b/src/xam/xam_info.cpp
+index 56af9fd..8674f15 100644
+--- a/src/xam/xam_info.cpp
++++ b/src/xam/xam_info.cpp
+@@ -36,6 +36,7 @@
+ #include <windows.h>
+ #endif
+ 
++#include <cstdlib>
+ #include <cstring>
+ #include <ctime>
+ #include <format>
+@@ -194,8 +195,29 @@ u32 XGetAVPack_entry() {
+   return 6;
+ }
+ 
++// SDK 0337, EN_GAME_REGION=<hex, 0 to FFFF> (unset or not a number: 0xFFFF, all regions, as before):
++// the console's game region as titles read it. 0x00FF is North America. Read once.
+ u32 GetGameRegion() {
+-  return 0xFFFFu;
++  static const u32 region = [] {
++    constexpr u32 kAllRegions = 0xFFFFu;
++    const char* const text = std::getenv("EN_GAME_REGION");
++    if (!text || !*text) {
++      return kAllRegions;
++    }
++    const char* digits = text;
++    if (digits[0] == '0' && (digits[1] == 'x' || digits[1] == 'X')) {
++      digits += 2;
++    }
++    const size_t length = std::strlen(digits);
++    if (!length || length > 4 || std::strspn(digits, "0123456789abcdefABCDEF") != length) {
++      REXXAM_WARN("EN game region: \"{}\" is not a number from 0 to 0xFFFF, all regions kept", text);
++      return kAllRegions;
++    }
++    const u32 value = static_cast<u32>(std::strtoul(digits, nullptr, 16));
++    REXXAM_INFO("EN game region: 0x{:04X} (EN_GAME_REGION)", value);
++    return value;
++  }();
++  return region;
+ }
+ 
+ u32 XGetGameRegion_entry() {

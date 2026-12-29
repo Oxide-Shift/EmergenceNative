@@ -404,8 +404,8 @@ final class Saves {
      * profile folder with its saves, so they travel with the saves.
      */
     private static final String[] KEPT = {Prefs.PLAYER_NAME, Prefs.MENU_MUSIC, Prefs.MUSIC_VOLUME, Prefs.ANIM_FPS, Prefs.REDUCE_MOTION, Prefs.SIMPLE_ART,
-            Prefs.LOWER_BLACK, Prefs.LOWER_ALWAYS_CONTROLS, Prefs.OVERLAY_RIGHT, Prefs.BACKUP_AUTO, Prefs.LAST_GAME, Prefs.GAME_LANGUAGE,
-            Prefs.UI_SOUNDS, Prefs.UI_RUMBLE, Prefs.GRAPHICS, Prefs.GOW2_FAST, Prefs.CINEMATIC_BLUR, Prefs.SCREEN_FIT, Prefs.SPLIT_PADS, Prefs.USAGE_COUNT, Prefs.PERF_REPORTS,
+            Prefs.LOWER_BLACK, Prefs.LOWER_ALWAYS_CONTROLS, Prefs.OVERLAY_RIGHT, Prefs.BACKUP_AUTO, Prefs.LAST_GAME, Prefs.GAME_LANGUAGE, Prefs.SPANISH,
+            Prefs.UI_SOUNDS, Prefs.UI_RUMBLE, Prefs.GRAPHICS, Prefs.CINEMATIC_BLUR, Prefs.SCREEN_FIT, Prefs.SPLIT_PADS, Prefs.USAGE_COUNT, Prefs.PERF_REPORTS,
             Prefs.ONLINE_ART, Prefs.RAAM_LOOK};
 
     /** Where a game keeps its achievement unlocks: in its own folder once it runs inside this app, else the import copy. */
@@ -595,6 +595,7 @@ final class Saves {
             if (s != null) for (String k : KEPT) {
                 if (!s.has(k)) continue;
                 Object v = s.get(k);
+                if ((k.equals(Prefs.SPANISH) || k.equals(Prefs.GAME_LANGUAGE)) && !(v instanceof String)) continue;
                 if (k.equals(Prefs.PLAYER_NAME)) e.putString(k, Prefs.cleanName(String.valueOf(v)));
                 else if (v instanceof Boolean) e.putBoolean(k, (Boolean) v);
                 else if (v instanceof Integer) e.putInt(k, (Integer) v);

@@ -366,7 +366,8 @@ final class Packs {
         if (l != null) {
             ix.launcherVersion = l.optString("version"); ix.launcherCode = l.optInt("versionCode");
             ix.launcherSize = l.optLong("size"); ix.launcherSha = l.optString("sha256"); ix.launcherUrl = l.optString("url");
-            ix.launcherNotes = l.optString("notes");
+            // "news" is for launchers whose update box scrolls (NewsPanel). "notes" is what older ones read; their box has no room for it.
+            ix.launcherNotes = l.optString("news", l.optString("notes"));
             ix.launcherQuiet = l.optBoolean("quiet");
         }
         JSONArray a = o.optJSONArray("packs");

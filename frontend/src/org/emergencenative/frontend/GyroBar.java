@@ -85,7 +85,7 @@ final class GyroBar extends View {
     private boolean dragging;
 
     @Override public boolean onTouchEvent(MotionEvent e) {
-        float left = BrightnessBar.barLeft(text), right = barRight();
+        float left = barLeft(), right = barRight();
         switch (e.getAction()) {
             case MotionEvent.ACTION_DOWN:
                 dragging = e.getX() >= left - Ui.dpf(8) && e.getX() <= right + Ui.dpf(8);
@@ -102,6 +102,13 @@ final class GyroBar extends View {
                 dragging = false;
                 return super.onTouchEvent(e);
         }
+    }
+
+    private final RowLabel words = new RowLabel(T.t("Gyro aim"));
+
+    private float barLeft() {
+        float wide = words.lay(text, barRight() - Ui.dpf(62) - Ui.dpf(12) - Ui.dpf(54));
+        return Math.max(BrightnessBar.barLeft(getContext()), Ui.dpf(54) + wide + Ui.dpf(12));
     }
 
     /** The bar stops short of the mode's words, sized for the longest of them. */
@@ -129,11 +136,12 @@ final class GyroBar extends View {
         seg.rewind(); seg.moveTo(ax + Ui.dpf(3), ay - Ui.dpf(1)); seg.lineTo(ax - Ui.dpf(2), ay - Ui.dpf(3)); seg.lineTo(ax, ay + Ui.dpf(3)); seg.close();
         c.drawPath(seg, p);
         text.setColor(Ui.TEXT);
-        c.drawText(label, Ui.dpf(16) + Ui.dpf(26) + Ui.dpf(12), cy + Ui.dpf(5), text);
+        barLeft();   // lays the words out
+        words.draw(c, text, Ui.dpf(54), cy);
         small.setColor(on ? Ui.ACCENT_TEXT : Ui.MUTED);
         c.drawText(modeName(), w - Ui.dpf(16), cy + Ui.dpf(5), small);
         // Segments: sensitivity, dimmer while gyro is off (still settable, for when it is switched on).
-        float left = BrightnessBar.barLeft(text), right = barRight(), bh = Math.min(h * 0.36f, Ui.dpf(16)), gap = Ui.dpf(3);
+        float left = barLeft(), right = barRight(), bh = Math.min(h * 0.36f, Ui.dpf(16)), gap = Ui.dpf(3);
         int n = Prefs.GYRO_LEVELS;
         float sw = (right - left - gap * (n - 1)) / n, lean = bh * 0.32f, top = cy - bh / 2f;
         for (int i = 0; i < n; i++) {

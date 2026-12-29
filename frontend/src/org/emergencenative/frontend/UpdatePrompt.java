@@ -41,30 +41,17 @@ final class UpdatePrompt {
     static void show(final MainActivity a, final Packs.Index ix) {
         shown = true;
         open = true;
-        final LinearLayout p = Kit.column(a.ui);
-        p.setBackground(new Plate(Plate.PANEL));
-        p.setPadding(Ui.dp(24), Ui.dp(10), Ui.dp(24), Ui.dp(20));
-        p.setClipChildren(false); p.setClipToPadding(false);
-
-        final Breach art = new Breach(a.ui);
-        Kit.add(p, art, -1, Ui.dp(118), 0);
-        TextView eyebrow = Ui.eyebrow(a.ui, T.t("Reinforcements have arrived"), Ui.ACCENT_TEXT);
-        eyebrow.setGravity(Gravity.CENTER_HORIZONTAL);
-        Kit.add(p, eyebrow, -1, -2, 4);
-        TextView title = Ui.display(a.ui, T.t("A new Emergence Native is ready"), Ui.locust ? 22 : 24, Ui.TEXT);
-        title.setGravity(Gravity.CENTER_HORIZONTAL);
-        Kit.add(p, title, -1, -2, 6);
-        TextView ver = Ui.text(a.ui, T.t("Version ") + ix.launcherVersion + "  ·  " + Games.size(ix.launcherSize)
-                + "  ·  " + T.t("you have ") + a.version(), 13.5f, Ui.MUTED);
-        ver.setGravity(Gravity.CENTER_HORIZONTAL);
-        Kit.add(p, ver, -1, -2, 6);
+        final NewsPanel box = new NewsPanel(a, T.t("Reinforcements have arrived"), T.t("A new Emergence Native is ready"),
+                T.t("Version ") + ix.launcherVersion + "  \u00b7  " + Games.size(ix.launcherSize) + "  \u00b7  " + T.t("you have ") + a.version());
+        final LinearLayout p = box.panel;
+        final Breach art = box.art;
         if (ix.launcherNotes != null && !ix.launcherNotes.isEmpty()) {
             TextView notes = Ui.text(a.ui, ix.launcherNotes, 15f, Ui.TEXT);
             notes.setPadding(Ui.dp(14), Ui.dp(10), Ui.dp(14), Ui.dp(10));
             notes.setBackgroundColor(0x33000000);
-            Kit.add(p, notes, -1, -2, 14);
+            Kit.add(box.words, notes, -1, -2, 0);
         }
-        Kit.add(p, Ui.text(a.ui, T.t("Your games, saves and settings stay exactly where they are. Android asks you to confirm once, then Emergence Native reopens by itself."),
+        Kit.add(box.words, Ui.text(a.ui, T.t("Your games, saves and settings stay exactly where they are. Android may ask you to confirm. Emergence Native closes while it updates; then just open it again."),
                 14.5f, Ui.SECOND), -1, -2, 12);
 
         final TextView status = Ui.text(a.ui, "", 13.5f, Ui.MUTED);
@@ -74,13 +61,12 @@ final class UpdatePrompt {
         meter.setVisibility(View.GONE);
         Kit.add(p, meter, -1, Ui.dp(6), 8);
 
-        final LinearLayout buttons = new LinearLayout(a.ui);
-        buttons.setOrientation(LinearLayout.HORIZONTAL);
         View later = Kit.button(a.ui, T.t("Not now"), Plate.SECONDARY, v -> {
             Prefs.get(a).edit().putInt(Prefs.UPDATE_LATER_CODE, ix.launcherCode).putLong(Prefs.UPDATE_LATER_AT, System.currentTimeMillis()).apply();
             a.closeDialog();
         });
         final View go = Kit.button(a.ui, T.t("Update now"), Plate.PRIMARY, null);
+        final LinearLayout buttons = box.buttons(later, go);
         go.setOnClickListener(v -> {
             buttons.setVisibility(View.GONE);
             status.setVisibility(View.VISIBLE);
@@ -97,18 +83,12 @@ final class UpdatePrompt {
                 }));
                 a.runOnUiThread(() -> {
                     if (a.isFinishing()) return;
-                    if (err == null) { status.setText(T.t("Android is finishing the update. The app reopens by itself.")); meter.set(1); return; }
+                    if (err == null) { status.setText(T.t("Android is finishing the update. Emergence Native will close; then just open it again.")); meter.set(1); return; }
                     a.closeDialog();
                     Screens.info(a, T.t("Emergence Native was not updated"), err + T.t(" Nothing changed. You can try again from Settings, Updates."));
                 });
             }, "self-update").start();
         });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(56), 1);
-        buttons.addView(later, lp);
-        lp = new LinearLayout.LayoutParams(0, Ui.dp(56), 1.4f);
-        lp.leftMargin = Ui.dp(10);
-        buttons.addView(go, lp);
-        Kit.add(p, buttons, -1, -2, 18);
         // Quietly under the buttons: never ask again. Updates stay one press away under Settings, and the badge shows them.
         TextView never = Ui.medium(a.ui, T.t("Don't ask again"), 14, Ui.MUTED);
         never.setGravity(Gravity.CENTER);
@@ -129,8 +109,7 @@ final class UpdatePrompt {
             @Override public void onViewAttachedToWindow(View v) {}
             @Override public void onViewDetachedFromWindow(View v) { open = false; }
         });
-        a.dialog(p, go);
-        art.start();
+        box.open(go, later, go, never);
     }
 
     /**
